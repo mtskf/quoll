@@ -14,6 +14,7 @@ Their copyright and permission notices are reproduced below as required.
   @codemirror/legacy-modes    Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
   @codemirror/search          Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
   @codemirror/state           Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+  @codemirror/streamparser    Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
   @codemirror/view            Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
   @lezer/common               Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
   @lezer/highlight            Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others

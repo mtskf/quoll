@@ -29,6 +29,8 @@ export default defineConfig({
     // is separately forbidden — it masks real regressions). Full evidence +
     // reasoning: .claude/docs/LEARNING.md (2026-07-11 ruling-out entry).
     environment: "node",
+    // Spec-ordered `selectionchange` for the happy-dom suites; see the file header.
+    setupFiles: ["test/webview/helpers/async-selectionchange.ts"],
     include: ["test/**/*.test.ts"],
     exclude: ["test/extension/e2e/**", "test/webview-browser/**", "node_modules/**"],
     coverage: {
