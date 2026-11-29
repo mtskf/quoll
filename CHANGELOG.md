@@ -2,9 +2,20 @@
 
 All notable changes to Quoll are documented here.
 
-## Unreleased
+## 0.1.88 — 2026-11-30
+
+### Added
+
+- Long code blocks and blockquotes can now be collapsed and expanded from the keyboard with the fold keys (Cmd+Alt+[ / ] on macOS, Ctrl+Shift+[ / ] elsewhere) when the caret is inside one. In read-only mode, toggling the Show more / Show less bar with Tab and Enter keeps focus in the editor instead of losing it.
 
 ### Fixed
+
+- Pressing Enter on a task item that holds only its checkbox no longer drops the paragraph written below it, and Enter with the caret inside a list marker or checkbox no longer breaks the marker apart.
+- Tab and Shift-Tab on list items indented with tabs now nest and un-nest them correctly instead of only renumbering them or removing too much indentation.
+- In a local VS Code window, an http(s) link whose address starts with just a host name and optional port (no user name or bracketed IPv6 address) and contains an encoded character such as `%2F` or `%20` now opens in the browser exactly as written, instead of being encoded a second time.
+- An expanded code block or blockquote no longer collapses again on its own while a large document is still being processed, or when you paste over its first line.
+- If the read-only editor's scroll area has focus when write access returns to the file, focus moves to the text, so you can type straight away without clicking first.
+- The copy button's "Copied" checkmark is easier to see in light themes, and nested blockquotes stay readable in VS Code's 2026 Dark theme. Hovering a code block's buttons now shows a visible highlight in High Contrast themes.
 
 - Pressing Enter inside a numbered item whose number gains a digit (9 → 10, 99 → 100) now keeps the item's nested list under the new item instead of pushing it out of the list.
 - Pasting formatted text or a table no longer turns full-width (ideographic) spaces or narrow no-break spaces into ordinary spaces.
