@@ -840,15 +840,6 @@ describe("continueListOnEnter — bare marker line that owns a body below", () =
     expect(pressEnter(doc, 10)).toBe(doc);
   });
 
-  it("keeps deferring a caret before the bare marker end (`1|.`)", () => {
-    const view = mount("1.\n   body", at(1));
-    try {
-      expect(continueListOnEnter(view)).toBe(false);
-    } finally {
-      view.destroy();
-    }
-  });
-
   // Only ASCII spaces and tabs make a line blank (as in Lezer and CommonMark): a
   // line of indentation + U+00A0 is paragraph text, so the item owns the body
   // below it. Enter continues, and the body — moved with the item when the
@@ -949,12 +940,16 @@ describe("continueListOnEnter — fall-through (returns false, doc unchanged)", 
     }
   });
 
-  it("caret before the content column (`1|. a`)", () => {
-    expectNoop("1. a", 1); // between "1" and "."
-  });
-
-  it("caret inside a checkbox (`- [|x] a`)", () => {
-    expectNoop("- [x] a", 3); // between "[" and "x"
+  // Before the content but outside the marker and checkbox tokens. A caret inside
+  // a token is consumed instead (budget-miss suite, "caret inside the list marker
+  // or the checkbox").
+  it.each([
+    ["1. a", 0], // right before the marker
+    ["  - a", 1], // in the indent
+    ["- x", 1], // between the marker and the content
+    ["- [x] a", 2], // between the marker and the checkbox
+  ])("caret before the content of %j at %i, outside the tokens", (doc, caret) => {
+    expectNoop(doc, caret);
   });
 
   it("read-only document", () => {

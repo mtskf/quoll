@@ -932,8 +932,8 @@ describe("listIndentKeymap — registration + precedence", () => {
   });
 
   // A checkbox-only task that holds a child list is not empty: Shift-Tab keeps the
-  // checkbox and carries the child with it (TODO entry case b: the empty path used
-  // to replace the checkbox and leave the child behind).
+  // checkbox and carries the child with it, rather than taking the empty path that
+  // replaces the checkbox with the parent's marker and leaves the child behind.
   it.each([
     ["- p\n    - [ ]\n      - child", "- p\n- [ ]\n  - child"],
     ["- p\n    - [ ] \n      - child", "- p\n- [ ] \n  - child"],
@@ -1110,9 +1110,11 @@ describe("indent / outdent keep a bare marker's first block directly below it", 
     }
   });
 
-  // Main's known gap, kept as is (TODO.md "list: 本文を持つ item で marker 行を消す
-  // 既存の経路", case e): a wider promoted marker (`10.`) moves the content column
-  // past the block, which then leaves the list. Same bytes on main 216a6b66.
+  // Accepted as is: a promotion that widens the marker (`9.` → `10.`) moves the
+  // content column past a block the old parent holds after the moved run, so the
+  // block (its text intact) leaves the list. Keeping it would need Shift-Tab to
+  // edit the old parent's later blocks too, beyond the moved item, its children
+  // and the renumbered run; the promotion itself stays (not a no-op).
   it("Shift-Tab that widens the marker keeps main's bytes", () => {
     const doc = "9. parent\n\n   1. x\n\n   body";
     const view = mount(doc, EditorSelection.cursor(doc.indexOf("1. x") + 4));

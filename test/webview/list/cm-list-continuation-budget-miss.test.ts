@@ -40,17 +40,28 @@ function listState(doc: string): EditorState {
   });
 }
 
-function pressEnter(doc: string | EditorState, caret: number): string {
+function pressEnterAt(
+  doc: string | EditorState,
+  caret: number
+): { handled: boolean; doc: string; head: number } {
   const parent = document.createElement("div");
   document.body.appendChild(parent);
   const view = new EditorView({ parent, state: typeof doc === "string" ? listState(doc) : doc });
   try {
     view.dispatch({ selection: EditorSelection.cursor(caret) });
-    runScopeHandlers(view, new KeyboardEvent("keydown", { key: "Enter" }), "editor");
-    return view.state.doc.toString();
+    const handled = runScopeHandlers(
+      view,
+      new KeyboardEvent("keydown", { key: "Enter" }),
+      "editor"
+    );
+    return { handled, doc: view.state.doc.toString(), head: view.state.selection.main.head };
   } finally {
     view.destroy();
   }
+}
+
+function pressEnter(doc: string | EditorState, caret: number): string {
+  return pressEnterAt(doc, caret).doc;
 }
 
 describe("continueListOnEnter — bare-marker empty check under a budget miss", () => {
@@ -86,18 +97,17 @@ describe("continueListOnEnter — bare-marker empty check under a budget miss", 
   });
 
   // Emptiness unknown: neither exit (could orphan a body) nor continue (could
-  // add a marker under an empty item), and nothing more is requested. The judging
-  // parse reaches the first non-blank line below the marker line.
+  // add a marker under an empty item), and nothing more is requested.
   it.each([
-    ["a body-owning marker", "-\n  text\n\npara", 1, 2],
-    ["an empty marker", "- \n\npara\n\nmore", 2, 3],
-  ])("makes no edit when the judging parse misses (%s)", (_label, doc, caret, judgeLine) => {
+    ["a body-owning marker", "-\n  text\n\npara", 1],
+    ["an empty marker", "- \n\npara", 2],
+  ])("makes no edit when the judging parse misses (%s)", (_label, doc, caret) => {
     let eofRequests = 0;
     missWhen = (state, upto) => {
       if (upto >= state.doc.length) {
         eofRequests++;
       }
-      return upto === state.doc.line(judgeLine).to;
+      return upto === state.doc.line(2).to;
     };
     expect(pressEnter(doc, caret)).toBe(doc);
     expect(eofRequests).toBe(0);
@@ -109,7 +119,9 @@ describe("continueListOnEnter — marker-line decisions request no EOF parse", (
   // misses here, so a request would also turn the expected edit into a no-op.
   it.each([
     ["exits an empty task", "- [ ] \n\npara\n\nmore", "- [ ] ".length, "\n\npara\n\nmore"],
-    ["defers inside the checkbox", "- [x] a\n\npara", "- [".length, "- [\nx] a\n\npara"],
+    // A bare marker is judged through the line directly below only, even when the
+    // next non-blank line is the last one.
+    ["exits an empty bare marker", "- \n\npara", "- ".length, "\n\npara"],
   ])("%s", (_label, doc, caret, out) => {
     let eofRequests = 0;
     missWhen = (state, upto) => {
@@ -124,10 +136,66 @@ describe("continueListOnEnter — marker-line decisions request no EOF parse", (
   });
 });
 
+// Enter never splits the list marker or the 3-character checkbox: a caret strictly
+// inside either is consumed with the doc and the caret unchanged (the default
+// Enter would turn `1|.  \n    body` into `1\n.  ` and `- [|x] a` into `- [\nx] a`).
+// An empty item still exits from any caret on its line. Every EOF request misses,
+// so these decisions request no EOF parse.
+describe("continueListOnEnter — caret inside the list marker or the checkbox", () => {
+  function eofMisses(): () => number {
+    let eofRequests = 0;
+    missWhen = (state, upto) => {
+      if (upto >= state.doc.length) {
+        eofRequests++;
+        return true;
+      }
+      return false;
+    };
+    return () => eofRequests;
+  }
+
+  it.each([
+    ["1.  \n    body\n\npara", 1],
+    ["1.\n   body\n\npara", 1],
+    ["10. x\n\npara", 1],
+    ["10. x\n\npara", 2],
+    ["- [x] a\n\npara", 3],
+    ["- [x] a\n\npara", 4],
+    ["1. [ ] a\n\npara", 5],
+    ["- [ ] \n\n  body\n\npara", 4],
+    ["- [ ]\n\n  body\n\npara", 3],
+  ])("consumes Enter on %j at caret %i with no edit", (doc, caret) => {
+    const eofRequests = eofMisses();
+    expect(pressEnterAt(doc, caret)).toEqual({ handled: true, doc, head: caret });
+    expect(eofRequests()).toBe(0);
+  });
+
+  it.each([
+    ["- [ ] \n\npara\n\nmore", 4, "\n\npara\n\nmore"],
+    ["1. \n\npara", 1, "\n\npara"],
+  ])("exits the empty %j from caret %i", (doc, caret, out) => {
+    const eofRequests = eofMisses();
+    expect(pressEnter(doc, caret)).toBe(out);
+    expect(eofRequests()).toBe(0);
+  });
+
+  // Outside the tokens nothing changes: right before the checkbox and between the
+  // marker and the content still go to the default Enter; right after the
+  // checkbox continues the list.
+  it.each([
+    ["- [x] a", 2, "- \n[x] a"],
+    ["- x", 1, "-\n-  x"],
+    ["- [x] a", 5, "- [x]\n- [ ]  a"],
+  ])("Enter on %j at caret %i gives %j", (doc, caret, out) => {
+    expect(pressEnter(doc, caret)).toBe(out);
+  });
+});
+
 // A checkbox-only line is content, so its item can own a block after blank lines.
 // Emptiness is read from the tree through the first non-blank line below the
-// marker line (case c of the TODO entry: exiting here deleted the marker and
-// pushed the body out of the list).
+// marker line, so Enter on `- [ ] \n\n  body` continues the list with the body
+// still in a list item instead of deleting the marker line and leaving the body
+// as a top-level paragraph.
 describe("continueListOnEnter — checkbox-only task", () => {
   it.each([
     ["- [ ] \n\n  body", "- [ ] \n- [ ] \n\n  body"],
@@ -153,6 +221,13 @@ describe("continueListOnEnter — checkbox-only task", () => {
     };
     expect(pressEnter(doc, "- [ ] ".length)).toBe(doc.slice("- [ ] ".length));
     expect(past).toBe(0);
+  });
+
+  // No representable next marker (the 9-digit cap): consume Enter without an edit
+  // rather than fall through to upstream, which turns the checkbox into text.
+  it("consumes Enter on a 9-digit checkbox-only task that owns a body", () => {
+    const doc = "999999999. [ ] \n\n           body";
+    expect(pressEnter(doc, doc.indexOf("\n"))).toBe(doc);
   });
 
   it("makes no edit when that parse misses its budget", () => {

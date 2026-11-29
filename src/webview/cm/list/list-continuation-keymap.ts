@@ -30,8 +30,13 @@
 //     stealing blockquote Enter (see the factory note; a list nested in a quote
 //     `> - x` already defers earlier via listItemAt's `>`-column probe);
 //   - a caret not on the item's marker line (a wrapped / loose body line);
-//   - a caret BEFORE the continuable content (the indent / marker / checkbox
-//     region, e.g. `1|. a` or `- [|x] a`) — never split the marker.
+//   - a caret before the continuable content but outside the list marker and the
+//     checkbox: in the indent, right before the marker, or in the space between
+//     the marker and the content / checkbox (`|1. a`, `-| x`, `- |[x] a`).
+// A caret strictly INSIDE the list marker or the 3-character checkbox (`1|. a`,
+// `- [|x] a`) is consumed with no edit instead: the default Enter would split the
+// token, dropping the item's marker or its task (and a body below can leave the
+// list). An empty item still exits first, wherever the caret is on its line.
 //
 // Every edit is ONE ordinary CM transaction (annotated isolateHistory so a single
 // undo reverts the whole continuation / exit / renumber), so it rides the normal
@@ -101,22 +106,25 @@ function resolveListItemThrough(
 const ASCII_BLANK = /^[ \t]*$/;
 
 /** The item to judge a marker line's emptiness on (`isEmptyItem`): one whose tree
- *  reaches the first non-blank line below the marker line. That is the first line
- *  a block of the item can start on, so the tree shows whether the item owns one;
- *  the parser decides, not a copy of its column rules. On the last line the
+ *  reaches the first line a block of the item can start on, so the tree shows
+ *  whether the item owns one — the parser decides, not a copy of its column
+ *  rules. For a bare marker that is the line directly below (`bareMarkerOwnsBody`);
+ *  a checkbox-only line is content, so its item can own a block after blank lines
+ *  and the tree must reach the first non-blank line below. On the last line the
  *  caret-bounded `item` is already complete, so no parse is requested. Null = that
  *  parse missed its budget (unknown). */
-function itemThroughNextBlockLine(
+function itemThroughFirstBlockLine(
   state: EditorState,
   item: SyntaxNode,
   markFrom: number,
-  lineNo: number
+  lineNo: number,
+  bare: boolean
 ): SyntaxNode | null {
   if (lineNo === state.doc.lines) {
     return item; // no line below: the caret-bounded item is already complete
   }
   let below = state.doc.line(lineNo + 1);
-  while (ASCII_BLANK.test(below.text) && below.number < state.doc.lines) {
+  while (!bare && ASCII_BLANK.test(below.text) && below.number < state.doc.lines) {
     below = state.doc.line(below.number + 1);
   }
   return resolveListItemThrough(state, markFrom, below.to);
@@ -223,14 +231,15 @@ export const continueListOnEnter: Command = (view) => {
   const indent = state.doc.sliceString(caretLine.from, mark.from);
   // Marker-line decision first, from the tree near the caret: only a bare or a
   // checkbox-only line can be empty, and whether its item owns a body is read from
-  // a tree through the first non-blank line below (the same `isEmptyItem` the
-  // Shift-Tab planner uses). Three outcomes: empty → exit; unknown → no edit;
-  // otherwise continue. No EOF parse until an edit is known to land.
+  // a tree through the first line a block of it can start on (the same
+  // `isEmptyItem` the Shift-Tab planner uses). Three outcomes: empty → exit;
+  // unknown → no edit; otherwise continue. No EOF parse until an edit is known to land.
   const lineContent = markerLineContent(state, mark);
-  const judged =
-    lineContent === null || isCheckboxOnly(state, lineContent)
-      ? itemThroughNextBlockLine(state, item, mark.from, caretLine.number)
-      : item;
+  const bare = lineContent === null;
+  const markerOnly = bare || isCheckboxOnly(state, lineContent);
+  const judged = markerOnly
+    ? itemThroughFirstBlockLine(state, item, mark.from, caretLine.number, bare)
+    : item;
   if (judged === null) {
     // Emptiness unknown: neither exit (could orphan a body) nor continue (could
     // add a marker under an empty item). Consume Enter, no edit.
@@ -248,23 +257,32 @@ export const continueListOnEnter: Command = (view) => {
     });
     return true;
   }
+  // Enter never splits the list marker or the checkbox token: a caret strictly
+  // inside either (`1|. a`, `- [|x] a`) is consumed with no edit.
+  const checkboxEnd = bare ? null : checkboxEndOf(state, lineContent);
+  if (
+    (mark.from < head && head < mark.to) ||
+    (checkboxEnd !== null && checkboxEnd - 3 < head && head < checkboxEnd)
+  ) {
+    return true;
+  }
   // A bare marker line that owns a body below continues from the marker end:
   // a caret anywhere in the trailing padding (`-| \n  body`) inserts at the line
   // end, so the body moves under the new item and nothing is deleted. Otherwise
   // continuable content starts after the checkbox for a task, else at the
-  // content's start. A caret before it (indent / marker region `1|. a`, or inside
-  // `[|x]`) must not split the marker — defer to the default Enter.
-  const bare = lineContent === null;
-  const contentStart = bare ? mark.to : (checkboxEndOf(state, lineContent) ?? lineContent.from);
+  // content's start. Any other caret before it (the indent, right before the
+  // marker, the space before the content / checkbox) defers to the default Enter.
+  const contentStart = bare ? mark.to : (checkboxEnd ?? lineContent.from);
   if (head < contentStart) {
     return false;
   }
   const markerStr = continuationMarkerFor(state, item);
   if (markerStr === null) {
-    // No representable next marker (the 9-digit ordered cap). A bare marker owns
-    // a body here, and upstream Enter would strip the marker and orphan it, so
-    // consume Enter without an edit; content-bearing items keep the default Enter.
-    return bare;
+    // No representable next marker (the 9-digit ordered cap). A bare or
+    // checkbox-only line owns a body here, and upstream Enter would strip the
+    // marker or the checkbox and orphan it, so consume Enter without an edit;
+    // content-bearing items keep the default Enter.
+    return markerOnly;
   }
   const at = bare ? caretLine.to : head;
   // The edit lands, so resolve the item past the caret line — the caret-bounded
