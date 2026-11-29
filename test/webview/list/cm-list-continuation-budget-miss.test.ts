@@ -122,6 +122,8 @@ describe("continueListOnEnter — marker-line decisions request no EOF parse", (
     // A bare marker is judged through the line directly below only, even when the
     // next non-blank line is the last one.
     ["exits an empty bare marker", "- \n\npara", "- ".length, "\n\npara"],
+    // Only blank lines below the task: nothing to own, so no request at all.
+    ["exits an empty task above only blank lines", "- [ ] \n\n", "- [ ] ".length, "\n\n"],
   ])("%s", (_label, doc, caret, out) => {
     let eofRequests = 0;
     missWhen = (state, upto) => {

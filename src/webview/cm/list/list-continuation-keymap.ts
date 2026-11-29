@@ -110,9 +110,9 @@ const ASCII_BLANK = /^[ \t]*$/;
  *  whether the item owns one — the parser decides, not a copy of its column
  *  rules. For a bare marker that is the line directly below (`bareMarkerOwnsBody`);
  *  a checkbox-only line is content, so its item can own a block after blank lines
- *  and the tree must reach the first non-blank line below. On the last line the
- *  caret-bounded `item` is already complete, so no parse is requested. Null = that
- *  parse missed its budget (unknown). */
+ *  and the tree must reach the first non-blank line below. On the last line, or
+ *  above only blank lines, the caret-bounded `item` is already complete, so no
+ *  parse is requested. Null = that parse missed its budget (unknown). */
 function itemThroughFirstBlockLine(
   state: EditorState,
   item: SyntaxNode,
@@ -126,6 +126,9 @@ function itemThroughFirstBlockLine(
   let below = state.doc.line(lineNo + 1);
   while (!bare && ASCII_BLANK.test(below.text) && below.number < state.doc.lines) {
     below = state.doc.line(below.number + 1);
+  }
+  if (!bare && ASCII_BLANK.test(below.text)) {
+    return item; // only blank lines below: nothing more for the item to own
   }
   return resolveListItemThrough(state, markFrom, below.to);
 }
