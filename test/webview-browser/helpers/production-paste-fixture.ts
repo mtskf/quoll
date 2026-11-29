@@ -16,7 +16,10 @@ import {
 export async function productionPasteFixture(
   content = "",
   eol: DocumentEol = "\n",
-  canWrite = true
+  canWrite = true,
+  // `navigator.platform` for the frame, set before the bundle loads, since
+  // CodeMirror reads it once at import to pick each binding's platform chord.
+  platform?: string
 ) {
   const frame = document.createElement("iframe");
   frame.style.cssText = "width:800px;height:360px;border:0";
@@ -83,6 +86,9 @@ export async function productionPasteFixture(
       },
     }),
   });
+  if (platform !== undefined) {
+    Object.defineProperty(win.navigator, "platform", { value: platform });
+  }
   const script = doc.createElement("script");
   script.type = "module";
   script.src = "/__quoll-production/index.js";
@@ -121,6 +127,7 @@ export async function productionPasteFixture(
       view,
       messages,
       warnings,
+      send,
       edits,
       requests,
       changes: () => documentChanges,

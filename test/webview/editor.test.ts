@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-
-import { selectLineStart, toggleBlockComment } from "@codemirror/commands";
 import {
   codeFolding,
   foldable,
@@ -9,7 +7,7 @@ import {
   syntaxTreeAvailable,
 } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_CONTENT_LENGTH, PROTOCOL_VERSION } from "../../src/shared/protocol.js";
 import { applyCaret } from "../../src/webview/cm/caret.js";
@@ -1335,23 +1333,6 @@ describe("editor — nonce reaches EditorView.cspNonce facet (m)", () => {
   it("nonce param is on view.state.facet(EditorView.cspNonce)", () => {
     const { view } = mount({ nonce: "test-nonce" });
     expect(view.state.facet(EditorView.cspNonce)).toBe("test-nonce");
-  });
-});
-
-describe("editor — the mounted keymap leaves macOS toggleBlockComment unbound", () => {
-  it("no installed binding resolves a macOS chord to toggleBlockComment, and Shift-Ctrl-A stays selectLineStart", () => {
-    // Read the production mount's keymap facet, so reverting editor.ts to the
-    // upstream defaultKeymap (macOS `Ctrl-A`) goes red here. The chord is
-    // resolved with CodeMirror's own rule, `binding[platform] || binding.key`;
-    // a real keydown cannot pick the platform (fixed when @codemirror/view loads).
-    const { view } = mount();
-    const bindings = view.state.facet(keymap).flat();
-    const macChords = bindings
-      .filter((b) => b.run === toggleBlockComment)
-      .map((b) => b.mac || b.key)
-      .filter((chord) => chord !== undefined);
-    expect(macChords).toEqual([]);
-    expect(bindings.some((b) => b.mac === "Ctrl-a" && b.shift === selectLineStart)).toBe(true);
   });
 });
 

@@ -1,13 +1,13 @@
-// Pins quollDefaultKeymap (src/webview/cm/default-keymap.ts): on macOS no chord
-// reaches toggleBlockComment, so Shift-Ctrl-A stays select-to-line-start and
-// Shift-Option-A stays free for keyboard layouts that type a character with it.
+// Pins quollDefaultKeymap (src/webview/cm/default-keymap.ts) as data: the
+// per-platform chord for toggleBlockComment, resolved with CodeMirror's own
+// rule (`binding[platform] || binding.key`, @codemirror/view buildKeymap), and
+// every other upstream binding left as is.
 //
-// The chord is resolved with CodeMirror's own rule (`binding[platform] ||
-// binding.key`, @codemirror/view buildKeymap). Driving a real keydown is not an
-// option: the platform is fixed when @codemirror/view loads, and happy-dom's
-// platform detection is not deterministic (memory: keymap runScopeHandlers
-// test is platform-flaky).
-import { defaultKeymap, selectLineStart, toggleBlockComment } from "@codemirror/commands";
+// The macOS keystrokes themselves (Shift-Ctrl-A selects to line start,
+// Cmd-Option-/ toggles a block comment) are driven through the production
+// bundle in test/webview-browser/macos-block-comment-chord.browser.test.ts.
+// happy-dom cannot pick the platform: CodeMirror reads it once at import.
+import { defaultKeymap, toggleBlockComment } from "@codemirror/commands";
 import type { KeyBinding } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { quollDefaultKeymap } from "../../src/webview/cm/default-keymap.js";
@@ -19,8 +19,8 @@ function chordsFor(bindings: readonly KeyBinding[], platform: Platform, run: Key
 }
 
 describe("quollDefaultKeymap", () => {
-  it("binds no macOS chord to toggleBlockComment", () => {
-    expect(chordsFor(quollDefaultKeymap, "mac", toggleBlockComment)).toEqual([undefined]);
+  it("binds toggleBlockComment to Cmd-Option-/ on macOS", () => {
+    expect(chordsFor(quollDefaultKeymap, "mac", toggleBlockComment)).toEqual(["Cmd-Alt-/"]);
   });
 
   it("keeps Shift-Alt-A (upstream `Alt-A`) for toggleBlockComment on Windows and Linux", () => {
@@ -32,9 +32,5 @@ describe("quollDefaultKeymap", () => {
     const others = (bindings: readonly KeyBinding[]) =>
       bindings.filter((b) => b.run !== toggleBlockComment);
     expect(others(quollDefaultKeymap)).toEqual(others(defaultKeymap));
-    // The binding the upstream macOS chord shadowed is still there to win.
-    expect(quollDefaultKeymap.some((b) => b.mac === "Ctrl-a" && b.shift === selectLineStart)).toBe(
-      true
-    );
   });
 });

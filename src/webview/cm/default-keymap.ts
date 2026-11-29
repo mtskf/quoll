@@ -2,24 +2,23 @@ import { defaultKeymap, toggleBlockComment } from "@codemirror/commands";
 import type { KeyBinding } from "@codemirror/view";
 
 /**
- * CodeMirror's `defaultKeymap`, with no macOS chord for `toggleBlockComment`.
+ * CodeMirror's `defaultKeymap`, with `toggleBlockComment` on Cmd-Option-/ on
+ * macOS.
  *
- * Upstream binds it to Shift-Alt-A, with a macOS override. Neither macOS
- * choice works in Quoll:
+ * Upstream's macOS chords both collide with something:
  *  - Shift-Option-A (before @codemirror/commands 6.11) types a character on
- *    some keyboard layouts.
+ *    most Latin layouts (Å on US).
  *  - Shift-Ctrl-A (6.11+) shadows the standard macOS select-to-line-start,
  *    because `defaultKeymap` lists its own bindings before `standardKeymap`.
  *    In Markdown the command wraps the selection in `<!-- -->`, so the
  *    collision writes bytes instead of extending the selection.
  *
- * Windows and Linux keep Shift-Alt-A, the same chord VS Code uses for its own
- * block comment.
+ * Cmd-Option-/ is the block-comment chord in Sublime Text and JetBrains IDEs
+ * on macOS, and no other Quoll keymap binds it. Windows and
+ * Linux keep Shift-Alt-A, the chord VS Code uses for its own block comment.
  */
 export const quollDefaultKeymap: readonly KeyBinding[] = defaultKeymap.map((binding) =>
   binding.run === toggleBlockComment
-    ? // CodeMirror resolves `binding[platform] || binding.key`, so the
-      // binding has to drop `key` as well as `mac` to leave macOS unbound.
-      { win: binding.key, linux: binding.key, run: binding.run }
+    ? { win: binding.key, linux: binding.key, mac: "Cmd-Alt-/", run: binding.run }
     : binding
 );
