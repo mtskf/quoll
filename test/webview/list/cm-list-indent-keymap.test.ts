@@ -931,6 +931,36 @@ describe("listIndentKeymap — registration + precedence", () => {
     }
   });
 
+  // A checkbox-only task that holds a child list is not empty: Shift-Tab keeps the
+  // checkbox and carries the child with it (TODO entry case b: the empty path used
+  // to replace the checkbox and leave the child behind).
+  it.each([
+    ["- p\n    - [ ]\n      - child", "- p\n- [ ]\n  - child"],
+    ["- p\n    - [ ] \n      - child", "- p\n- [ ] \n  - child"],
+  ])("Shift-Tab via runScopeHandlers on %j keeps the task and its child", (doc, expected) => {
+    const view = mountWithKeymap(doc, EditorSelection.cursor(doc.indexOf("]") + 1));
+    try {
+      const handled = runScopeHandlers(
+        view,
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+        "editor"
+      );
+      expect(handled).toBe(true);
+      const out = view.state.doc.toString();
+      expect(out).toBe(expected);
+      const task = out.indexOf("- [");
+      expect(itemAncestry(out, task + 2)).toEqual([task]);
+      expect(itemAncestry(out, out.indexOf("child"))).toEqual([out.indexOf("- child"), task]);
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("Tab in a plain paragraph is swallowed (handled=true, doc unchanged) — no focus escape", () => {
     const view = mountWithKeymap("plain text", EditorSelection.cursor(3));
     try {

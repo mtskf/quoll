@@ -401,15 +401,14 @@ describe("continueListOnEnter — split keeps the item's children nested", () =>
     }
   });
 
-  // A checkbox-only line is judged on the line alone, so Enter exits the task.
-  // The last row keeps main's known gap: the item owns `body` after the blank
-  // line, but Enter still exits and the body leaves the list (TODO.md "list: 本文を
-  // 持つ item で marker 行を消す既存の…経路", case c).
+  // A checkbox-only item that owns no block exits, however the block after the
+  // blank line is indented short of its content column. One that owns a block
+  // continues: budget-miss suite, "checkbox-only task".
   it.each([
     ["- [ ] \n\npara", "\n\npara"],
     ["- [ ] \n\n> body", "\n\n> body"],
     ["  - [ ] \n\n  para", "\n\n  para"],
-    ["- [ ] \n\n  body", "\n\n  body"],
+    ["- [ ] \n\n para", "\n\n para"],
   ])("Enter at the end of %j exits the empty task", (doc, out) => {
     const view = mount(doc, at(doc.indexOf("\n")));
     try {

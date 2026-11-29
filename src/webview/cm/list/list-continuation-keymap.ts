@@ -4,15 +4,16 @@
 // incremented and delimiter preserved; a task continues as an unchecked `- [ ]`)
 // and, for an ordered list, renumbers the following siblings so the run stays
 // sequential. On an EMPTY marker line Enter removes the marker, exiting the list;
-// a bare marker line that owns a body below (`-\n  text`) continues instead.
+// a marker line whose item owns a body below (`-\n  text`, `- [ ] \n\n  text`)
+// continues instead.
 //
 // PARSE BUDGET: an insert that changes the content column, or that puts a bare
 // new marker above a blank line, needs a tree that shows the item closed; without
-// one, Enter is consumed and the document is not changed. A bare marker whose
-// emptiness cannot be judged is consumed the same way. A bare new item that takes
-// the rest of the caret line's paragraph is dispatched only when a parse of the
-// result, bounded by that paragraph's last line, shows the item holding it; a
-// failed check or a missed budget is consumed with no edit too.
+// one, Enter is consumed and the document is not changed. A bare or checkbox-only
+// marker line whose emptiness cannot be judged is consumed the same way. A bare
+// new item that takes the rest of the caret line's paragraph is dispatched only
+// when a parse of the result, bounded by that paragraph's last line, shows the
+// item holding it; a failed check or a missed budget is consumed with no edit too.
 //
 // TRIGGER / DEFER: the command runs on EVERY Enter, so the hot path stays cheap
 // (a plain-paragraph caret is rejected after a caret-line-bounded parse). It
@@ -99,12 +100,13 @@ function resolveListItemThrough(
 /** Blank in Lezer's and CommonMark's sense: ASCII spaces and tabs only. */
 const ASCII_BLANK = /^[ \t]*$/;
 
-/** The item to judge a bare marker's emptiness on: one whose tree shows the line
- *  below the marker line, which is all `isEmptyItem` needs (a bare item's body
- *  starts there or not at all). On the last line the caret-bounded `item` is
- *  already complete, so no parse is requested. Null = that parse missed its
- *  budget (unknown). */
-function bareItemThroughLineBelow(
+/** The item to judge a marker line's emptiness on (`isEmptyItem`): one whose tree
+ *  reaches the first non-blank line below the marker line. That is the first line
+ *  a block of the item can start on, so the tree shows whether the item owns one;
+ *  the parser decides, not a copy of its column rules. On the last line the
+ *  caret-bounded `item` is already complete, so no parse is requested. Null = that
+ *  parse missed its budget (unknown). */
+function itemThroughNextBlockLine(
   state: EditorState,
   item: SyntaxNode,
   markFrom: number,
@@ -113,7 +115,11 @@ function bareItemThroughLineBelow(
   if (lineNo === state.doc.lines) {
     return item; // no line below: the caret-bounded item is already complete
   }
-  return resolveListItemThrough(state, markFrom, state.doc.line(lineNo + 1).to);
+  let below = state.doc.line(lineNo + 1);
+  while (ASCII_BLANK.test(below.text) && below.number < state.doc.lines) {
+    below = state.doc.line(below.number + 1);
+  }
+  return resolveListItemThrough(state, markFrom, below.to);
 }
 
 /** How far past the caret line `closedItemWithin` places its request, in
@@ -215,27 +221,22 @@ export const continueListOnEnter: Command = (view) => {
     return false;
   }
   const indent = state.doc.sliceString(caretLine.from, mark.from);
-  // Marker-line decision first, on local evidence only: a bare marker's emptiness
-  // reads a tree through the line below; a content line is empty only when it is
-  // checkbox-only (the line alone). Three outcomes: empty → exit; unknown → no
-  // edit; otherwise continue. No EOF parse until an edit is known to land.
+  // Marker-line decision first, from the tree near the caret: only a bare or a
+  // checkbox-only line can be empty, and whether its item owns a body is read from
+  // a tree through the first non-blank line below (the same `isEmptyItem` the
+  // Shift-Tab planner uses). Three outcomes: empty → exit; unknown → no edit;
+  // otherwise continue. No EOF parse until an edit is known to land.
   const lineContent = markerLineContent(state, mark);
   const judged =
-    lineContent === null
-      ? bareItemThroughLineBelow(state, item, mark.from, caretLine.number)
+    lineContent === null || isCheckboxOnly(state, lineContent)
+      ? itemThroughNextBlockLine(state, item, mark.from, caretLine.number)
       : item;
   if (judged === null) {
     // Emptiness unknown: neither exit (could orphan a body) nor continue (could
     // add a marker under an empty item). Consume Enter, no edit.
     return true;
   }
-  // A checkbox-only line is judged on the line alone, as on main: Enter exits even
-  // when the item owns a block after a blank line (TODO.md "list: 本文を持つ item で
-  // marker 行を消す既存の…経路", case c). Not `isEmptyItem`: its later-block test
-  // would depend on how far the caret-bounded tree happens to reach.
-  const empty =
-    lineContent === null ? isEmptyItem(state, judged) : isCheckboxOnly(state, lineContent);
-  if (empty) {
+  if (isEmptyItem(state, judged)) {
     // Empty item → remove the whole marker line, exiting the list. Uniform across
     // nesting: no outdent (outdentListItem shifts whitespace only and would leave
     // a duplicate ordered number at the promoted level — Codex review 2026-07-11).
