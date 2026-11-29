@@ -17,14 +17,15 @@
 if (typeof document !== "undefined") {
   const doc = document;
   const dispatch = doc.dispatchEvent.bind(doc);
-  // happy-dom re-enters `this.dispatchEvent(event)` once per event phase, so an
-  // event that was already deferred must pass straight through.
-  const deferred = new WeakSet<Event>();
   doc.dispatchEvent = (event: Event): boolean => {
-    if (event.type !== "selectionchange" || deferred.has(event)) {
+    // Only a fresh dispatch (eventPhase NONE) is deferred. happy-dom propagates
+    // by calling `dispatchEvent` on each node of the path with the phase set, so
+    // an event already in flight — including one targeted at an element that is
+    // passing through the document — must not be intercepted. The deferred call
+    // goes to the original method directly, so it is not re-deferred.
+    if (event.type !== "selectionchange" || event.eventPhase !== Event.NONE) {
       return dispatch(event);
     }
-    deferred.add(event);
     setTimeout(() => dispatch(event), 0);
     return true;
   };

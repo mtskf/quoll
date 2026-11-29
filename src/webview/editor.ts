@@ -6,7 +6,7 @@
 // guarantees no missed trigger; `replayIfNeeded`'s in-flight / consent
 // guards inside edit-sync.ts handle re-entry.
 
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { history, historyKeymap } from "@codemirror/commands";
 import { foldedRanges, forceParsing } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import {
@@ -39,6 +39,7 @@ import { calloutMarkerConcealField } from "./cm/decorations/callout-marker-conce
 import { headingRhythm } from "./cm/decorations/heading-rhythm.js";
 import { quollSyntaxReveal } from "./cm/decorations/index.js";
 import { proseSpaceMetric } from "./cm/decorations/prose-space-metric.js";
+import { quollDefaultKeymap } from "./cm/default-keymap.js";
 import { createEditSync } from "./cm/edit-sync.js";
 import { type EditorPrefs, editorPrefsField, setEditorPrefsEffect } from "./cm/editor-prefs.js";
 import { editorPrefsApply } from "./cm/editor-prefs-apply.js";
@@ -655,7 +656,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // explicitly; production needs the SAME contract.
         EditorState.allowMultipleSelections.of(true),
         history(),
-        keymap.of([...defaultKeymap, ...historyKeymap]),
+        keymap.of([...quollDefaultKeymap, ...historyKeymap]),
         // In-editor find & replace over the raw-Markdown text canonical
         // (@codemirror/search core module). `search({ top: true })` mounts the
         // panel at the top (VS Code-like). A replace is an ordinary transaction,
