@@ -12,9 +12,9 @@ All notable changes to Quoll are documented here.
 
 - Pressing Enter on a task item that holds only its checkbox no longer drops the paragraph written below it, and Enter with the caret inside a list marker or checkbox no longer breaks the marker apart.
 - Tab and Shift-Tab on list items indented with tabs now nest and un-nest them correctly instead of only renumbering them or removing too much indentation.
-- In a local VS Code window, an http(s) link whose address contains an encoded character such as `%2F` or `%20` now opens in the browser exactly as written, instead of being encoded a second time.
+- In a local VS Code window, an http(s) link to an ordinary host name (optionally with a port) whose address contains an encoded character such as `%2F` or `%20` now opens in the browser exactly as written, instead of being encoded a second time.
 - An expanded code block or blockquote no longer collapses again on its own while a large document is still being processed, or when you paste over its first line.
-- If you were focused on a read-only editor when write access returns to the file, focus moves back to the text, so you can type straight away without clicking first.
+- If the read-only editor's scroll area has focus when write access returns to the file, focus moves to the text, so you can type straight away without clicking first.
 - The copy button's "Copied" checkmark is easier to see in light themes, and nested blockquotes stay readable in VS Code's 2026 Dark theme. Hovering a code block's buttons now shows a visible highlight in High Contrast themes.
 
 - Pressing Enter inside a numbered item whose number gains a digit (9 → 10, 99 → 100) now keeps the item's nested list under the new item instead of pushing it out of the list.
