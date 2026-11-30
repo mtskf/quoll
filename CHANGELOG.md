@@ -2,6 +2,18 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.90 — 2026-11-30
+
+### Added
+
+- Markdown links to other files in your workspace, such as `[setup](scripts/setup.sh)` or `[diagram](docs/diagram.png)`, now open on click in VS Code's usual editor for that file type. Links to `.md` files still open in Quoll, and a link to a missing file shows a message instead of doing nothing.
+- You can now open a Markdown link from the keyboard: put the caret inside it and press Cmd+Enter (Ctrl+Enter on Windows and Linux).
+- Cmd/Ctrl-click on a link inside a rendered table now opens it the same way as a link in the text, including links to other files and `#heading` jumps within the document.
+
+### Fixed
+
+- Clicking a code reference such as `src/foo.ts:42` that Quoll can't open now always shows a message, instead of sometimes doing nothing when the path pointed outside the workspace.
+
 ## 0.1.89 — 2026-11-30
 
 ### Changed
