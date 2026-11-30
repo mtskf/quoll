@@ -887,7 +887,6 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
                 this.harness?.codeReferenceExistsOverride ?? codeReferenceFileExistsWithinRoot,
               revealInTextEditor: this.harness?.openCodeReferenceOverride ?? revealCodeReference,
               showError,
-              showNotFound: (path) => showError(`Quoll: referenced file not found — ${path}`),
             }
           );
           return;
