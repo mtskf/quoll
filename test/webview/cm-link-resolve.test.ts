@@ -5,6 +5,7 @@ import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import {
   findHeadingBySlug,
+  headingSlugs,
   isActionableLinkTarget,
   type ParseReach,
   resolveLinkTarget,
@@ -28,6 +29,26 @@ function lineStartOf(doc: string, needle: string): number {
   }
   return doc.lastIndexOf("\n", i) + 1;
 }
+
+describe("headingSlugs", () => {
+  it.each([
+    ["# Notes\n\n# Notes\n\n# Notes", ["notes", "notes-1", "notes-2"]],
+    ["# A\n\n# A-1\n\n# A", ["a", "a-1", "a-2"]],
+  ])("lists resolvable slugs in document order for %j", (doc, expected) => {
+    const state = stateOf(doc);
+    const tree = fullTree(state);
+    const slugs = headingSlugs(state, tree);
+    expect(slugs).toEqual(expected);
+    for (const slug of slugs) {
+      expect(findHeadingBySlug(state, tree, slug)).not.toBeNull();
+    }
+  });
+
+  it("omits headings with empty slugs", () => {
+    const state = stateOf("# !!!\n\n# Intro\n\n#");
+    expect(headingSlugs(state, fullTree(state))).toEqual(["intro"]);
+  });
+});
 
 describe("findHeadingBySlug", () => {
   it("resolves a slug to the heading's line start", () => {

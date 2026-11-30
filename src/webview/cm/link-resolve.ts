@@ -9,6 +9,7 @@
 // the affordance cannot over-promise the behaviour. (One-directional on
 // purpose: the two pass different `ParseReach` values, so the pointer may
 // under-promise — see `isActionableLinkTarget` and `resolveLinkTarget`.)
+// Link-anchor completion also uses this module's slug index.
 //
 // TOTALITY IS A HARD CONTRACT — link-reveal calls this inside a
 // DecorationProvider.build(). The orchestrator contains a throw there (a
@@ -113,6 +114,22 @@ function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
   return bySlug;
 }
 
+function slugIndex(state: EditorState, tree: Tree): ReadonlyMap<string, number> {
+  let index = SLUG_INDEX_CACHE.get(tree);
+  if (index === undefined || index.doc !== state.doc) {
+    index = { doc: state.doc, bySlug: buildSlugIndex(state, tree) };
+    SLUG_INDEX_CACHE.set(tree, index);
+  }
+  return index.bySlug;
+}
+
+/** Slugs in document order from the same map as findHeadingBySlug, so every
+ *  listed slug resolves. A partial tree covers a parse prefix and yields the
+ *  corresponding prefix of the list. */
+export function headingSlugs(state: EditorState, tree: Tree): string[] {
+  return [...slugIndex(state, tree).keys()];
+}
+
 /** Document offset to scroll to for `slug`, or null when no heading in `tree`
  *  matches. `slug` is expected in slugified form (classifyLinkTarget normalises
  *  the fragment through the same `slugifyHeadingText`, so `#My Section`,
@@ -125,12 +142,7 @@ export function findHeadingBySlug(state: EditorState, tree: Tree, slug: string):
   if (slug === "") {
     return null;
   }
-  let index = SLUG_INDEX_CACHE.get(tree);
-  if (index === undefined || index.doc !== state.doc) {
-    index = { doc: state.doc, bySlug: buildSlugIndex(state, tree) };
-    SLUG_INDEX_CACHE.set(tree, index);
-  }
-  return index.bySlug.get(slug) ?? null;
+  return slugIndex(state, tree).get(slug) ?? null;
 }
 
 /** A LinkTarget with the document question answered. The `fragment` arm is gone
