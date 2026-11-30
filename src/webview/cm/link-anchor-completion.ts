@@ -2,15 +2,48 @@
 // The closing label mark identifies links even before the destination has
 // a closing parenthesis and the parser can assign it a URL node.
 
-import { autocompletion, type CompletionSource } from "@codemirror/autocomplete";
+import {
+  autocompletion,
+  type Completion,
+  type CompletionSource,
+  pickedCompletion,
+} from "@codemirror/autocomplete";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import type { Extension } from "@codemirror/state";
+import { EditorSelection, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { headingSlugs } from "./link-resolve.js";
+import { headingSlugs, linkDestination } from "./link-resolve.js";
 
 // User-initiated like the click path, with a smaller budget for typing.
 // A partial tree still gives a correct prefix of the slug list.
 const COMPLETION_PARSE_BUDGET_MS = 100;
+
+function applyHeadingCompletion(
+  view: EditorView,
+  completion: Completion,
+  from: number,
+  to: number
+) {
+  const { state } = view;
+  // The popup may stay open after a read-only transition, and mouse acceptance
+  // bypasses the keyboard guard. Check the current state when applying.
+  if (state.readOnly) {
+    return;
+  }
+
+  const tail = state.sliceDoc(to, state.doc.lineAt(to).to);
+  const end = to + (tail.match(/^[^\s()]*/)?.[0].length ?? 0);
+  const { label } = completion;
+  const changes = state.changes({ from, to: end, insert: label });
+  view.dispatch({
+    changes,
+    selection: state.selection
+      .map(changes)
+      .replaceRange(EditorSelection.cursor(from + label.length)),
+    userEvent: "input.complete",
+    annotations: pickedCompletion.of(completion),
+    scrollIntoView: true,
+  });
+}
 
 export const linkAnchorCompletionSource: CompletionSource = (context) => {
   const { state } = context;
@@ -22,8 +55,16 @@ export const linkAnchorCompletionSource: CompletionSource = (context) => {
     return null;
   }
   const mark = syntaxTree(state).resolveInner(match.from + 1, -1);
-  if (mark.name !== "LinkMark" || mark.from !== match.from || mark.parent?.name !== "Link") {
+  const link = mark.parent;
+  if (mark.name !== "LinkMark" || mark.from !== match.from || link?.name !== "Link") {
     return null;
+  }
+  // An unfinished destination still contributes text to its heading's slug.
+  // Wait for the closing parenthesis to make that slug stable.
+  for (let node = link.parent; node !== null; node = node.parent) {
+    if (/^(ATXHeading\d|SetextHeading\d)$/.test(node.name) && !linkDestination(link, state.doc)) {
+      return null;
+    }
   }
   const tree =
     ensureSyntaxTree(state, state.doc.length, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(state);
@@ -33,7 +74,7 @@ export const linkAnchorCompletionSource: CompletionSource = (context) => {
   }
   return {
     from: match.from + 3,
-    options: slugs.map((label) => ({ label, type: "heading" })),
+    options: slugs.map((label) => ({ label, type: "heading", apply: applyHeadingCompletion })),
     validFor: /^[^\s()]*$/,
   };
 };
