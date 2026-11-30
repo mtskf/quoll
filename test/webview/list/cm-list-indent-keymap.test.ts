@@ -468,13 +468,13 @@ describe("outdentListItem", () => {
     }
   });
 
-  // (i) ordered forced-children crossing a digit-width boundary: each descendant
-  //     line is shifted exactly once, by its net whitespace change.
-  it("(i) ordered forced child renumber+re-indent shifts each line once", () => {
+  // (i) ordered forced-children crossing a digit-width boundary: the forced
+  //     child is re-homed under the adopted item and renumbered.
+  it("(i) ordered forced child with a width-crossing renumber is re-homed", () => {
     // "1. p" has nested ordered children "9." and "10." (a forced-child run that,
     // renumbered from 1, becomes "1." and "2." — widths 2→2 and 3→2). Outdent
     // "9." → it adopts "2." at top level; "10." re-homes as its child renumbered
-    // to "1." (width 3→2) AND re-indented — one net change per line.
+    // to "1." (width 3→2) under it.
     const doc = "1. p\n   9. a\n   10. b\n2. c";
     const view = mount(doc, EditorSelection.cursor(0));
     view.dispatch({ selection: at(view, 2, 6) }); // caret in "   9. a"
@@ -493,7 +493,7 @@ describe("outdentListItem", () => {
     // parent "9. p" (adopted "10." — dest run "10. z" → "11. z", width 3→3).
     // moved item "1. a" has own child "      - kid"; ordered forced sibling
     // "9. b" renumbers to child "1. b" AND re-indents (+1 col). All three
-    // whitespace sources hit distinct lines with ONE net change each, no overlap.
+    // whitespace sources hit distinct lines.
     const doc = "9. p\n   1. a\n      - kid\n   9. b\n10. z";
     const view = mount(doc, EditorSelection.cursor(0));
     view.dispatch({ selection: at(view, 2, 6) }); // caret in "   1. a"
@@ -565,8 +565,8 @@ describe("outdentListItem", () => {
   });
 
   // (test-analyzer-1) empty item WITH forced children: marker synthesis +
-  //     re-homed forced children + destination renumber must compose (each
-  //     line shifted once), and the caret lands after the synthesized marker.
+  //     re-homed forced children must compose, and the caret lands after the
+  //     synthesized marker.
   it("(test-analyzer-1) empty item with forced children composes; caret after marker", () => {
     const view = mount("- p\n  - \n  - b\n  - c", EditorSelection.cursor(0));
     view.dispatch({ selection: EditorSelection.cursor(view.state.doc.line(2).to) }); // empty "  - "
@@ -623,19 +623,17 @@ describe("outdentListItem", () => {
     }
   });
 
-  // (disjointness) A forced child that is BOTH re-indented AND renumbered with a
-  //     width CROSS (10. -> 1., 3 bytes -> 2) must be shifted exactly once, by
-  //     the net of its marker-width and re-indent deltas. A line shifted twice
-  //     would corrupt the text, so exact doc-string equality pins the single
-  //     shift.
-  it("(disjointness) width-crossing forced child folds to one net change; no throw", () => {
+  // (disjointness) A forced child that is re-homed AND renumbered with a width
+  //     CROSS (10. -> 1., 3 bytes -> 2) must come out with the right marker and
+  //     ownership; exact doc-string equality pins the result.
+  it("(disjointness) width-crossing forced child is renumbered and re-homed", () => {
     const view = mount("1. p\n   9. a\n   10. b\n2. c", EditorSelection.cursor(0));
     view.dispatch({ selection: at(view, 2, 6) }); // caret in "   9. a"
     try {
       expect(outdentListItem(view)).toBe(true);
       // "9. a" -> "2. a" at top; forced "10. b" (3 bytes) renumbers to child
-      // "1. b" (2 bytes, a width CROSS) AND re-indents to content col 3, both
-      // as ONE net change. dest "2. c" -> "3. c". No overlapping ChangeSpec.
+      // "1. b" (2 bytes, a width CROSS) under it at content col 3.
+      // dest "2. c" -> "3. c".
       expect(view.state.doc.toString()).toBe("1. p\n2. a\n   1. b\n3. c");
       expect(itemDepth(view, 3)).toBe(2); // "1. b" nested under "2. a"
     } finally {
