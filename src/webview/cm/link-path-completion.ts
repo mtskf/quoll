@@ -9,6 +9,7 @@ import {
 import { isolateHistory } from "@codemirror/commands";
 import { EditorSelection, type EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { renderSafeUrl } from "../../markdown/url-allowlist.js";
 import { decodeMarkdownDestination } from "../../markdown/url-decode.js";
 import { IMAGE_EXTENSIONS_BY_KIND } from "../../shared/image-extensions.js";
 import {
@@ -18,6 +19,7 @@ import {
   type WebviewToHost,
 } from "../../shared/protocol.js";
 import { safePostMessage } from "../safe-post-message.js";
+import { quollResourceBaseUri, resolveAgainstBase } from "./image/resource-base.js";
 import { linkAtDestination, linkCompletionTree } from "./link-anchor-completion.js";
 import { linkDestination } from "./link-resolve.js";
 import { classifyLinkTarget } from "./link-target.js";
@@ -40,6 +42,11 @@ function encodeName(name: string): string {
     /[ %&#()<>?\\[\]`\u0000-\u001f\u007f]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`
   );
+}
+
+function canResolveImagePath(href: string, base: string): boolean {
+  const safe = renderSafeUrl(href);
+  return safe.kind === "safe" && resolveAgainstBase(safe.url, base, false) !== null;
 }
 
 function pathAt(state: EditorState, pos: number) {
@@ -80,11 +87,30 @@ function pathAt(state: EditorState, pos: number) {
   if (dir.length > MAX_HREF_LENGTH || (dir !== "" && !dir.endsWith("/"))) {
     return null;
   }
-  return { start, from, encodedDir, dir, image: link.name === "Image", tree, destination };
+  const imageBase = link.name === "Image" ? state.facet(quollResourceBaseUri) : null;
+  if (imageBase !== null && !canResolveImagePath(encodedDir || "./", imageBase)) {
+    return null;
+  }
+
+  const to = destination?.to ?? line.to;
+  const tail = state.sliceDoc(pos, to);
+  const segment = destination ? /^[^/#]*/ : /^[^/ \t\r\n#<>()]*/;
+  let end = pos + (tail.match(segment)?.[0].length ?? 0);
+  if (!destination) {
+    // Lezer gives enclosing inline formatting a closing *Mark as its last child.
+    for (let parent = link.parent; parent; parent = parent.parent) {
+      const mark = parent.lastChild;
+      if (mark?.name.endsWith("Mark") && mark.from >= pos) {
+        end = Math.min(end, mark.from);
+      }
+    }
+  }
+  const hasPathSuffix = end < to && state.sliceDoc(end, end + 1) === "/";
+  return { start, from, end, hasPathSuffix, encodedDir, dir, imageBase };
 }
 
 type Path = NonNullable<ReturnType<typeof pathAt>>;
-type Listing = Pick<Path, "dir" | "image">;
+type Listing = Pick<Path, "dir" | "imageBase">;
 
 function applyPath(
   view: EditorView,
@@ -94,40 +120,25 @@ function applyPath(
   listing: Listing
 ) {
   const { state } = view;
-  const pos = state.selection.main.head;
-  const current = pathAt(state, pos);
-  if (current?.from !== from || current.dir !== listing.dir || current.image !== listing.image) {
+  const current = pathAt(state, state.selection.main.head);
+  if (
+    current?.from !== from ||
+    current.dir !== listing.dir ||
+    current.imageBase !== listing.imageBase
+  ) {
     closeCompletion(view);
     return;
   }
 
-  const to = current.destination?.to ?? state.doc.lineAt(pos).to;
-  const tail = state.sliceDoc(pos, to);
-  const segment = current.destination ? /^[^/#]*/ : /^[^/ \t\r\n#<>()]*/;
-  let end = pos + (tail.match(segment)?.[0].length ?? 0);
-  if (!current.destination && end > pos) {
-    // An unfinished destination can be followed by a closing emphasis marker.
-    current.tree.iterate({
-      from: pos,
-      to: end,
-      enter(node) {
-        if (node.name === "EmphasisMark" && node.from >= pos) {
-          end = Math.min(end, node.from);
-        }
-      },
-    });
-  }
   const directory = entry.kind === "directory";
-  if (directory && state.sliceDoc(end, end + 1) === "/") {
-    end++;
-  }
   const insert = encodeName(entry.name) + (directory ? "/" : "");
-  if (!canInsert(current, entry.name, insert)) {
+  if (!canInsert(current, entry, insert)) {
     closeCompletion(view);
     return;
   }
 
-  const changes = state.changes({ from, to: end, insert });
+  const to = current.end + (directory && current.hasPathSuffix ? 1 : 0);
+  const changes = state.changes({ from, to, insert });
   const { ranges, mainIndex } = state.selection;
   view.dispatch({
     changes,
@@ -146,12 +157,27 @@ function applyPath(
   }
 }
 
-function canInsert(path: Path, name: string, encodedName: string): boolean {
+function canInsert(path: Path, entry: DirectoryEntry, encodedName: string): boolean {
+  const directory = entry.kind === "directory";
+  if (!directory && path.hasPathSuffix) {
+    return false;
+  }
+  if (path.imageBase !== null && !directory) {
+    const name = entry.name.toLowerCase();
+    const dot = name.lastIndexOf(".");
+    if (dot < 0 || !IMAGE_EXTENSIONS.has(name.slice(dot + 1))) {
+      return false;
+    }
+  }
   const href = path.encodedDir + encodedName;
-  const expected = path.dir + name + (encodedName.endsWith("/") ? "/" : "");
+  const expected = path.dir + entry.name + (directory ? "/" : "");
   // A malformed escape in the typed directory forces the click path to keep
   // every percent escape raw. Only offer names that still round-trip.
-  return percentDecode(href) === expected && classifyLinkTarget(href).kind === "workspace";
+  return (
+    percentDecode(href) === expected &&
+    classifyLinkTarget(href).kind === "workspace" &&
+    (path.imageBase === null || canResolveImagePath(href, path.imageBase))
+  );
 }
 
 function listingResult(
@@ -165,12 +191,9 @@ function listingResult(
   const options: Completion[] = [];
   for (const entry of entries) {
     const directory = entry.kind === "directory";
-    const name = entry.name.toLowerCase();
-    const dot = name.lastIndexOf(".");
     if (
-      !name.startsWith(prefix) ||
-      (path.image && !directory && (dot < 0 || !IMAGE_EXTENSIONS.has(name.slice(dot + 1)))) ||
-      !canInsert(path, entry.name, encodeName(entry.name) + (directory ? "/" : ""))
+      !entry.name.toLowerCase().startsWith(prefix) ||
+      !canInsert(path, entry, encodeName(entry.name) + (directory ? "/" : ""))
     ) {
       continue;
     }
@@ -187,7 +210,7 @@ function listingResult(
     filter: false,
     update(_result, _from, _to, context) {
       const current = pathAt(context.state, context.pos);
-      return current?.dir === path.dir && current.image === path.image
+      return current?.dir === path.dir && current.imageBase === path.imageBase
         ? listingResult(entries, current, context.state, context.pos)
         : null;
     },
@@ -203,7 +226,7 @@ export function createLinkPathCompletion(post: (message: WebviewToHost) => void)
   >();
   // CodeMirror drops its result when no options match. Hold the last listing
   // so further basename edits still filter locally after the tooltip closes.
-  let last: { start: number; dir: string; image: boolean; entries: DirectoryEntry[] } | undefined;
+  let last: (Listing & { start: number; entries: DirectoryEntry[] }) | undefined;
   function resolve(requestId: string, entries: DirectoryEntry[] | null): boolean {
     const request = pending.get(requestId);
     if (!request) {
@@ -233,7 +256,7 @@ export function createLinkPathCompletion(post: (message: WebviewToHost) => void)
       !context.explicit &&
       last?.start === path.start &&
       last.dir === path.dir &&
-      last.image === path.image
+      last.imageBase === path.imageBase
     ) {
       return listingResult(last.entries, path, context.state, context.pos);
     }
@@ -244,7 +267,7 @@ export function createLinkPathCompletion(post: (message: WebviewToHost) => void)
       const cancel = () => {
         resolve(requestId, null);
       };
-      const timer = setTimeout(() => resolve(requestId, []), LISTING_TIMEOUT_MS);
+      const timer = setTimeout(cancel, LISTING_TIMEOUT_MS);
       pending.set(requestId, {
         path,
         finish(result) {
@@ -260,14 +283,14 @@ export function createLinkPathCompletion(post: (message: WebviewToHost) => void)
           "list-directory"
         )
       ) {
-        resolve(requestId, []);
+        cancel();
       }
     });
 
     if (entries === null || context.aborted || sequence !== counter) {
       return null;
     }
-    last = { start: path.start, dir: path.dir, image: path.image, entries };
+    last = { start: path.start, dir: path.dir, imageBase: path.imageBase, entries };
     return listingResult(entries, path, context.state, context.pos);
   };
   return {
@@ -280,7 +303,7 @@ export function createLinkPathCompletion(post: (message: WebviewToHost) => void)
       if ((docChanged || state.readOnly) && pending.size > 0) {
         const current = pathAt(state, state.selection.main.head);
         for (const [requestId, { path }] of pending) {
-          if (current?.dir !== path.dir || current.image !== path.image) {
+          if (current?.dir !== path.dir || current.imageBase !== path.imageBase) {
             resolve(requestId, []);
           }
         }

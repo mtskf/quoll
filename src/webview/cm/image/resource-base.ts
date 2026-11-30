@@ -6,10 +6,11 @@
 // unresolved (rendered inert by the callers' render-gates).
 //
 // This module also owns `resolveAgainstBase` — the ONE render-side
-// resolve+containment policy for image sources. Both consumers route through
+// resolve+containment policy for image sources. Its consumers route through
 // it so they cannot drift:
 //   - the block-image widget  (image/image-field.ts)
 //   - the table-cell renderer (table/cell-render.ts)
+//   - image path completion (link-path-completion.ts)
 // It lives here (not in image-field.ts) so its single responsibility — the
 // document resource base + the resolve/containment policy keyed off it — stays
 // in one module both image and table consume, independent of the block-image
@@ -43,7 +44,11 @@ let warnedUnresolvableImage = false;
  *  fragment-/query-only destination (resolves to the document FILE itself,
  *  never an image), a `../` destination escaping the document directory, or a
  *  resolve/authority-check failure (logged once). */
-export function resolveAgainstBase(url: AllowlistedUrl, base: string): AllowlistedUrl | null {
+export function resolveAgainstBase(
+  url: AllowlistedUrl,
+  base: string,
+  warnOnFailure = true
+): AllowlistedUrl | null {
   let isAbsolute = false;
   try {
     new URL(url);
@@ -61,7 +66,7 @@ export function resolveAgainstBase(url: AllowlistedUrl, base: string): Allowlist
     return null; // fragment-/query-only → the document file, not an image
   }
   const resolved = resolveTrustedResourceUrl(url, base);
-  if (resolved === null && !warnedUnresolvableImage) {
+  if (resolved === null && warnOnFailure && !warnedUnresolvableImage) {
     warnedUnresolvableImage = true;
     console.warn("[quoll] relative image could not be resolved against the document base", { url });
   }

@@ -14,17 +14,21 @@ import { EditorView } from "@codemirror/view";
 import { expect, it, vi } from "vitest";
 import { decodeMarkdownDestination } from "../../src/markdown/url-decode.js";
 import type { DirectoryEntry, ListDirectoryMessage } from "../../src/shared/protocol.js";
+import { quollResourceBaseUri } from "../../src/webview/cm/image/resource-base.js";
 import { quollLinkCompletion } from "../../src/webview/cm/link-anchor-completion.js";
 import { createLinkPathCompletion } from "../../src/webview/cm/link-path-completion.js";
 import { classifyLinkTarget } from "../../src/webview/cm/link-target.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import { settledView } from "./helpers/settled-view.js";
 
-function setup() {
+const resourceBase = quollResourceBaseUri.of("https://webview.example/ws/notes/doc.md");
+
+function setup(onRequest?: (message: ListDirectoryMessage) => void) {
   const requests: ListDirectoryMessage[] = [];
   const transport = createLinkPathCompletion((message) => {
     if (message.type === "list-directory") {
       requests.push(message);
+      onRequest?.(message);
     }
   });
   return {
@@ -33,7 +37,7 @@ function setup() {
     query(doc: string, readOnly = false, pos = doc.length) {
       const state = EditorState.create({
         doc,
-        extensions: [quollMarkdownLanguage(), EditorState.readOnly.of(readOnly)],
+        extensions: [quollMarkdownLanguage(), resourceBase, EditorState.readOnly.of(readOnly)],
       });
       return transport.source(new CompletionContext(state, pos, false));
     },
@@ -62,6 +66,21 @@ it.each([
   const result = await pending;
   expect(result?.from).toBe(doc.length);
   expect(result?.options.map(({ label }) => label)).toEqual(labels);
+});
+
+it("allows image completion in a document subfolder but blocks sibling folders", async () => {
+  const completion = setup();
+  const inside = completion.query("![](assets/pi");
+  expect(completion.requests.map(({ dir }) => dir)).toEqual(["assets/"]);
+  completion.reply([image, textFile]);
+  expect((await inside)?.options.map(({ label }) => label)).toEqual([image.name]);
+
+  const outside = completion.query("![](../assets/pi");
+  if (completion.requests.length > 1) {
+    completion.reply([image]);
+  }
+  expect((await outside)?.options.map(({ label }) => label) ?? []).toEqual([]);
+  expect(completion.requests.map(({ dir }) => dir)).toEqual(["assets/"]);
 });
 
 it.each([
@@ -116,10 +135,32 @@ it("drops unknown, superseded, and timed-out replies", async () => {
     expect(completion.resolve(completion.requests[0].requestId, [textFile])).toBe(false);
     expect(completion.resolve("unknown", [textFile])).toBe(false);
     await vi.runAllTimersAsync();
-    expect((await second)?.options).toEqual([]);
+    expect(await second).toBeNull();
     expect(completion.resolve(completion.requests[1].requestId, [textFile])).toBe(false);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("retries a failed post and caches a successful empty listing", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const completion = setup(
+    vi.fn().mockImplementationOnce(() => {
+      throw new Error("transport unavailable");
+    })
+  );
+  try {
+    const failed = await completion.query("[x](p");
+    const retry = completion.query("[x](pr");
+    expect(completion.requests).toHaveLength(2);
+    completion.reply([]);
+    expect(await failed).toBeNull();
+    expect((await retry)?.options).toEqual([]);
+    expect((await completion.query("[x](pro"))?.options).toEqual([]);
+    expect(completion.requests).toHaveLength(2);
+  } finally {
+    completion.dispose();
+    error.mockRestore();
   }
 });
 
@@ -129,6 +170,7 @@ function mount(doc: string, completion: ReturnType<typeof setup>, readOnly = new
     selection: { anchor: doc.length },
     extensions: [
       quollMarkdownLanguage(),
+      resourceBase,
       history(),
       readOnly.of(EditorState.readOnly.of(false)),
       quollLinkCompletion(completion.source),
@@ -159,6 +201,30 @@ async function open(
   completion.reply(entries);
   await vi.waitFor(() => expect(completionStatus(view.state)).toBe("active"));
 }
+
+it("retries after a timeout on the next basename edit and discards the late reply", async () => {
+  vi.useFakeTimers();
+  const completion = setup();
+  const view = mount("[x](", completion);
+  try {
+    type(view, "p");
+    await vi.waitFor(() => expect(completion.requests).toHaveLength(1));
+    const expiredId = completion.requests[0].requestId;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(completionStatus(view.state)).toBeNull();
+
+    type(view, "r");
+    await vi.waitFor(() => expect(completion.requests).toHaveLength(2));
+    expect(completion.resolve(expiredId, [image])).toBe(false);
+    completion.reply([textFile]);
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+    expect(view.state.doc.toString()).toBe("[x](prose.md");
+  } finally {
+    view.destroy();
+    completion.dispose();
+    vi.useRealTimers();
+  }
+});
 
 it("filters each basename locally and requests each directory after a slash", async () => {
   const completion = setup();
@@ -293,6 +359,59 @@ it("replaces the whole basename while preserving the directory, fragment, and ti
     completion.dispose();
   }
 });
+
+it("offers only directories for an intermediate component and preserves the suffix", async () => {
+  const completion = setup();
+  const doc = "[x](projects/readme.md)";
+  const view = mount(doc, completion);
+  try {
+    view.dispatch({ selection: { anchor: doc.indexOf("projects") + 2 } });
+    await open(view, completion, [textFile, { name: "proposals", kind: "directory" }]);
+    expect(currentCompletions(view.state).map(({ label }) => label)).toEqual(["proposals/"]);
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+    expect(view.state.doc.toString()).toBe("[x](proposals/readme.md)");
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
+
+it("refuses a file choice when a directory suffix appears before apply", async () => {
+  const completion = setup();
+  const view = mount("[x](pr)", completion);
+  try {
+    const pos = view.state.doc.length - 1;
+    view.dispatch({ selection: { anchor: pos } });
+    await open(view, completion, [textFile]);
+    const option = selectedCompletion(view.state);
+    if (!option || typeof option.apply !== "function") {
+      throw new Error("Expected a file completion with a custom apply callback");
+    }
+    view.dispatch({ changes: { from: pos, insert: "/readme.md" }, selection: { anchor: pos } });
+    option.apply(view, option, "[x](".length, pos);
+    expect(view.state.doc.toString()).toBe("[x](pr/readme.md)");
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
+
+it.each(["~~", "==", "**"])(
+  "preserves the closing %s delimiter after an unfinished destination",
+  async (mark) => {
+    const completion = setup();
+    const view = mount(`${mark}[x](pre${mark}`, completion);
+    try {
+      view.dispatch({ selection: { anchor: mark.length + "[x](pr".length } });
+      await open(view, completion, [textFile]);
+      await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+      expect(view.state.doc.toString()).toBe(`${mark}[x](prose.md${mark}`);
+    } finally {
+      view.destroy();
+      completion.dispose();
+    }
+  }
+);
 
 it("refuses a cached choice after a read-only switch", async () => {
   const completion = setup();
