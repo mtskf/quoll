@@ -17,6 +17,7 @@ import { decodeMarkdownDestination } from "../../src/markdown/url-decode.js";
 import {
   type DirectoryEntry,
   type ListDirectoryMessage,
+  MAX_HREF_LENGTH,
   PROTOCOL_VERSION,
 } from "../../src/shared/protocol.js";
 import { quollResourceBaseUri } from "../../src/webview/cm/image/resource-base.js";
@@ -476,6 +477,15 @@ it.each(["anchor", "part%2Ftwo"])(
     }
   }
 );
+
+it("drops a name whose completed destination would exceed the link length cap", async () => {
+  const completion = setup();
+  // The typed destination fits MAX_HREF_LENGTH; inserting "prose.md" for "pr" pushes it over.
+  const fragment = "a".repeat(MAX_HREF_LENGTH - "pr#".length);
+  const pending = completion.query(`[x](pr#${fragment})`, false, "[x](pr".length);
+  completion.reply([textFile, { name: "pr", kind: "file" }]);
+  expect((await pending)?.options.map(({ label }) => label)).toEqual(["pr"]);
+});
 
 it("accepts a pipe in an image name without splitting the GFM table cell", async () => {
   const completion = setup();

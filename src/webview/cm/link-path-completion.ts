@@ -188,13 +188,14 @@ function canInsert(path: Path, entry: DirectoryEntry, encodedName: string): bool
   }
   const href = path.encodedDir + encodedName;
   const expected = path.dir + entry.name + (directory ? "/" : "");
+  // The destination as it will read after the edit. A directory insertion
+  // supplies its own slash before the remaining path.
+  const result = href + path.suffix.replace(/^\//, "");
   // Only offer names that round-trip through the click path's single decode.
   return (
     percentDecode(href) === expected &&
-    classifyLinkTarget(href).kind === "workspace" &&
-    // A directory insertion supplies its own slash before the remaining path.
-    (path.imageBase === null ||
-      canResolveImagePath(href + path.suffix.replace(/^\//, ""), path.imageBase))
+    classifyLinkTarget(result).kind === "workspace" &&
+    (path.imageBase === null || canResolveImagePath(result, path.imageBase))
   );
 }
 
