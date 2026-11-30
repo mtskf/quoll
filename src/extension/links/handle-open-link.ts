@@ -230,7 +230,10 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
       return;
     }
 
-    if (/\.md$/i.test(pathPart)) {
+    // Route on the RESOLVED target, not the raw `pathPart`: `./other.md/.`
+    // normalises to `other.md` and must still open in Quoll, never in the
+    // default editor.
+    if (/\.md$/i.test(target.path)) {
       await deps.openWith(target);
       return;
     }

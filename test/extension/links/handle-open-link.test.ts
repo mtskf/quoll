@@ -103,6 +103,14 @@ describe("handleOpenLink — containment rejects what the structural gates let t
 });
 
 describe("handleOpenLink", () => {
+  it("routes on the resolved target, so ./other.md/. still opens in Quoll", async () => {
+    const { deps, opened } = makeDeps();
+    await handleOpenLink("./other.md/.", deps);
+    expect(opened).toEqual(["/ws/notes/other.md"]);
+    expect(deps.openWith).toHaveBeenCalledTimes(1);
+    expect(deps.openDefault).not.toHaveBeenCalled();
+  });
+
   it.each(["other.md", "other.MD"])("routes %s to Quoll without stat", async (name) => {
     const { deps, opened, errors } = makeDeps();
     await handleOpenLink(`./${name}`, deps);
