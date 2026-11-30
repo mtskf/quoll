@@ -444,6 +444,24 @@ describe("table link activation in EditorView", () => {
     }
   });
 
+  it("opens an entity-space-prefixed https URL externally, trimmed, like prose", () => {
+    const href = "&#32;https://example.com";
+    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const { view } = mountLink(href, quollTableLinkOpener({ postMessage }), "site");
+    try {
+      const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
+      clickLink(anchor, { metaKey: true });
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+        protocol: PROTOCOL_VERSION,
+        type: "open-external",
+        href: "https://example.com",
+      });
+      expect(anchor.title).toMatch(/^(Cmd|Ctrl)\+click to open$/);
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("posts the same decoded destination with leading space as prose", () => {
     const href = "&#32;notes.md";
     const postMessage = vi.fn<LinkOpenHost["postMessage"]>();

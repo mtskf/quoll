@@ -258,7 +258,14 @@ export function classifyLinkTarget(decoded: string): LinkTarget {
   // Computed BEFORE the allowlist gate so the blocked arm can carry a triage
   // token. `decoded` is unvalidated here — only the length cap has run — which
   // is precisely why the token is classified before it leaves this function.
-  const scheme = schemeOf(decoded);
+  // Read the scheme from the TRIMMED value, because that is what isAllowedUrl
+  // validates: a `&#32;` prefix decodes to a real space, and an untrimmed read
+  // found no scheme, so `" https://x"` fell into the schemeless workspace arm and
+  // posted a file lookup. Only the external arm uses the trimmed form — the
+  // schemeless arms keep the exact decoded bytes, where a leading-space
+  // filename names a different file.
+  const trimmed = decoded.trim();
+  const scheme = schemeOf(trimmed);
   // Defense layer 1 (webview-side). Layer 2 (host-side handler) re-applies
   // isAllowedUrl on its end. Both must pass — defense in depth. Both sides
   // import isAllowedUrl from the same module so the gate cannot drift.
@@ -278,7 +285,7 @@ export function classifyLinkTarget(decoded: string): LinkTarget {
       // reporting.
       return { kind: "unopenable-scheme", scheme };
     }
-    return { kind: "external", href: decoded };
+    return { kind: "external", href: trimmed };
   }
   // Schemeless. A leading `#` is a same-document fragment — resolved in the
   // webview against the document's own headings, so it needs no host round
