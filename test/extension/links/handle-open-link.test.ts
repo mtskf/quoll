@@ -103,12 +103,21 @@ describe("handleOpenLink — containment rejects what the structural gates let t
 });
 
 describe("handleOpenLink", () => {
-  it("routes on the resolved target, so ./other.md/. still opens in Quoll", async () => {
+  it("opens a normalised .md spelling (./other.md/.) in Quoll after the file check", async () => {
     const { deps, opened } = makeDeps();
     await handleOpenLink("./other.md/.", deps);
+    expect(deps.isRegularFile).toHaveBeenCalledTimes(1);
     expect(opened).toEqual(["/ws/notes/other.md"]);
     expect(deps.openWith).toHaveBeenCalledTimes(1);
     expect(deps.openDefault).not.toHaveBeenCalled();
+  });
+
+  it("opens neither editor for a normalised .md spelling that is not a regular file", async () => {
+    // e.g. a directory named `folder.md`, or a target that does not exist.
+    const { deps, opened, errors } = makeDeps({ isRegularFile: async () => false });
+    await handleOpenLink("./folder.md/.", deps);
+    expect(opened).toEqual([]);
+    expect(errors).toEqual(["Quoll couldn't find an accessible file for this link."]);
   });
 
   it.each(["other.md", "other.MD"])("routes %s to Quoll without stat", async (name) => {

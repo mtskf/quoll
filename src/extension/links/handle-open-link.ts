@@ -230,10 +230,8 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
       return;
     }
 
-    // Route on the RESOLVED target, not the raw `pathPart`: `./other.md/.`
-    // normalises to `other.md` and must still open in Quoll, never in the
-    // default editor.
-    if (/\.md$/i.test(target.path)) {
+    // A link spelled as `.md` keeps the pre-existing Quoll route with no stat.
+    if (/\.md$/i.test(pathPart)) {
       await deps.openWith(target);
       return;
     }
@@ -247,7 +245,10 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
       deps.showError(OPEN_LINK_UNAVAILABLE_MESSAGE);
       return;
     }
-    await deps.openDefault(target);
+    // Pick the editor from the RESOLVED target: `./other.md/.` normalises to
+    // `other.md`, a regular Markdown file that belongs in Quoll, not the
+    // default editor.
+    await (/\.md$/i.test(target.path) ? deps.openWith(target) : deps.openDefault(target));
   } catch (err) {
     console.error("[quoll] open-link failed", err);
     if (!deps.isDisposed()) {
