@@ -203,6 +203,12 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
     // generic on purpose — see OPEN_LINK_OUT_OF_SCOPE_MESSAGE.
     const workspaceFolder = deps.workspaceFolderOf(target);
     let outside = workspaceFolder === undefined && !isWithinDir(target, dir);
+    // True when the realpath check vouched only for an existing ANCESTOR
+    // (`missing`), never for the target itself. The `.md` arm ignores it
+    // (unchanged behaviour); the default-editor arm must not stat-then-open such
+    // a target, because a file appearing between the two checks would be opened
+    // with a referent whose real path was never checked.
+    let realPathUnverified = false;
     if (!outside && target.scheme === "file") {
       // A symlink into another workspace folder is refused unless the
       // document's real directory contains its referent.
@@ -214,6 +220,7 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
         return;
       }
       outside = verdicts.every((verdict) => verdict === "outside");
+      realPathUnverified = !verdicts.includes("inside");
     }
     if (outside) {
       console.warn("[quoll] open-link dropped: target outside workspace/document dir", {
@@ -228,7 +235,7 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
       return;
     }
 
-    const available = await deps.isRegularFile(target);
+    const available = !realPathUnverified && (await deps.isRegularFile(target));
     if (deps.isDisposed()) {
       return;
     }

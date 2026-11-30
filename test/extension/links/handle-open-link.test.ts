@@ -135,6 +135,18 @@ describe("handleOpenLink", () => {
     expect(errors[0]).not.toContain(href);
   });
 
+  it("never opens a non-.md target whose real path was only vouched for via an ancestor", async () => {
+    // `missing` = the target did not exist at the realpath check. Even if a
+    // later stat would succeed (the file appeared in between), its referent was
+    // never containment-checked, so the default editor must not open it.
+    const { deps, opened, errors } = makeDeps({ realContainment: async () => "missing" });
+    await handleOpenLink("late.ts", deps);
+    expect(deps.isRegularFile).not.toHaveBeenCalled();
+    expect(deps.openDefault).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
+    expect(errors).toEqual(["Quoll couldn't find an accessible file for this link."]);
+  });
+
   it("refuses an escaping non-.md target before stat", async () => {
     const { deps, opened, errors } = makeDeps();
     await handleOpenLink("../../etc/passwd", deps);
