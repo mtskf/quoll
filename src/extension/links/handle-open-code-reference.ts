@@ -1,9 +1,10 @@
 // Async orchestration for a webview open-code-reference. Pure validation lives
 // in resolve-code-reference.ts; this adds the existence pick, the text-editor
-// open, and error capture. Security-reject (out-of-scope / invalid) is
-// log-only; a genuinely missing file gets light not-found feedback (never a
-// silent dead click, per handle-open-link's "a dead click is never silent"
-// posture); a reveal failure raises the error toast.
+// open, and error capture. Every failed lookup — rejected path (lexical escape
+// / invalid), missing file, or escaping symlink — raises the SAME path-free
+// notification: the webview has already consumed the click, so silence would
+// be a dead click, and distinct wording would let the toast tell "exists but
+// out of scope" from "absent". A reveal failure raises the error toast.
 
 import type { Uri } from "vscode";
 import {
@@ -13,6 +14,11 @@ import {
 
 const OPEN_CODE_REF_FAILURE_MESSAGE =
   "Quoll: couldn't open the referenced file. See the extension host log for details.";
+
+/** One message for every failed lookup. Names no path: the path is untrusted
+ *  webview-supplied text (same posture as open-link's out-of-scope toast). */
+const OPEN_CODE_REF_UNAVAILABLE_MESSAGE =
+  "Quoll couldn't find an accessible file for this reference.";
 
 function sanitizeForLog(value: string): string {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional — sanitising untrusted control bytes for logging.
@@ -29,8 +35,6 @@ export type HandleOpenCodeReferenceDeps = ResolveCodeReferenceDeps & {
     col: number | undefined
   ) => Thenable<unknown>;
   showError: (message: string) => void;
-  /** Light, non-silent feedback when a well-formed reference points nowhere. */
-  showNotFound: (path: string) => void;
 };
 
 export async function handleOpenCodeReference(
@@ -43,6 +47,7 @@ export async function handleOpenCodeReference(
       console.warn("[quoll] open-code-reference dropped: no in-scope target", {
         pathPreview: sanitizeForLog(ref.path),
       });
+      deps.showError(OPEN_CODE_REF_UNAVAILABLE_MESSAGE);
       return;
     }
     let target: Uri | undefined;
@@ -53,7 +58,7 @@ export async function handleOpenCodeReference(
       }
     }
     if (target === undefined) {
-      deps.showNotFound(ref.path);
+      deps.showError(OPEN_CODE_REF_UNAVAILABLE_MESSAGE);
       return;
     }
     await deps.revealInTextEditor(target, ref.line, ref.col);
