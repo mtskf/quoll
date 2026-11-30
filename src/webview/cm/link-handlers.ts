@@ -1,33 +1,29 @@
 // Link interaction surface for the CodeMirror editor:
-//   - tryOpenLinkAt(state, pos, host, scrollTo): resolves a position to a Link
-//     node and, when the destination is actionable, either posts the matching
-//     message to the host — `open-external` for a launchable http/https/mailto
-//     URL, `open-link` for a relative workspace target — or, for a same-document
-//     `#slug` whose heading exists, calls the injected scroll sink with that
-//     heading's offset. The fragment arm is the one actionable class that needs
-//     no host: the document is right here.
-//   - handleLinkMouseDown(event, view, host) + quollLinkClickHandler():
-//     extracted mousedown helper + the Extension factory that wires it.
-//   - openLinkAtCaretCommand() + quollLinkKeymap(): the keyboard trigger —
-//     Mod-Enter (shared with code references, CODE_REF_OPEN_KEY) activates the
-//     Link at the caret through the same tryOpenLinkAt.
+// Link interaction surface for the CodeMirror editor:
+//   - openLinkTarget(state, decodedHref, host, scrollTo): the ONE destination
+//     dispatcher. Classifies and resolves a decoded href, then posts
+//     `open-external` (launchable http/https/mailto), posts `open-link` (relative
+//     workspace target), or calls the scroll sink for a `#slug` whose heading
+//     exists. Every link surface — prose and the read-only table widget — routes
+//     through it, so there is no second target switch to drift.
+//   - tryOpenLinkAt(state, pos, host, scrollTo): the prose-only front half —
+//     resolves a position to a Link node, applies selection deferral and the
+//     reference-form check, decodes the destination, then calls openLinkTarget.
+//   - handleLinkMouseDown + quollLinkClickHandler / openLinkAtCaretCommand +
+//     quollLinkKeymap: the mouse and Mod-Enter triggers for prose.
+//   - quollTableLinkOpen + quollTableLinkOpener: the facet the table widget reads
+//     at click time (it lives in a StateField and cannot be injected at
+//     construction), bound to openLinkTarget.
 //
-// Why a single file: the exports form one call chain — the mouse and keyboard
-// wrappers exist only to feed tryOpenLinkAt — so splitting them would thread a
-// one-line delegation through another module for no gain. (They do NOT share
-// helpers: selectionIntersects, warnLinkNotOpened and postToHost each have
-// exactly one caller, tryOpenLinkAt.)
-//
-// What this file no longer owns is the CLASSIFICATION of a destination:
+// What this file does NOT own is the CLASSIFICATION of a destination:
 // ./link-target.js answers "what is this destination?" from the string alone
-// (pure), and ./link-resolve.js answers the document question — "does this
-// `#slug` name a real heading?" — and owns the single `isActionableLinkTarget`
-// predicate the `quoll-link-clickable` decoration reads too, so the cursor and
-// the click cannot come from two drifting copies. This file switches on the
-// RESOLVED verdict and keeps only the LOGGING policy on top.
+// (pure), and ./link-resolve.js answers the document question and owns the
+// `isActionableLinkTarget` predicate the `quoll-link-clickable` decoration reads
+// too, so the cursor and the click cannot come from two drifting copies. This
+// file switches on the RESOLVED verdict and keeps only the LOGGING policy on top.
 
 import { syntaxTree } from "@codemirror/language";
-import { EditorSelection, type EditorState, type Extension, Prec } from "@codemirror/state";
+import { EditorSelection, type EditorState, type Extension, Facet, Prec } from "@codemirror/state";
 import { type Command, EditorView, keymap } from "@codemirror/view";
 
 import { decodeMarkdownDestination } from "../../markdown/url-decode.js";
@@ -56,29 +52,32 @@ const FRAGMENT_PARSE_BUDGET_MS = 500;
  *  so tests can pass a thin spy without importing the full host module. */
 export type LinkOpenHost = PostMessageHost;
 
-/** Where the fragment arm sends its resolved document offset. Injected for the
- *  same reason `host` is: it keeps tryOpenLinkAt a function of `state` alone, so
- *  the 20-odd classification tests stay state-only instead of having to build an
+/** Where the fragment arm sends its resolved heading offset. Injected for the
+ *  same reason `host` is: it keeps the dispatcher a function of `state` alone, so
+ *  the classification tests stay state-only instead of having to build an
  *  EditorView under happy-dom (which has no layout). */
 export type InDocumentScrollSink = (pos: number) => void;
 
+type TableLinkOpener = (view: EditorView, decodedHref: string) => boolean;
+
+/** Modifier-click routing for the read-only table widget. Default `() => false`
+ *  so a widget built without the wiring falls through to a caret move (its
+ *  anchor guard has already cancelled native navigation, so nothing opens
+ *  un-validated). `combine` returns the last provider (one in production). */
+export const quollTableLinkOpen = Facet.define<TableLinkOpener, TableLinkOpener>({
+  combine: (values) => (values.length > 0 ? values[values.length - 1] : () => false),
+});
+
 /** Post a webview→host message, swallowing a transport throw (panel dispose
  *  mid-click, structured-clone edge cases) under the [quoll] grep prefix and
- *  returning false so the click falls through to a caret move — the same
- *  fall-through open-external already relies on (intentional parity; not a new
- *  risk). Shared by the open-external and open-link branches of tryOpenLinkAt. */
+ *  returning false so the click falls through to a caret move. */
 function postToHost(host: LinkOpenHost, message: WebviewToHost): boolean {
   return safePostMessage(host, message, "link-open");
 }
 
-/** Log a gate-reject bail: tryOpenLinkAt declines to open and returns false.
- *  This is NOT a "dead click" in the sense open-external.ts /
- *  handle-open-link.ts use the term — those run AFTER preventDefault has
- *  fired, so their failure truly consumes the click; none of these bails
- *  call preventDefault, so the click falls through to CodeMirror's default
- *  caret placement. Warned under the `[quoll]` grep prefix so a "this link
- *  does nothing" report has a triage trail — mirrors `openExternalSinkFor`'s
- *  warn (open-external.ts) for the allowlist condition the two share.
+/** Log a gate-reject bail: the dispatcher declines to open and returns false,
+ *  so the click falls through to a caret move. Warned under the `[quoll]` grep
+ *  prefix so a "this link does nothing" report has a triage trail.
  *
  *  NO-URL POLICY (do not relax): no value in `detail` may carry bytes that came
  *  from the href. ENFORCED in ./link-target.js rather than upheld by each call
@@ -164,12 +163,21 @@ export function tryOpenLinkAt(
     return false;
   }
   const raw = state.sliceDoc(destination.from, destination.to);
-  const decoded = decodeMarkdownDestination(raw);
+  return openLinkTarget(state, decodeMarkdownDestination(raw), host, scrollTo);
+}
+
+/** Activate a decoded destination. Returns true after posting or jumping to a heading. */
+export function openLinkTarget(
+  state: EditorState,
+  decodedHref: string,
+  host: LinkOpenHost,
+  scrollTo: InDocumentScrollSink
+): boolean {
   // Classify (pure), then answer the document question. The budget is spent
   // only if the arm is a fragment — see resolveLinkTarget. This switch adds
   // only the LOGGING policy on top; every field below is already
   // NO-URL-POLICY-safe by construction (see link-target.ts's header).
-  const target = resolveLinkTarget(state, tree, classifyLinkTarget(decoded), {
+  const target = resolveLinkTarget(state, syntaxTree(state), classifyLinkTarget(decodedHref), {
     completeWithinMs: FRAGMENT_PARSE_BUDGET_MS,
   });
   switch (target.kind) {
@@ -270,6 +278,12 @@ function scrollToDocumentPos(view: EditorView, pos: number): void {
     effects: EditorView.scrollIntoView(pos, { y: "start" }),
   });
   view.focus();
+}
+
+export function quollTableLinkOpener(host: LinkOpenHost): Extension {
+  return quollTableLinkOpen.of((view, href) =>
+    openLinkTarget(view.state, href, host, (pos) => scrollToDocumentPos(view, pos))
+  );
 }
 
 /** Pure mousedown handler. Returns true when the click was consumed — either a

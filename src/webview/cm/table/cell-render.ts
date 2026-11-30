@@ -32,7 +32,7 @@
 // block-image widget uses — so a `../` (or `..%2f`) table-cell image renders
 // inert instead of escaping the document folder. Links/autolinks need no
 // resolve: a relative <a href> never auto-fetches and the click guard blocks
-// non-absolute navigation.
+// native click navigation.
 
 import { MAX_HREF_LENGTH } from "../../../shared/protocol.js";
 import { resolveAgainstBase } from "../image/resource-base.js";
@@ -44,6 +44,7 @@ import {
   MAX_INLINE_NESTING_DEPTH,
   parseCellInline,
 } from "../inline/inline-ir.js";
+import { classifyLinkTarget } from "../link-target.js";
 import {
   asCellSourceOffset,
   type CellSourceMap,
@@ -51,75 +52,34 @@ import {
   setCellSourceMap,
 } from "./cell-source-map.js";
 
-// Plain-click on a widget-internal link must NOT navigate the browser — that
-// bypasses the widget's caret-dispatch handler and the user loses the only
-// path to edit the link source. We preventDefault() unless the user holds a
-// platform modifier (Cmd on Mac, Ctrl elsewhere), matching VS Code Markdown
-// preview / Go-to-Definition convention. The bubbled click then reaches the
-// widget root and fires reveal-on-caret (C6b smoke #5).
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
 const LINK_TOOLTIP = `${IS_MAC ? "Cmd" : "Ctrl"}+click to open`;
 
-// Modifier-click is the "external navigate" escape hatch — but only for
-// hrefs that resolve to an external target the user can act on (https/http
-// open in the system browser, mailto opens a mail client). `isAllowedUrl`
-// deliberately accepts schemeless strings (relative paths / fragments) as
-// "safe", which ships them as live `<a href="./doc.md">` etc. Inside the
-// VS Code webview iframe, modifier-click on a relative or fragment href
-// has no defined behaviour (may navigate the frame, may do nothing).
-// preventDefault unless the raw href matches one of the absolute schemes
-// that are safe to open externally (https, http, mailto — mirrors
-// ALLOWED_URL_SCHEMES in url-allowlist.ts; keep in sync if that set
-// changes). Use `getAttribute("href")` (NOT `a.href`) so we read what
-// the renderer wrote; `a.href` is normalised by the browser to an
-// absolute URL even for relative input, which would defeat the check.
-//
-// This guard decides "opens externally" for a LEFT-click: an absolute href is
-// left un-preventDefault'd and bubbles to the widget root handler, which routes
-// it through the host `open-external` choke point. The MAX_HREF_LENGTH cap is
-// NOT re-checked here — it is enforced one layer up by `renderableHref`, so
-// every live `<a href>` reaching this guard is already within the cap (an
-// over-length URL never becomes a live link — see renderReadonly).
-const ABSOLUTE_HREF_RE = /^(?:https?:|mailto:)/i;
-
-function attachLinkClickGuard(a: HTMLAnchorElement, signal: AbortSignal): void {
-  a.title = LINK_TOOLTIP;
+function attachLinkClickGuard(a: HTMLAnchorElement, href: string, signal: AbortSignal): void {
+  const { kind } = classifyLinkTarget(href);
+  // A tooltip on #missing would advertise a dead click. A render-time heading
+  // lookup would go stale because heading edits do not re-render the widget.
+  if (kind === "external" || kind === "workspace") {
+    a.title = LINK_TOOLTIP;
+  }
+  // ALWAYS cancel native navigation, modifier or not, and let the click bubble.
+  // The widget root routes a Cmd/Ctrl-click through the shared opener (the host
+  // re-validates the URL; the native anchor handler would not) and places the
+  // cell caret otherwise. Cancelling unconditionally means a failed or missing
+  // opener can only yield a caret move, never an un-validated native open.
   a.addEventListener(
     "click",
     (event) => {
-      if (event.metaKey || event.ctrlKey) {
-        const href = a.getAttribute("href") ?? "";
-        // Absolute scheme → leave un-preventDefault'd so the widget root handler
-        // routes it through the host open-external gate. Relative / fragment
-        // hrefs fall through to preventDefault → caret reveal (their in-webview
-        // navigation is undefined). No length check: renderableHref already
-        // guaranteed href.length <= MAX_HREF_LENGTH for every live link.
-        if (ABSOLUTE_HREF_RE.test(href)) {
-          return;
-        }
-      }
       event.preventDefault();
     },
     { signal }
   );
-  // Button-1 (middle-click) activation rides `auxclick` + the browser's native
-  // "open in new tab" default — it does NOT fire `click`, so the guard above
-  // never runs and the widget root handler (also `click`-only) never routes it
-  // through the host `open-external` re-validation + MAX_HREF_LENGTH cap. That
-  // is a bypass of this choke point. Whether the VS Code webview's iframe
-  // sandbox (no `allow-popups`) also blocks this specific new-tab open is NOT
-  // verified here — .claude/docs/LEARNING.md's 2026-06-15 entry recorded a
-  // DIFFERENT but cautionary result: an unmodified `<a href>` click on this
-  // same webview was predicted to silently no-op under the CSP sandbox, but a
-  // built-in VS Code handler forwarded it externally anyway. That entry says
-  // nothing about the `allow-popups` attribute specifically — it is cited only
-  // as evidence that "the sandbox will neutralise it" predictions have been
-  // wrong before on this webview, so this guard does not assume the sandbox
-  // saves us. Middle-click-to-open is not a supported gesture — the vetted
-  // escape hatch is Cmd/Ctrl+left-click —
-  // so preventDefault every `auxclick` unconditionally (button-agnostic: a
-  // narrowing to button 1 would reopen the guard for the back/forward buttons,
-  // which fire `auxclick` too).
+  // Middle-click activation rides `auxclick` + the browser's native "open in
+  // new tab" default — it never fires `click`, so it would bypass the shared
+  // opener and the host re-validation. Do not assume the webview sandbox blocks
+  // it: LEARNING.md's 2026-06-15 entry records a sandbox-will-neutralise-it
+  // prediction on this webview that turned out wrong. Cancel every `auxclick`
+  // (button-agnostic: narrowing to button 1 would reopen it for back/forward).
   a.addEventListener(
     "auxclick",
     (event) => {
@@ -311,7 +271,7 @@ function renderReadonly(
               a.href = href;
               a.rel = "noopener noreferrer";
               a.textContent = raw.slice(leaf.label.from, leaf.label.to);
-              attachLinkClickGuard(a, signal);
+              attachLinkClickGuard(a, href, signal);
               out.push(a);
             } else {
               // Unsafe or over-cap URL — render the full source slice inert, so
@@ -357,7 +317,7 @@ function renderReadonly(
               a.href = href;
               a.rel = "noopener noreferrer";
               a.textContent = raw.slice(leaf.content.from, leaf.content.to);
-              attachLinkClickGuard(a, signal);
+              attachLinkClickGuard(a, href, signal);
               out.push(a);
             } else {
               renderInertSource(node.span);
@@ -621,19 +581,8 @@ function cellFillSignal(cell: HTMLElement, outer: AbortSignal): AbortSignal {
   // unguarded `<a>` is not. Leaving the condition out means no future edit has an
   // invariant to get wrong here.
   //
-  // ⚠️ RESIDUAL, and it is why "blocked navigation" is TWO gestures and not
-  // three: `attachLinkClickGuard` blocks plain click and every `auxclick` ITSELF,
-  // but for Cmd/Ctrl+click on an absolute href it returns WITHOUT preventDefault
-  // and defers to the widget-root `click` listener (table-widget.ts:754) — the
-  // party that actually calls `quollOpenExternalSink`. That listener is bound with
-  // the widget's render `signal`, i.e. `outer`, so in exactly this already-aborted
-  // case it is gone and the native anchor handler runs, un-re-validated. NOT
-  // reachable today: no production call site hands `renderCellInto` an aborted
-  // signal — `scopeOf` mints a fresh controller, and `abortListeners` aborts AND
-  // deletes, so the map never holds an aborted one. Documented rather than closed
-  // because closing it would mean preventDefault-ing the modifier path whenever
-  // the router cannot be reached, i.e. teaching this guard about `outer.aborted`
-  // — the very condition this function exists without.
+  // The guards always cancel click and auxclick, including modifier clicks.
+  // They still block native click navigation when the root listener is gone.
   //
   // Scoped to the CHILD so the next fill's `abort()` above also deregisters this
   // forwarder: `outer` ends up holding one entry per cell, not one per fill,

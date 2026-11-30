@@ -52,7 +52,7 @@ export interface CaretPoint {
 
 /** Injectable "what DOM position is at this viewport point" seam, read at
  *  gesture time via `view.state.facet(...)` (the injection SHAPE of
- *  `quollOpenExternalSink` / `quollResourceBaseUri`). NOTE: unlike those two,
+ *  `quollTableLinkOpen` / `quollResourceBaseUri`). NOTE: unlike those two,
  *  nothing in `src/` provides this facet — production runs on the combine's
  *  empty-provider default (`defaultCaretResolver`) and the `.of(...)` seam
  *  exists for tests. The document is passed in rather than closed over so the
@@ -109,7 +109,7 @@ export const defaultCaretResolver: CaretResolver = (x, y, doc) => {
   return null;
 };
 
-/** `combine` returns the last provider (the `quollOpenExternalSink` style), and
+/** `combine` returns the last provider (the `quollTableLinkOpen` style), and
  *  its EMPTY arm is the LIVE production path — see CaretResolver above; nothing
  *  in `src/` calls `.of(...)`. Do not delete that arm as unreachable. */
 export const quollTableCaretResolver = Facet.define<CaretResolver, CaretResolver>({

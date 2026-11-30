@@ -1,19 +1,20 @@
 // @vitest-environment happy-dom
 // What `toDOM` produces and what a click on it does: DOM shape, cell escaping,
 // the offset stamps, the link/image URL gates, the resource-base threading that
-// resolves a relative in-cell image, and the collapsed-caret/open-external
+// resolves a relative in-cell image, and the caret and link activation
 // routing of clicks. Fixtures live in helpers/widget-fixtures.ts.
-import { EditorState } from "@codemirror/state";
-import { EditorView, WidgetType } from "@codemirror/view";
+import { EditorState, type Extension } from "@codemirror/state";
+import { WidgetType } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
 import { parseTable } from "../../../src/markdown/table/index.js";
-import { PROTOCOL_VERSION } from "../../../src/shared/protocol.js";
-import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
+import { PROTOCOL_VERSION, type WebviewToHost } from "../../../src/shared/protocol.js";
 import {
-  openExternalSinkFor,
-  quollOpenExternalSink,
-} from "../../../src/webview/cm/open-external.js";
+  type LinkOpenHost,
+  quollTableLinkOpen,
+  quollTableLinkOpener,
+} from "../../../src/webview/cm/link-handlers.js";
+import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
 import { tableBlockField } from "../../../src/webview/cm/table/table-field.js";
 import { TableBlockWidget } from "../../../src/webview/cm/table/table-widget.js";
 import { settledMount } from "../helpers/settled-view.js";
@@ -314,10 +315,7 @@ describe("TableBlockWidget.toDOM", () => {
     expect(dispatched).toEqual([]);
   });
 
-  // Dead-click regression pin. cell-render preventDefault's modifier-click on
-  // relative / fragment hrefs, so the widget root MUST fall through to caret
-  // dispatch — otherwise the user gets nothing.
-  it("Cmd/Ctrl-click on a relative-URL <a> DISPATCHES caret to the containing cell offset (defaultPrevented → fall through)", () => {
+  it("Cmd/Ctrl-click places the caret when the opener facet is unbound", () => {
     const src = "| Link |\n| - |\n| [doc](./readme.md) |";
     const dispatched: Array<{ selection?: { anchor: number } }> = [];
     const stub = stubView(dispatched, undefined, undefined, 23);
@@ -390,31 +388,140 @@ describe("TableBlockWidget.toDOM", () => {
     }
     expect(dispatched).toEqual([]);
   });
+});
 
-  it("integration: a mounted view wired with openExternalSinkFor posts the open-external envelope on modifier-click", () => {
-    const src = "| Link |\n| - |\n| [docs](https://example.com) |";
-    const posted: unknown[] = [];
-    const parent = document.createElement("div");
-    document.body.appendChild(parent);
-    const view = new EditorView({
-      parent,
+describe("table link activation in EditorView", () => {
+  const primaryClicks = [{}, { metaKey: true }, { ctrlKey: true }];
+
+  function mountLink(href: string, opener: Extension) {
+    const link = `[target](${href})`;
+    const doc = `Intro.\n\n| Link |\n| --- |\n| ${link} |\n\n# Heading\n`;
+    const view = settledMount({
+      parent: document.body,
       state: EditorState.create({
-        extensions: [
-          quollOpenExternalSink.of(openExternalSinkFor({ postMessage: (m) => posted.push(m) })),
-        ],
+        doc,
+        extensions: [quollMarkdownLanguage(), tableBlockField, opener],
       }),
     });
+    return { view, cellFrom: doc.indexOf(link), headingFrom: doc.indexOf("# Heading") };
+  }
+
+  function clickLink(anchor: HTMLAnchorElement, keys: MouseEventInit) {
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true, ...keys });
+    anchor.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  }
+
+  it.each([
+    ["workspace Markdown", "other.md", "open-link"],
+    ["workspace source file", "./foo.ts", "open-link"],
+    ["HTTPS", "https://example.com", "open-external"],
+    ["mailto", "mailto:a@b.test", "open-external"],
+  ] as const)("%s modifier-click posts exactly one message for %s", (_kind, href, type) => {
+    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const { view } = mountLink(href, quollTableLinkOpener({ postMessage }));
     try {
-      const dom = makeWidget(src).toDOM(view);
-      const a = dom.querySelector("a");
-      expect(a).not.toBeNull();
-      const event = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
-      a?.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
-      expect(posted).toEqual([
-        { protocol: PROTOCOL_VERSION, type: "open-external", href: "https://example.com" },
-      ]);
+      const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
+      expect(anchor.getAttribute("href")).toBe(href);
+      for (const keys of [{ metaKey: true }, { ctrlKey: true }]) {
+        postMessage.mockClear();
+        clickLink(anchor, keys);
+        expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+          protocol: PROTOCOL_VERSION,
+          type,
+          href,
+        });
+        expect(view.state.selection.main.head).toBe(0);
+      }
     } finally {
+      view.destroy();
+    }
+  });
+
+  it.each([
+    ["matching fragment", "#heading", { metaKey: true }, "heading"],
+    ["missing fragment", "#missing", { ctrlKey: true }, "cell"],
+    ["plain click", "https://example.com", {}, "cell"],
+  ] as const)("%s places the caret without posting", (_kind, href, keys, caret) => {
+    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const { view, cellFrom, headingFrom } = mountLink(href, quollTableLinkOpener({ postMessage }));
+    try {
+      const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
+      expect(anchor.getAttribute("href")).toBe(href);
+      clickLink(anchor, keys);
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(view.state.selection.main.head).toBe(caret === "heading" ? headingFrom : cellFrom);
+      expect(view.state.selection.main.empty).toBe(true);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it.each(["other.md", "./foo.ts", "https://example.com", "mailto:a@b.test", "#heading"])(
+    "cancels native clicks on %s when the opener declines or is unbound",
+    (href) => {
+      const decline = vi.fn(() => false);
+      for (const extension of [[], quollTableLinkOpen.of(decline)]) {
+        const { view, cellFrom } = mountLink(href, extension);
+        try {
+          for (const keys of primaryClicks) {
+            view.dispatch({ selection: { anchor: 0 } });
+            // Caret placement reveals the source, so resetting it mounts a fresh anchor.
+            const anchor = view.contentDOM.querySelector(
+              ".quoll-table-block a"
+            ) as HTMLAnchorElement;
+            clickLink(anchor, keys);
+            expect(view.state.selection.main.head).toBe(cellFrom);
+          }
+        } finally {
+          view.destroy();
+        }
+      }
+      expect(decline.mock.calls).toHaveLength(2);
+    }
+  );
+
+  it.each(["other.md", "./foo.ts", "https://example.com", "mailto:a@b.test"])(
+    "cancels native clicks and places the caret when posting %s throws",
+    (href) => {
+      const postMessage = vi.fn((_message: WebviewToHost) => {
+        throw new Error("transport detached");
+      });
+      const { view, cellFrom } = mountLink(href, quollTableLinkOpener({ postMessage }));
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        for (const keys of primaryClicks) {
+          view.dispatch({ selection: { anchor: 0 } });
+          // Caret placement reveals the source, so resetting it mounts a fresh anchor.
+          const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
+          postMessage.mockClear();
+          clickLink(anchor, keys);
+          expect(postMessage).toHaveBeenCalledTimes("metaKey" in keys || "ctrlKey" in keys ? 1 : 0);
+          expect(view.state.selection.main.head).toBe(cellFrom);
+        }
+        expect(error).toHaveBeenCalledTimes(2);
+      } finally {
+        error.mockRestore();
+        view.destroy();
+      }
+    }
+  );
+
+  it("rejects a tampered DOM href while keeping native navigation canceled", () => {
+    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const { view, cellFrom } = mountLink(
+      "https://example.com",
+      quollTableLinkOpener({ postMessage })
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
+      anchor.setAttribute("href", "javascript:alert(1)");
+      clickLink(anchor, { metaKey: true });
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(view.state.selection.main.head).toBe(cellFrom);
+    } finally {
+      warn.mockRestore();
       view.destroy();
     }
   });

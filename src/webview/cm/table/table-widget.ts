@@ -36,7 +36,7 @@ import type { EditorView } from "@codemirror/view";
 
 import { type Align, type Cell, type Table, tableAlign } from "../../../markdown/table/index.js";
 import { quollResourceBaseUri } from "../image/resource-base.js";
-import { quollOpenExternalSink } from "../open-external.js";
+import { quollTableLinkOpen } from "../link-handlers.js";
 import { QuollWidget } from "../widget-base.js";
 import {
   type AbsoluteOffset,
@@ -541,7 +541,7 @@ export class TableBlockWidget extends QuollWidget {
               return;
             }
             // Released INSIDE: the click WILL reach this root, and it owns the
-            // dispatch — including the modifier-link `open-external` branch, which
+            // dispatch — including the modifier-link activation branch, which
             // stays exactly where it was. Leave `pendingDrag` armed for it.
             if (root.contains(up.target as Node | null)) {
               return;
@@ -630,19 +630,10 @@ export class TableBlockWidget extends QuollWidget {
     // outside-release counterpart is the document `mouseup` seam armed in the
     // `mousedown` listener above.
     //
-    // Modifier-click on a live `<a>` (external nav — cell-render left it
-    // un-preventDefault'd because the href is absolute AND within
-    // MAX_HREF_LENGTH) is the exception: rather than dispatch a caret, route
-    // the open through the host `open-external` choke point
-    // (quollOpenExternalSink) so the host re-validates the URL before opening,
-    // matching link-handlers.ts. The browser's native anchor handler would
-    // skip that host re-check. `closest("a")` (not `event.target instanceof
-    // HTMLAnchorElement`) so wrapped inline link children resolve;
-    // `instanceof HTMLAnchorElement` on the `closest()` result narrows the
-    // already-resolved ancestor. `!event.defaultPrevented` mirrors
-    // cell-render's single-source-of-truth decision on whether the href opens
-    // externally (relative / fragment / oversize hrefs are preventDefault'd
-    // there and fall through to caret dispatch below).
+    // The cell guard cancels native navigation for every click. On modifier-click,
+    // route the rendered destination through the shared opener. A handled link
+    // consumes the gesture, and an unhandled link falls through to caret placement.
+    // closest("a") also handles clicks on descendants of the anchor.
     root.addEventListener(
       "click",
       (event) => {
@@ -654,15 +645,8 @@ export class TableBlockWidget extends QuollWidget {
         if (
           anchor instanceof HTMLAnchorElement &&
           (event.metaKey || event.ctrlKey) &&
-          !event.defaultPrevented
+          view.state.facet(quollTableLinkOpen)(view, anchor.getAttribute("href") ?? "")
         ) {
-          // Suppress the native anchor handler (it would open WITHOUT the host
-          // re-validation) and route through the sink. A transport throw (panel
-          // dispose mid-click) yields a dead-click by design — native nav is
-          // NEVER the fallback. The href is guaranteed absolute + within-cap by
-          // cell-render, so no empty/oversize guard is needed here.
-          event.preventDefault();
-          view.state.facet(quollOpenExternalSink)(anchor.getAttribute("href") ?? "");
           return;
         }
         const base = blockBase(view, root);

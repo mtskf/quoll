@@ -10,8 +10,8 @@ import { Decoration, EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
 import { parseTable } from "../../../src/markdown/table/index.js";
+import { quollTableLinkOpen } from "../../../src/webview/cm/link-handlers.js";
 import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
-import { quollOpenExternalSink } from "../../../src/webview/cm/open-external.js";
 import { quollTableCaretResolver } from "../../../src/webview/cm/table/cell-point.js";
 import { tableBlockField } from "../../../src/webview/cm/table/table-field.js";
 import { TableBlockWidget } from "../../../src/webview/cm/table/table-widget.js";
@@ -243,7 +243,12 @@ describe("TableBlockWidget drag-selection", () => {
     const { mount } = stubViewWithCaret(
       dispatched,
       [{ text: "x", offset: 0 }],
-      [quollOpenExternalSink.of((href: string) => opened.push(href))]
+      [
+        quollTableLinkOpen.of((_view, href) => {
+          opened.push(href);
+          return true;
+        }),
+      ]
     );
     const dom = mount(makeWidget(src));
     const a = dom.querySelector("a") as HTMLElement;
@@ -538,7 +543,12 @@ describe("TableBlockWidget drag-selection", () => {
     const { mount } = stubViewWithCaret(
       dispatched,
       [{ text: "x", offset: 0 }],
-      [quollOpenExternalSink.of((href: string) => opened.push(href))]
+      [
+        quollTableLinkOpen.of((_view, href) => {
+          opened.push(href);
+          return true;
+        }),
+      ]
     );
     const dom = mount(makeWidget(src));
     const a = dom.querySelector("a") as HTMLElement;

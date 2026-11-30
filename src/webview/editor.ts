@@ -58,7 +58,11 @@ import { frontmatterBlockField, frontmatterRevealKeymap } from "./cm/frontmatter
 import { hostDocumentReseed } from "./cm/host-reseed.js";
 import { imageBlockField, quollResourceBaseUri } from "./cm/image/index.js";
 import { runFormatCommand as runInlineFormat } from "./cm/inline/inline-formatting-commands.js";
-import { quollLinkClickHandler, quollLinkKeymap } from "./cm/link-handlers.js";
+import {
+  quollLinkClickHandler,
+  quollLinkKeymap,
+  quollTableLinkOpener,
+} from "./cm/link-handlers.js";
 import { quollLintFixKeymap } from "./cm/lint/apply-fix.js";
 import { quollLintGutter } from "./cm/lint/gutter.js";
 import { proseLintEnabled, quollLint } from "./cm/lint/index.js";
@@ -66,7 +70,6 @@ import { listContinuationKeymap } from "./cm/list/list-continuation-keymap.js";
 import { listHangIndent } from "./cm/list/list-hang-indent.js";
 import { listIndentKeymap } from "./cm/list/list-indent-keymap.js";
 import { quollMarkdownLanguage } from "./cm/markdown.js";
-import { openExternalSinkFor, quollOpenExternalSink } from "./cm/open-external.js";
 import { quollOutline } from "./cm/outline/index.js";
 import { quollUpdateConfigSink, updateConfigSinkFor } from "./cm/outline/update-config-sink.js";
 import { createClipboardPaste } from "./cm/paste/index.js";
@@ -956,19 +959,17 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // code-ref-handlers.ts for the three-trigger sink; the mark span is not
         // Tab-focusable, so this command is the keyboard path.)
         quollCodeRefKeymap(getHost()),
-        // Provide the open-external sink read by the readonly table widget's
-        // modifier-click path (cm/table/table-widget.ts). Same host choke
-        // point as quollLinkClickHandler above — the widget is built inside a
-        // StateField and cannot be dependency-injected at construction, so it
-        // reads this facet at click time. Forgetting this `.of(...)` makes the
-        // facet fall back to its no-op default → table links silently stop
-        // opening on modifier-click (caught by the manual smoke below).
-        quollOpenExternalSink.of(openExternalSinkFor(getHost())),
+        // Provide the link opener read by the readonly table widget's
+        // modifier-click path (cm/table/table-widget.ts) — the same
+        // openLinkTarget dispatcher quollLinkClickHandler uses. The widget is
+        // built inside a StateField and cannot be injected at construction, so
+        // it reads this facet at click time. Forgetting it falls back to the
+        // facet's `() => false` default → table links only move the caret.
+        quollTableLinkOpener(getHost()),
         // Provide the update-config sink read by the outline settings popover
-        // (cm/outline/settings-popover.ts) — same injected-facet pattern as the
-        // open-external sink above (the popover lives in a ViewPlugin and reads
-        // this at click time). Forgetting it falls back to the no-op default →
-        // settings clicks silently do nothing.
+        // (cm/outline/settings-popover.ts) — same injected-facet pattern (the
+        // popover lives in a ViewPlugin and reads this at click time).
+        // Forgetting it falls back to the no-op default → settings clicks do nothing.
         quollUpdateConfigSink.of(updateConfigSinkFor(getHost())),
         // Cmd+Option+K → Claude Code handoff; Cmd+J → Codex handoff. One
         // Prec.high keymap (see cm/context-handoff.ts) scoped to CM focus — no

@@ -42,7 +42,7 @@ export type { DocumentEol };
  *  keeps CodeMirror's own splitter and makes that corruption unreachable rather
  *  than avoided.
  *
- *  `combine` takes the last provider (the `quollOpenExternalSink` idiom) and
+ *  `combine` takes the last provider (the `quollTableLinkOpen` idiom) and
  *  defaults to LF, which is also right for an empty document. */
 export const quollDocumentEol = Facet.define<DocumentEol, DocumentEol>({
   combine: (values) => (values.length > 0 ? values[values.length - 1] : "\n"),

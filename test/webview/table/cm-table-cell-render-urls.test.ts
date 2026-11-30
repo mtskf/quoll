@@ -19,10 +19,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { MAX_HREF_LENGTH, PROTOCOL_VERSION } from "../../../src/shared/protocol.js";
-import {
-  openExternalSinkFor,
-  quollOpenExternalSink,
-} from "../../../src/webview/cm/open-external.js";
+import { quollTableLinkOpener } from "../../../src/webview/cm/link-handlers.js";
 import { renderCellInline } from "../../../src/webview/cm/table/cell-render.js";
 import { html, htmlWithoutTooltip } from "./helpers/cell-render-fixtures.js";
 import { makeWidget } from "./helpers/widget-fixtures.js";
@@ -222,7 +219,7 @@ describe("renderCellInline — the destination gate", () => {
     expect(nodes[0].textContent).toBe(src); // inert source slice, no anchor
   });
 
-  it("absolute href at exactly MAX_HREF_LENGTH renders live and modifier-click is NOT preventDefault'd (at-cap boundary)", () => {
+  it("absolute href at exactly MAX_HREF_LENGTH renders live and modifier-click is preventDefault'd (at-cap boundary)", () => {
     const prefix = "https://x.example.com/";
     const atCap = `${prefix}${"a".repeat(MAX_HREF_LENGTH - prefix.length)}`;
     expect(atCap.length).toBe(MAX_HREF_LENGTH); // guard against miscalc
@@ -231,7 +228,7 @@ describe("renderCellInline — the destination gate", () => {
     for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
       const event = new MouseEvent("click", { bubbles: true, cancelable: true, ...modifier });
       a.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(false); // within cap → routes via root handler
+      expect(event.defaultPrevented).toBe(true);
     }
   });
 
@@ -395,9 +392,7 @@ describe("table widget URL sinks through CodeMirror", () => {
         const view = new EditorView({
           parent,
           state: EditorState.create({
-            extensions: [
-              quollOpenExternalSink.of(openExternalSinkFor({ postMessage: (m) => posted.push(m) })),
-            ],
+            extensions: [quollTableLinkOpener({ postMessage: (m) => posted.push(m) })],
           }),
         });
         const widget = makeWidget(`| Link |\n| --- |\n| ${form} |\n\n[id]: ${url}`);
