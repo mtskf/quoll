@@ -9,6 +9,7 @@ import {
   startCompletion,
 } from "@codemirror/autocomplete";
 import { history, undo } from "@codemirror/commands";
+import { syntaxTree } from "@codemirror/language";
 import { Compartment, EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { expect, it, vi } from "vitest";
@@ -23,10 +24,12 @@ import { quollLinkCompletion } from "../../src/webview/cm/link-anchor-completion
 import { createLinkPathCompletion } from "../../src/webview/cm/link-path-completion.js";
 import { classifyLinkTarget } from "../../src/webview/cm/link-target.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
+import { renderCellInline } from "../../src/webview/cm/table/cell-render.js";
 import { subscribeToHost } from "../../src/webview/host.js";
 import { settledView } from "./helpers/settled-view.js";
 
-const resourceBase = quollResourceBaseUri.of("https://webview.example/ws/notes/doc.md");
+const resourceBaseUrl = "https://webview.example/ws/notes/doc.md";
+const resourceBase = quollResourceBaseUri.of(resourceBaseUrl);
 
 function setup(onRequest?: (message: ListDirectoryMessage) => void) {
   const requests: ListDirectoryMessage[] = [];
@@ -98,6 +101,34 @@ it.each([
   const completion = setup();
   try {
     const pending = completion.query(marked.replace("|", ""), false, marked.indexOf("|"));
+    expect(completion.requests).toHaveLength(0);
+    expect(await pending).toBeNull();
+  } finally {
+    completion.dispose();
+  }
+});
+
+it.each([
+  "![](&space;assets/pi|)",
+  "[x](pr|ojects&sol;readme.md)",
+  "[x](pr|ose\\.md)",
+  "[x](pr|ose\u00a0notes.md)",
+  "[x](pr|ose.md#part&sol;two)",
+])("makes no request for non-plain destination source in %j", async (marked) => {
+  const completion = setup();
+  try {
+    const pending = completion.query(marked.replace("|", ""), false, marked.indexOf("|"));
+    expect(completion.requests).toHaveLength(0);
+    expect(await pending).toBeNull();
+  } finally {
+    completion.dispose();
+  }
+});
+
+it("offers nothing for a path with an empty segment", async () => {
+  const completion = setup();
+  try {
+    const pending = completion.query("![](assets//../pi)", false, "![](assets//../pi".length);
     expect(completion.requests).toHaveLength(0);
     expect(await pending).toBeNull();
   } finally {
@@ -396,20 +427,39 @@ it("inserts the encoded basename in one annotated, undoable transaction", async 
   }
 });
 
-it.each(["assets", "assets\u00a0é"])(
-  "accepts directory %j and opens the next listing",
-  async (name) => {
+it.each([
+  ["assets", "assets"],
+  ["assets\u00a0é", "assets%C2%A0é"],
+])("accepts directory %j and opens the next listing", async (name, encoded) => {
+  const completion = setup();
+  const view = mount("[x](as", completion);
+  try {
+    await open(view, completion, [{ name, kind: "directory" }]);
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+    expect(view.state.doc.toString()).toBe(`[x](${encoded}/`);
+    await vi.waitFor(() =>
+      expect(completion.requests.map(({ dir }) => dir)).toEqual(["", `${name}/`])
+    );
+    completion.reply([image]);
+    await vi.waitFor(() => expect(selectedCompletion(view.state)?.label).toBe(image.name));
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
+
+it.each(["anchor", "part%2Ftwo"])(
+  "preserves the directory, fragment %j, and title",
+  async (fragment) => {
     const completion = setup();
-    const view = mount("[x](as", completion);
+    const doc = `See [x](assets/pro(se)#${fragment} "title").`;
+    const view = mount(doc, completion);
     try {
-      await open(view, completion, [{ name, kind: "directory" }]);
+      view.dispatch({ selection: { anchor: doc.indexOf("pro") + 2 } });
+      await open(view, completion, [textFile]);
       await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
-      expect(view.state.doc.toString()).toBe(`[x](${name}/`);
-      await vi.waitFor(() =>
-        expect(completion.requests.map(({ dir }) => dir)).toEqual(["", `${name}/`])
-      );
-      completion.reply([image]);
-      await vi.waitFor(() => expect(selectedCompletion(view.state)?.label).toBe(image.name));
+      expect(view.state.doc.toString()).toBe(`See [x](assets/prose.md#${fragment} "title").`);
+      expect(completion.requests.map(({ dir }) => dir)).toEqual(["assets/"]);
     } finally {
       view.destroy();
       completion.dispose();
@@ -417,16 +467,26 @@ it.each(["assets", "assets\u00a0é"])(
   }
 );
 
-it("replaces the whole basename while preserving the directory, fragment, and title", async () => {
+it("accepts a pipe in an image name without splitting the GFM table cell", async () => {
   const completion = setup();
-  const doc = 'See [x](assets/pro(se)#anchor "title").';
+  const doc = "| image | caption |\n| --- | --- |\n| ![](pi) | text |";
   const view = mount(doc, completion);
+  const name = "picture|draft.JPEG";
   try {
-    view.dispatch({ selection: { anchor: doc.indexOf("pro") + 2 } });
-    await open(view, completion, [textFile]);
+    view.dispatch({ selection: { anchor: doc.indexOf("pi)") + 2 } });
+    await open(view, completion, [{ name, kind: "file" }]);
     await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
-    expect(view.state.doc.toString()).toBe('See [x](assets/prose.md#anchor "title").');
-    expect(completion.requests.map(({ dir }) => dir)).toEqual(["assets/"]);
+    const cells =
+      syntaxTree(view.state)
+        .topNode.getChild("Table")
+        ?.getChild("TableRow")
+        ?.getChildren("TableCell") ?? [];
+    expect(cells).toHaveLength(2);
+    const [cell] = cells;
+    const raw = view.state.sliceDoc(cell.from, cell.to);
+    expect(raw).toContain("![](picture%7Cdraft.JPEG)");
+    const [rendered] = renderCellInline(raw.trim(), resourceBaseUrl) as HTMLImageElement[];
+    expect(decodeURIComponent(new URL(rendered.src).pathname)).toBe(`/ws/notes/${name}`);
   } finally {
     view.destroy();
     completion.dispose();
@@ -469,42 +529,52 @@ it("refuses a file choice when a directory suffix appears before apply", async (
   }
 });
 
-it("accepts literal question marks in encoded image paths", async () => {
+it.each([
+  ["assets%3Fdraft", "assets?draft"],
+  ["%20assets", " assets"],
+])("accepts encoded image paths in %j and renders the listed file", async (encoded, dir) => {
   const completion = setup();
-  const doc = "![](assets%3Fdraft/pi)";
+  const doc = `![](${encoded}/pi)`;
   const view = mount(doc, completion);
+  const name = "picture?draft.JPEG";
   try {
     view.dispatch({ selection: { anchor: doc.length - 1 } });
-    await open(view, completion, [{ name: "picture?draft.JPEG", kind: "file" }]);
-    expect(completion.requests.map(({ dir }) => dir)).toEqual(["assets?draft/"]);
+    await open(view, completion, [{ name, kind: "file" }]);
+    expect(completion.requests.map((request) => request.dir)).toEqual([`${dir}/`]);
     await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
-    expect(view.state.doc.toString()).toBe("![](assets%3Fdraft/picture%3Fdraft.JPEG)");
+    const raw = view.state.doc.toString();
+    expect(raw).toBe(`![](${encoded}/picture%3Fdraft.JPEG)`);
+    const [rendered] = renderCellInline(raw, resourceBaseUrl) as HTMLImageElement[];
+    expect(decodeURIComponent(new URL(rendered.src).pathname)).toBe(`/ws/notes/${dir}/${name}`);
   } finally {
     view.destroy();
     completion.dispose();
   }
 });
 
-it("rechecks the full image path when a cached directory choice is applied", async () => {
-  const completion = setup();
-  const doc = "![](pr/picture.JPEG)";
-  const view = mount(doc, completion);
-  try {
-    const pos = "![](pr".length;
-    view.dispatch({ selection: { anchor: pos } });
-    await open(view, completion, [{ name: "proposals", kind: "directory" }]);
-    const option = selectedCompletion(view.state);
-    if (!option || typeof option.apply !== "function") {
-      throw new Error("Expected a directory completion with a custom apply callback");
+it.each(["/../..", "//.."])(
+  "rechecks the full image path when %j is added before apply",
+  async (suffix) => {
+    const completion = setup();
+    const doc = "![](pr/picture.JPEG)";
+    const view = mount(doc, completion);
+    try {
+      const pos = "![](pr".length;
+      view.dispatch({ selection: { anchor: pos } });
+      await open(view, completion, [{ name: "proposals", kind: "directory" }]);
+      const option = selectedCompletion(view.state);
+      if (!option || typeof option.apply !== "function") {
+        throw new Error("Expected a directory completion with a custom apply callback");
+      }
+      view.dispatch({ changes: { from: pos, insert: suffix }, selection: { anchor: pos } });
+      option.apply(view, option, "![](".length, pos);
+      expect(view.state.doc.toString()).toBe(`![](pr${suffix}/picture.JPEG)`);
+    } finally {
+      view.destroy();
+      completion.dispose();
     }
-    view.dispatch({ changes: { from: pos, insert: "/../.." }, selection: { anchor: pos } });
-    option.apply(view, option, "![](".length, pos);
-    expect(view.state.doc.toString()).toBe("![](pr/../../picture.JPEG)");
-  } finally {
-    view.destroy();
-    completion.dispose();
   }
-});
+);
 
 it.each(["~~", "==", "**"])(
   "preserves the closing %s delimiter after an unfinished destination",

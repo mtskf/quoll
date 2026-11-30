@@ -10,7 +10,6 @@ import { isolateHistory } from "@codemirror/commands";
 import { EditorSelection, type EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { renderSafeUrl } from "../../markdown/url-allowlist.js";
-import { decodeMarkdownDestination } from "../../markdown/url-decode.js";
 import { IMAGE_EXTENSIONS_BY_KIND } from "../../shared/image-extensions.js";
 import {
   type DirectoryEntry,
@@ -36,11 +35,10 @@ function percentDecode(path: string): string {
 }
 
 function encodeName(name: string): string {
-  // Escape ampersands too, so Markdown cannot decode a literal entity in a name.
   return name.replace(
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Encode control bytes along with Markdown and URL delimiters.
-    /[ %&#()<>?\\[\]`\u0000-\u001f\u007f]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`
+    /[\s%&#()<>?\\[\]`|\u0000-\u001f\u007f]/g,
+    (char) => encodeURIComponent(char).replace("(", "%28").replace(")", "%29")
   );
 }
 
@@ -70,9 +68,8 @@ function pathAt(state: EditorState, pos: number) {
     return null;
   }
 
-  const lineTail = state.sliceDoc(pos, line.to);
   let destinationEnd =
-    destination?.to ?? pos + (lineTail.match(/^[^ \t\r\n<>()]*/)?.[0].length ?? 0);
+    destination?.to ?? pos + state.sliceDoc(pos, line.to).split(/[ \t\r\n<>()]/, 1)[0].length;
   // In an unfinished link, formatting delimiters can follow the destination.
   tree.iterate({
     from: pos,
@@ -88,41 +85,33 @@ function pathAt(state: EditorState, pos: number) {
     },
   });
 
-  const rawPath = state.sliceDoc(start, destinationEnd);
-  const decodedPath = decodeMarkdownDestination(rawPath);
-  const prefix = decodeMarkdownDestination(match[1]);
-  const path = destination ? decodedPath : prefix;
-  // Use the click gate on a nonempty prefix. A fragment is owned by PR1.
+  const href = state.sliceDoc(start, destinationEnd);
+  const path = destination ? href : match[1];
+  // Keep source offsets valid through Markdown decoding and path splitting.
   if (
-    /^[<#/]/.test(rawPath) ||
-    prefix.includes("#") ||
-    /%2f/i.test(rawPath) ||
+    /^[<#/]|[&\\\s]/.test(href) ||
+    // Encoded separators and empty segments resolve differently in the
+    // renderer, the click path and Uri.joinPath, so offer nothing for them.
+    /%2f|\/\//i.test(href.split("#", 1)[0]) ||
     (path !== "" && classifyLinkTarget(path).kind !== "workspace")
   ) {
     return null;
   }
 
   const from = start + match[1].lastIndexOf("/") + 1;
-  const encodedDir = decodeMarkdownDestination(state.sliceDoc(start, from));
+  const encodedDir = state.sliceDoc(start, from);
   const dir = percentDecode(encodedDir);
-  if (dir.length > MAX_HREF_LENGTH || (dir !== "" && !dir.endsWith("/"))) {
-    return null;
-  }
   const imageBase = link.name === "Image" ? state.facet(quollResourceBaseUri) : null;
   if (
-    imageBase !== null &&
-    (decodedPath.includes("?") || !canResolveImagePath(encodedDir || "./", imageBase))
+    dir.length > MAX_HREF_LENGTH ||
+    (imageBase !== null &&
+      (href.includes("?") || !canResolveImagePath(encodedDir || "./", imageBase)))
   ) {
     return null;
   }
 
-  const tail = state.sliceDoc(pos, destinationEnd);
-  const end = pos + (tail.match(/^[^/#]*/)?.[0].length ?? 0);
-  const rawSuffix = state.sliceDoc(end, destinationEnd);
-  const hasPathSuffix = rawSuffix.startsWith("/");
-  // A directory insertion supplies its own slash before the remaining path.
-  const suffix = decodeMarkdownDestination(rawSuffix).slice(hasPathSuffix ? 1 : 0);
-  return { start, from, end, hasPathSuffix, suffix, encodedDir, dir, imageBase };
+  const suffix = state.sliceDoc(pos, destinationEnd).match(/[/#].*$/)?.[0] ?? "";
+  return { start, from, end: destinationEnd - suffix.length, suffix, encodedDir, dir, imageBase };
 }
 
 type Path = NonNullable<ReturnType<typeof pathAt>>;
@@ -133,6 +122,7 @@ function applyPath(
   completion: Completion,
   from: number,
   entry: DirectoryEntry,
+  insert: string,
   listing: Listing
 ) {
   const { state } = view;
@@ -147,13 +137,12 @@ function applyPath(
   }
 
   const directory = entry.kind === "directory";
-  const insert = encodeName(entry.name) + (directory ? "/" : "");
   if (!canInsert(current, entry, insert)) {
     closeCompletion(view);
     return;
   }
 
-  const to = current.end + (directory && current.hasPathSuffix ? 1 : 0);
+  const to = current.end + (directory && current.suffix.startsWith("/") ? 1 : 0);
   const changes = state.changes({ from, to, insert });
   const { ranges, mainIndex } = state.selection;
   view.dispatch({
@@ -175,7 +164,7 @@ function applyPath(
 
 function canInsert(path: Path, entry: DirectoryEntry, encodedName: string): boolean {
   const directory = entry.kind === "directory";
-  if (!directory && path.hasPathSuffix) {
+  if (!directory && path.suffix.startsWith("/")) {
     return false;
   }
   if (path.imageBase !== null && !directory) {
@@ -192,7 +181,9 @@ function canInsert(path: Path, entry: DirectoryEntry, encodedName: string): bool
   return (
     percentDecode(href) === expected &&
     classifyLinkTarget(href).kind === "workspace" &&
-    (path.imageBase === null || canResolveImagePath(href + path.suffix, path.imageBase))
+    // A directory insertion supplies its own slash before the remaining path.
+    (path.imageBase === null ||
+      canResolveImagePath(href + path.suffix.replace(/^\//, ""), path.imageBase))
   );
 }
 
@@ -202,21 +193,18 @@ function listingResult(
   state: EditorState,
   pos: number
 ): CompletionResult {
-  const basename = percentDecode(decodeMarkdownDestination(state.sliceDoc(path.from, pos)));
-  const prefix = basename.toLowerCase();
+  const prefix = percentDecode(state.sliceDoc(path.from, pos)).toLowerCase();
   const options: Completion[] = [];
   for (const entry of entries) {
     const directory = entry.kind === "directory";
-    if (
-      !entry.name.toLowerCase().startsWith(prefix) ||
-      !canInsert(path, entry, encodeName(entry.name) + (directory ? "/" : ""))
-    ) {
+    const insert = encodeName(entry.name) + (directory ? "/" : "");
+    if (!entry.name.toLowerCase().startsWith(prefix) || !canInsert(path, entry, insert)) {
       continue;
     }
     options.push({
       label: entry.name + (directory ? "/" : ""),
       type: directory ? "folder" : "file",
-      apply: (view, completion, from) => applyPath(view, completion, from, entry, path),
+      apply: (view, completion, from) => applyPath(view, completion, from, entry, insert, path),
     });
   }
   return {
