@@ -92,6 +92,17 @@ describe("linkAnchorCompletionSource", () => {
     expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
   });
 
+  it("offers a slug after a 248-character typed prefix", async () => {
+    const slug = "a".repeat(249);
+    const prefix = `# ${slug}\n\nsee [x](#`;
+    const state = stateOf(prefix + slug.slice(0, -1));
+    const result = await linkAnchorCompletionSource(
+      new CompletionContext(state, state.doc.length, false)
+    );
+    expect(result?.from).toBe(prefix.length);
+    expect(result?.options.map(({ label }) => label)).toEqual([slug]);
+  });
+
   it("includes the leading hash in the click destination length limit", async () => {
     const slug = "a".repeat(8191);
     const prefix = "see [x](#\n\n";
@@ -210,6 +221,7 @@ it.each([
 
 it.each([
   ["# Notes\n\nsee [x](#no|tes", "# Notes\n\nsee [x](#notes|", ["notes"], "# Notes"],
+  ["# Notes\n\n__see [x](#|__", "# Notes\n\n__see [x](#notes|__", ["notes"], "# Notes"],
   [
     "# Release_Notes\n\nsee [x](#release|_notes",
     "# Release_Notes\n\nsee [x](#release_notes|",
@@ -297,6 +309,29 @@ it("refreshes an open popup after a heading edit and rejects a stale option", as
     expect(state.doc.toString()).toBe("# Introt [x](#introt-x)");
     const slug = state.sliceDoc(mappedFrom, state.selection.main.head);
     expect(findHeadingBySlug(state, fullTree(state), slug)).toBe(0);
+  } finally {
+    view.destroy();
+  }
+});
+
+it("rejects a cached duplicate slug that now resolves to a different heading", async () => {
+  const prefix = "# See [x](#see-x";
+  const doc = `${prefix}\n\n# See x`;
+  const view = mountCompletion(doc, EditorSelection.single(prefix.length));
+  try {
+    await openCompletion(view);
+    const index = currentCompletions(view.state).findIndex(({ label }) => label === "see-x-1");
+    expect(index).toBeGreaterThanOrEqual(0);
+    view.dispatch({ effects: setSelectedCompletion(index) });
+    const cached = selectedCompletion(view.state);
+    expect(cached?.label).toBe("see-x-1");
+
+    view.dispatch({ changes: { from: doc.lastIndexOf("#"), insert: "# **See x**\n\n" } });
+    const edited = `${prefix}\n\n# **See x**\n\n# See x`;
+    expect(view.state.doc.toString()).toBe(edited);
+    expect(selectedCompletion(view.state)).toBe(cached);
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true), { timeout: 2000 });
+    expect(view.state.doc.toString()).toBe(edited);
   } finally {
     view.destroy();
   }
