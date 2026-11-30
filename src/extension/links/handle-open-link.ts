@@ -1,6 +1,5 @@
-// Host-side gate for webview "open-link" requests — phase-1 page-to-page
-// navigation. Pure-function design (deps injected) so it unit-tests without a
-// live VS Code host, mirroring src/extension/links/handle-open-external.ts.
+// Host-side gate for webview "open-link" requests. Dependencies are injected
+// for unit tests, mirroring src/extension/links/handle-open-external.ts.
 //
 // The webview owns NO path: it posts only the decoded relative destination
 // string (post decodeMarkdownDestination). This handler re-derives everything
@@ -14,32 +13,39 @@
 //   - percent-decodes the destination ONCE (so `my%20notes.md` opens the real
 //     space-named file; malformed escapes fall back to the raw form), then
 //     re-applies isAllowedUrl to the DECODED form,
-//   - rejects a scheme-bearing / absolute / non-.md destination (on the decoded
-//     path),
+//   - rejects schemes, absolute paths, and backslashes on the decoded path,
 //   - resolves the remainder against THIS document's directory (host owns
 //     document.uri),
 //   - requires the resolved target to be inside a workspace folder OR (no
 //     workspace / escaped) inside the document's own directory subtree —
 //     the lexical check uses the decoded target, then file URIs are checked
 //     against the real path of the workspace folder or document directory,
-//   - opens it via the injected openWith (production: openInQuollEditor +
-//     QuollEditorPanel.viewType).
+//   - routes a .md target to Quoll and checks that every other target is an
+//     accessible regular file before opening it in VS Code's default editor.
 //
-// Which rejections the user hears about, and why exactly one of them does:
-// every STRUCTURAL gate below (allowlist, empty path, scheme, absolute/
-// backslash, `.md`) is mirrored webview-side — by relativeMarkdownTarget, plus
-// classifyLinkTarget, which dispatches a scheme-bearing destination down the
-// open-external path before relativeMarkdownTarget ever sees it (that shape
-// difference, same verdict, is written up in
-// test/fixtures/open-link-destinations.ts). A destination those gates refuse is
-// never posted as an `open-link` AT ALL, so reaching one of the arms below
-// means the two copies of the cascade have DRIFTED (build mismatch, one-sided
-// change, forged poster) — not that a user clicked something. Those stay
-// log-only, like handle-open-external.ts; a toast there would address a user
-// who never clicked. CONTAINMENT is the one gate the webview provably cannot
-// run (it owns no path), so a containment refusal is a normal, reachable
-// outcome of clicking a real link — and it gets a toast, because there the
-// silence is the bug rather than the posture. See the containment arm below.
+// Which rejections the user hears about, and why: every STRUCTURAL gate below
+// (allowlist, empty path, scheme, absolute/backslash) is mirrored webview-side
+// — by relativeWorkspaceTarget, plus classifyLinkTarget, which dispatches a
+// scheme-bearing destination down the open-external path before
+// relativeWorkspaceTarget ever sees it (that shape difference, same verdict, is
+// written up in test/fixtures/open-link-destinations.ts). A destination those
+// gates refuse is never posted as an `open-link` AT ALL, so reaching one of
+// those arms means the two copies of the cascade have DRIFTED (build mismatch,
+// one-sided change, forged poster) — not that a user clicked something. Those
+// stay log-only, like handle-open-external.ts; a toast there would address a
+// user who never clicked. CONTAINMENT and FILE AVAILABILITY (non-`.md` targets
+// only) are the gates the webview provably cannot run (it owns no path), so
+// their refusals are normal, reachable outcomes of activating a real link —
+// and they toast, because there the silence is the bug rather than the
+// posture. See the containment arm below.
+//
+// `.md` is NOT a structural gate: it is the routing decision taken after
+// containment — `.md` opens in Quoll, anything else opens in VS Code's default
+// editor for its type, like the built-in Markdown preview's `vscode.open`.
+// The `.md` arm deliberately skips the stat (unchanged behaviour: a missing
+// `.md` surfaces the open-failure toast via openWith). The default-editor arm
+// stats first because VS Code's text editor would offer "Create File" for a
+// missing target and custom editors fail in their own ways.
 
 import type { Uri } from "vscode";
 import { isAllowedUrl } from "../../markdown/url-allowlist.js";
@@ -47,11 +53,11 @@ import type { RealContainment } from "./real-containment.js";
 import { isWithinDir } from "./within-dir.js";
 
 /** User-facing toast when a resolved, in-scope target still fails to open
- *  (openWith rejects/throws). Mirrors OPEN_EXTERNAL_FAILURE_MESSAGE. */
+ *  (either editor command rejects/throws). Mirrors OPEN_EXTERNAL_FAILURE_MESSAGE. */
 const OPEN_LINK_FAILURE_MESSAGE =
   "Quoll: couldn't open the linked file. See the extension host log for details.";
 
-/** User-facing toast when a well-formed relative `.md` link resolves OUTSIDE
+/** User-facing toast when a well-formed relative link resolves OUTSIDE
  *  both the workspace and the document's own directory subtree.
  *
  *  Deliberately says only that the destination is out of scope: it is silent on
@@ -64,6 +70,9 @@ const OPEN_LINK_FAILURE_MESSAGE =
  *  instead). */
 const OPEN_LINK_OUT_OF_SCOPE_MESSAGE =
   "Quoll: that link points outside this workspace and the document's folder — it wasn't opened.";
+
+/** Path-free toast shared by missing, inaccessible, and non-regular targets. */
+const OPEN_LINK_UNAVAILABLE_MESSAGE = "Quoll couldn't find an accessible file for this link.";
 
 /** Sanitize an untrusted href for logging (C0/DEL → '?', truncate). Mirrors
  *  handle-open-external.ts's sanitizeForLog. */
@@ -84,10 +93,14 @@ export type HandleOpenLinkDeps = {
   /** Production: `(uri) => openInQuollEditor(uri, QuollEditorPanel.viewType)`.
    *  The viewType is bound by the caller so this module never names it. */
   openWith: (uri: Uri) => Thenable<unknown>;
-  /** The panel's hoisted showError closure (harness-recorded + rejection-safe)
-   *  — NOT a bare window.showErrorMessage. Surfaces the two user-visible
-   *  outcomes: the open FAILURE toast and the containment REFUSAL toast (see
-   *  the containment check below). */
+  /** Production: default-editor.ts isRegularFile (`workspace.fs.stat`, File
+   *  bit). Consulted for non-`.md` targets only, after containment. */
+  isRegularFile: (uri: Uri) => Thenable<boolean>;
+  /** Production: default-editor.ts openInDefaultEditor (`vscode.open`). May
+   *  land in another extension's custom editor — Explorer-click parity
+   *  (LEARNING.md "Security", 2026-11-30). */
+  openDefault: (uri: Uri) => Thenable<unknown>;
+  /** The panel's hoisted showError closure (harness-recorded and rejection-safe). */
   showError: (message: string) => void;
 };
 
@@ -157,13 +170,6 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
       });
       return;
     }
-    if (!/\.md$/i.test(pathPart)) {
-      console.warn("[quoll] open-link dropped: not a .md target", {
-        hrefPreview: sanitizeForLog(href),
-      });
-      return;
-    }
-
     const dir = deps.joinPath(deps.documentUri, "..");
     const target = deps.joinPath(dir, pathPart);
 
@@ -176,14 +182,11 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
     // decoding before the join does not reopen the traversal hole, because the
     // boundary is asserted on the resolved target, not on the raw string.
     //
-    // THE ONE REJECTION THAT TOASTS — see this module's header for why this arm,
-    // and only this arm, is a reachable outcome of a real click. What follows from
-    // that is local: the webview has already promised the click (pointer cursor)
-    // and consumed it (preventDefault, which eats the caret move) by the time the
-    // host sees the escape, so a log-only drop produces NOTHING the user can
-    // perceive — no navigation, no caret move, no toast, nothing in the webview
-    // console. That silence was an accepted phase-1 trade-off; it is now paid off
-    // with a toast, which is the smaller half of the deferred design fork:
+    // A REACHABLE REJECTION THAT TOASTS — see this module's header for why. The
+    // webview has already promised the click (pointer cursor) and consumed it
+    // (preventDefault, which eats the caret move) by the time the host sees the
+    // escape, so a log-only drop would produce NOTHING the user can perceive.
+    // The toast is the smaller half of a design fork:
     //
     //   toast (chosen)  — one host-side string, no wire change. Tells the user
     //     both THAT the click was declined and WHY.
@@ -192,12 +195,12 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
     //     re-clamp of the stashed position against a document that may have moved
     //     on. It buys back the suppressed caret move, but a caret landing in the
     //     link text a round-trip later communicates no REASON, so the toast would
-    //     be wanted anyway — the channel is strictly additional machinery on top
-    //     of the fix, not an alternative to it. Left undone deliberately; revisit
-    //     only if the caret loss (not the silence) is what users report.
+    //     be wanted anyway. Left undone deliberately; revisit only if the caret
+    //     loss (not the silence) is what users report.
     //
-    // The message is generic on purpose — see OPEN_LINK_OUT_OF_SCOPE_MESSAGE for
-    // why saying "out of scope" leaks nothing that the link text does not already.
+    // Containment runs BEFORE the availability stat, so an escaping path is
+    // refused without probing whether anything exists there. The message is
+    // generic on purpose — see OPEN_LINK_OUT_OF_SCOPE_MESSAGE.
     const workspaceFolder = deps.workspaceFolderOf(target);
     let outside = workspaceFolder === undefined && !isWithinDir(target, dir);
     if (!outside && target.scheme === "file") {
@@ -220,7 +223,21 @@ export async function handleOpenLink(href: string, deps: HandleOpenLinkDeps): Pr
       return;
     }
 
-    await deps.openWith(target);
+    if (/\.md$/i.test(pathPart)) {
+      await deps.openWith(target);
+      return;
+    }
+
+    const available = await deps.isRegularFile(target);
+    if (deps.isDisposed()) {
+      return;
+    }
+    if (!available) {
+      console.warn("[quoll] open-link dropped: target is not an accessible regular file");
+      deps.showError(OPEN_LINK_UNAVAILABLE_MESSAGE);
+      return;
+    }
+    await deps.openDefault(target);
   } catch (err) {
     console.error("[quoll] open-link failed", err);
     if (!deps.isDisposed()) {

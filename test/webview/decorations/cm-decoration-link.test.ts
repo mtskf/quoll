@@ -233,12 +233,12 @@ describe("linkReveal — the clickable marker tracks actionability", () => {
     expect(clickableCount("# Getting Started\n\nsee [jump](#) end\n")).toBe(0);
   });
 
-  it("does NOT mark a relative non-.md link", () => {
-    expect(clickableCount("see [t](./photo.png) end")).toBe(0);
+  it("marks a relative non-.md link", () => {
+    expect(clickableCount("see [t](./photo.png) end")).toBe(1);
   });
 
   it("does NOT mark an absolute path link", () => {
-    expect(clickableCount("see [t](/abs.md) end")).toBe(0);
+    expect(clickableCount("see [t](/abs.png) end")).toBe(0);
   });
 
   it("does NOT mark a blocked scheme", () => {

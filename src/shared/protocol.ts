@@ -483,16 +483,12 @@ export type OpenExternalMessage = Envelope & {
   href: string;
 };
 
-/** Webview→host request to open a relative in-workspace Markdown link
- *  (`[text](./other.md)`) with the Quoll editor — the phase-1 page-to-page
- *  navigation channel. The webview posts this (instead of `open-external`)
- *  when the decoded destination is allowlisted, SCHEMELESS, NON-ABSOLUTE, and
- *  its path ends in `.md`. The host owns `document.uri`, so the webview sends
- *  only the decoded relative destination STRING — never a path or Uri. The
- *  host (`handleOpenLink`) resolves it against the document's directory,
- *  RE-validates (isAllowedUrl + schemeless + non-absolute + `.md` +
- *  workspace/doc-dir containment), and routes through
- *  `vscode.openWith(target, "quoll.editMarkdown")`.
+/** Webview→host request to open a relative Markdown link destination.
+ *  The webview posts an allowlisted, schemeless relative destination. The
+ *  host owns `document.uri`, resolves the destination against the document's
+ *  directory, and revalidates the URL, relative path, and workspace/doc-dir
+ *  containment. It opens `.md` targets in Quoll with `vscode.openWith` and
+ *  other existing regular files in VS Code's default editor with `vscode.open`.
  *
  *  `href` is the already-decoded destination (post
  *  `decodeMarkdownDestination`) — NOT raw Markdown source bytes. Bounded by

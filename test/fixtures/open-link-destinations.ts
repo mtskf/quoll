@@ -1,17 +1,17 @@
 // THE `open-link` STRUCTURAL CONTRACT, WRITTEN DOWN ONCE.
 //
 // Two modules on opposite sides of the process boundary answer the same
-// question — "is this destination a relative in-workspace Markdown link the
-// host will open?" — from two independent copies of the same cascade:
+// question — "is this relative destination eligible for open-link?" — from
+// two independent copies of the same cascade:
 //
-//   webview  src/webview/cm/link-target.ts   relativeMarkdownTarget()
+//   webview  src/webview/cm/link-target.ts   relativeWorkspaceTarget()
 //   host     src/extension/links/handle-open-link.ts   handleOpenLink()
 //
 // Both run, in this order: isAllowedUrl on the RAW form (the only gate that
 // ever sees #fragment bytes) → split the #fragment on the ENCODED form → stop
 // on an empty path → percent-decode ONCE (raw-form fallback on a malformed
 // escape) → isAllowedUrl on the DECODED form → reject a scheme → reject
-// absolute `/…` or ANY backslash → require `.md`.
+// absolute `/…` or ANY backslash.
 //
 // Same verdicts, different SHAPES — the matrix pins the former only. The host
 // is one straight-line function in which every reject logs its own warn, the
@@ -19,7 +19,7 @@
 // classifyLinkTarget runs the length cap, the raw isAllowedUrl and the scheme
 // DISPATCH, so a scheme-bearing destination leaves as `external` /
 // `unopenable-scheme` and never reaches the scheme reject inside
-// relativeMarkdownTarget — which sees only the schemeless fall-through and
+// relativeWorkspaceTarget — which sees only the schemeless fall-through and
 // merely returns false (its empty-path case has no warn of its own; the
 // caller's `no-action` arm is silent by design).
 //
@@ -28,7 +28,7 @@
 // — both sides import isAllowedUrl from src/markdown/url-allowlist.ts and
 // MAX_HREF_LENGTH from src/shared/protocol.ts — and what stayed duplicated is
 // the cascade composing them, rejected as scope creep: see
-// relativeMarkdownTarget's docstring in link-target.ts (this mirror), and that
+// relativeWorkspaceTarget's docstring in link-target.ts (this mirror), and that
 // file's DRIFT WARNING for the same call on a DIFFERENT pair (OPENABLE_SCHEMES
 // + schemeOf ↔ handle-open-external.ts). What was NOT acceptable was the
 // duplication being pinned by two suites with no destination string in common,
@@ -48,7 +48,8 @@
 //
 // ── What the matrix does NOT cover ────────────────────────────────────────
 // Only the STRUCTURAL cascade, i.e. the part both sides can decide from the
-// destination string alone. Two neighbouring rules are deliberately excluded
+// destination string alone. Host-side stat is stubbed to accept targets here.
+// Two neighbouring rules are deliberately excluded
 // because including them would make the matrix lie:
 //
 //   - CONTAINMENT (does the resolved target stay in scope?) is host-only — the
@@ -58,8 +59,8 @@
 //     have to disagree with.
 //   - The MAX_HREF_LENGTH cap lives in the protocol validator (src/shared/
 //     protocol.ts), UPSTREAM of handleOpenLink. An oversize destination never
-//     reaches the host handler, which would happily route a 9 KiB relative
-//     `.md` path — so `hostRoutes` has no honest value for it. The webview's
+//     reaches the host handler, which would accept a 9 KiB relative path
+//     at the structural gates. The webview's
 //     `oversize` arm is pinned in its own suite instead.
 
 /** The document layout every `hostRoutes` verdict below is stated against. The
@@ -78,7 +79,7 @@ export type OpenLinkCase = {
    *  (post `decodeMarkdownDestination`, i.e. what the webview classifies and
    *  what the webview would post as the `open-link` href). */
   readonly destination: string;
-  /** True when `handleOpenLink` opens this destination under
+  /** True when `handleOpenLink` routes this destination with stat stubbed under
    *  OPEN_LINK_DOC_LAYOUT — equivalently, when the webview classifier must
    *  return `kind: "workspace"`. The biconditional IS the contract, and it is
    *  about ROUTING TO open-link ONLY: a `false` row says nothing about the
@@ -109,7 +110,7 @@ export const OPEN_LINK_STRUCTURAL_MATRIX: readonly OpenLinkCase[] = [
     hostRoutes: true,
     why: "#fragment is split off before the structural gates",
   },
-  { destination: "./other.MD", hostRoutes: true, why: ".md suffix match is case-insensitive" },
+  { destination: "./other.MD", hostRoutes: true, why: "uppercase extension passes the gates" },
   // The decode exists to make the ordinary escaped form WORK, not merely to
   // reject things — these rows keep the percent-decode from being "fixed" into
   // a blanket reject.
@@ -149,13 +150,17 @@ export const OPEN_LINK_STRUCTURAL_MATRIX: readonly OpenLinkCase[] = [
     why: "%25 decodes ONCE to a literal %2F-named file — decoding twice would forge an absolute path",
   },
 
-  // ── Does not route: not a Markdown target ───────────────────────────────
-  { destination: "./other.txt", hostRoutes: false, why: "non-.md extension" },
+  { destination: "./other.txt", hostRoutes: true, why: "non-.md routes to the default editor" },
   {
     destination: "./other.md.txt",
-    hostRoutes: false,
-    why: ".md must be the SUFFIX, not a substring",
+    hostRoutes: true,
+    why: "a .md substring still routes as a non-.md file",
   },
+  { destination: "diagram.png", hostRoutes: true, why: "image file link routes" },
+  { destination: "./src/foo.ts#L10", hostRoutes: true, why: "line fragment is split off" },
+  { destination: "sub/", hostRoutes: true, why: "directory eligibility is checked by host stat" },
+
+  // ── Does not route: no relative path ────────────────────────────────────
   { destination: "#section", hostRoutes: false, why: "fragment-only leaves an empty path" },
 
   // ── Does not route: structurally rejected in the raw form ───────────────
@@ -187,7 +192,7 @@ export const OPEN_LINK_STRUCTURAL_MATRIX: readonly OpenLinkCase[] = [
   // ── Does not route: rejected ONLY once percent-decoded ──────────────────
   // The regression class PR #340 fixed. Each of these passes every gate in its
   // RAW form and fails one in its decoded form, so a side that judges the wrong
-  // string classifies them as ordinary relative `.md` links. If the two sides
+  // string classifies them as ordinary relative links. If the two sides
   // ever disagree again, it will be here.
   { destination: "%2Fetc.md", hostRoutes: false, why: "decodes to an absolute path" },
   { destination: "%5Cfoo.md", hostRoutes: false, why: "decodes to a backslash path" },
@@ -213,8 +218,8 @@ export type OpenLinkContainmentCase = Omit<OpenLinkCase, "hostRoutes">;
  *  `workspace`, promises the pointer cursor, posts, and `preventDefault`s. The
  *  host then resolves it and finds it OUTSIDE both the workspace folder and the
  *  document's own directory subtree, and drops it — with a refusal toast (see
- *  OPEN_LINK_OUT_OF_SCOPE_MESSAGE in handle-open-link.ts); every other reject
- *  arm in that cascade stays log-only.
+ *  OPEN_LINK_OUT_OF_SCOPE_MESSAGE in handle-open-link.ts). Structural
+ *  rejections stay log-only.
  *
  *  This is the intended split of responsibility: containment is asserted on the
  *  RESOLVED target, and only the host owns `document.uri`. Pinning the
@@ -222,6 +227,8 @@ export type OpenLinkContainmentCase = Omit<OpenLinkCase, "hostRoutes">;
  *  "fixing the inconsistency" by adding these to the matrix above, which would
  *  demand the webview evaluate a boundary it cannot see. */
 export const OPEN_LINK_CONTAINMENT_ONLY_REJECTIONS: readonly OpenLinkContainmentCase[] = [
+  { destination: "../../etc/passwd", why: "extensionless path escapes the workspace" },
+  { destination: "..%2f..%2fsecret.png", why: "image path escapes after percent-decoding" },
   { destination: "../../etc/passwd.md", why: "escapes the workspace via parent segments" },
   {
     destination: "..%2f..%2fsecret.md",

@@ -65,6 +65,7 @@ import { createContextHandoffWiring } from "../handoff/context-handoff-wiring.js
 import { takeSwitchCaret } from "../handoff/editor-switch-caret.js";
 import { createRevealCaretSuppression } from "../handoff/reveal-caret-suppression.js";
 import { createImageWriteWiring } from "../image/image-write-wiring.js";
+import { isRegularFile, openInDefaultEditor } from "../links/default-editor.js";
 import { handleOpenCodeReference } from "../links/handle-open-code-reference.js";
 import { handleOpenExternal } from "../links/handle-open-external.js";
 import { handleOpenLink } from "../links/handle-open-link.js";
@@ -849,13 +850,12 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
           dispatch({ type: "openExternal", href: raw.href });
           return;
         case "open-link":
-          // Phase-1 page-to-page navigation. Direct host-side side effect (no
-          // document-state mutation → not a core reducer transition, like
-          // open-external). The host owns document.uri; the webview sent only
+          // Direct host-side navigation without a core reducer transition.
+          // The host owns document.uri; the webview sent only
           // the decoded relative destination string. handleOpenLink resolves it
           // against THIS document's directory, enforces workspace/doc-dir
-          // containment, and opens the target with the Quoll editor via the
-          // open-in-quoll adapter. No edit-settled barrier: it opens a DIFFERENT
+          // containment, and routes .md to Quoll or other regular files to
+          // VS Code's default editor. No edit-settled barrier: it opens a DIFFERENT
           // document and reads only the stable document.uri (never the in-flight
           // content/dirty state). Dropped when disposed by the top-of-handleInbound
           // guard, like every other side channel.
@@ -868,6 +868,8 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
             openWith:
               this.harness?.openLinkOverride ??
               ((uri) => openInQuollEditor(uri, QuollEditorPanel.viewType)),
+            isRegularFile,
+            openDefault: openInDefaultEditor,
             showError,
           });
           return;

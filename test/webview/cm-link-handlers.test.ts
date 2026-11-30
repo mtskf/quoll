@@ -1,21 +1,26 @@
 // @vitest-environment happy-dom
+import { defaultKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
 import {
   EditorSelection,
   EditorState,
   type EditorStateConfig,
+  Prec,
   type Transaction,
 } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { type EditorView, keymap, runScopeHandlers } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { describe, expect, it, vi } from "vitest";
 
 import { PROTOCOL_VERSION, type WebviewToHost } from "../../src/shared/protocol.js";
+import { quollCodeRefKeymap } from "../../src/webview/cm/code-ref/code-ref-handlers.js";
 import {
   handleLinkMouseDown,
   type LinkOpenHost,
+  openLinkAtCaretCommand,
   quollLinkClickHandler,
+  quollLinkKeymap,
   tryOpenLinkAt,
 } from "../../src/webview/cm/link-handlers.js";
 import { settledState } from "./helpers/settled-state.js";
@@ -136,7 +141,7 @@ describe("tryOpenLinkAt — safe URLs", () => {
   });
 });
 
-// ---- open-link (relative .md) branch ----
+// ---- open-link (relative workspace) branch ----
 //
 // Mirrors the "safe URLs" fixture convention: the doc is prefixed with
 // `"see "` so the Link node starts at pos ≥ 4 and the default caret-at-0
@@ -157,7 +162,7 @@ function setupLink(markup: string): {
   return { host, state, linkPos };
 }
 
-describe("tryOpenLinkAt — open-link (relative .md)", () => {
+describe("tryOpenLinkAt — open-link (relative workspace)", () => {
   it("posts open-link for a relative .md link", () => {
     const { host, state, linkPos } = setupLink("[go](./other.md)");
     expect(tryOpenLinkAt(state, linkPos, host, noScroll)).toBe(true);
@@ -198,14 +203,16 @@ describe("tryOpenLinkAt — open-link (relative .md)", () => {
     });
   });
 
-  it("does not post for a relative non-.md link", () => {
+  it("posts open-link for a relative non-.md link", () => {
     const { host, state, linkPos } = setupLink("[img](./photo.png)");
-    expect(tryOpenLinkAt(state, linkPos, host, noScroll)).toBe(false);
-    expect(host.posted).toEqual([]);
+    expect(tryOpenLinkAt(state, linkPos, host, noScroll)).toBe(true);
+    expect(host.posted).toEqual([
+      { protocol: PROTOCOL_VERSION, type: "open-link", href: "./photo.png" },
+    ]);
   });
 
-  it("does not post for an absolute .md link (falls to caret move)", () => {
-    const { host, state, linkPos } = setupLink("[x](/etc/passwd.md)");
+  it("does not post for an absolute file link (falls to caret move)", () => {
+    const { host, state, linkPos } = setupLink("[x](/abs.png)");
     expect(tryOpenLinkAt(state, linkPos, host, noScroll)).toBe(false);
     expect(host.posted).toEqual([]);
   });
@@ -221,6 +228,80 @@ describe("tryOpenLinkAt — open-link (relative .md)", () => {
     const { host, state, linkPos } = setupLink("[x](#sec)");
     expect(tryOpenLinkAt(state, linkPos, host, noScroll)).toBe(false);
     expect(host.posted).toEqual([]);
+  });
+});
+
+describe("openLinkAtCaretCommand", () => {
+  it.each([
+    ["src/foo.ts", "open-link"],
+    ["other.md", "open-link"],
+    ["https://x.y", "open-external"],
+  ])("opens %s with %s", (href, type) => {
+    const host = { postMessage: vi.fn() };
+    const view = settledMount({ state: stateOf(`[t](${href})`, { anchor: 1 }) });
+    try {
+      expect(openLinkAtCaretCommand(host, noScroll)(view)).toBe(true);
+      expect(host.postMessage).toHaveBeenCalledExactlyOnceWith({
+        protocol: PROTOCOL_VERSION,
+        type,
+        href,
+      });
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it.each(["plain text", "[t](/abs.ts)"])("falls through on %s", (doc) => {
+    const host = { postMessage: vi.fn() };
+    const view = settledMount({ state: stateOf(doc, { anchor: 1 }) });
+    try {
+      expect(openLinkAtCaretCommand(host, noScroll)(view)).toBe(false);
+      expect(host.postMessage).not.toHaveBeenCalled();
+    } finally {
+      view.destroy();
+    }
+  });
+});
+
+describe("quollLinkKeymap precedence", () => {
+  it.each([
+    ["see [`src/a.ts:1`](b.md)", "open-link", 1],
+    ["see `src/a.ts:1`", "open-code-reference", 1],
+    ["see plain text", undefined, 2],
+  ])("routes Mod-Enter in %s", (doc, type, lines) => {
+    const host = { postMessage: vi.fn() };
+    const view = settledMount({
+      state: EditorState.create({
+        doc,
+        selection: { anchor: 7 },
+        extensions: [
+          Prec.default(keymap.of(defaultKeymap)),
+          markdown(),
+          quollLinkKeymap(host),
+          quollCodeRefKeymap(host),
+        ],
+      }),
+    });
+    try {
+      // CodeMirror resolves Mod to Ctrl or Meta once at load time.
+      const handled = [{ ctrlKey: true }, { metaKey: true }].filter((mods) =>
+        runScopeHandlers(
+          view,
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...mods }),
+          "editor"
+        )
+      );
+      expect(handled).toHaveLength(1);
+      if (type === undefined) {
+        expect(host.postMessage).not.toHaveBeenCalled();
+      } else {
+        expect(host.postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type }));
+        expect(view.state.sliceDoc()).toBe(doc);
+      }
+      expect(view.state.doc.lines).toBe(lines);
+    } finally {
+      view.destroy();
+    }
   });
 });
 
