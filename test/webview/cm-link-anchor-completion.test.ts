@@ -9,6 +9,7 @@ import {
   startCompletion,
 } from "@codemirror/autocomplete";
 import { history, undo } from "@codemirror/commands";
+import { syntaxTree } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
@@ -58,6 +59,18 @@ async function acceptHeading(view: EditorView) {
 }
 
 describe("linkAnchorCompletionSource", () => {
+  it("offers a heading when the link is beyond the published parse frontier", async () => {
+    const state = EditorState.create({
+      doc: `# Notes\n\n${"Ordinary paragraph.\n\n".repeat(1000)}see [x](#`,
+      extensions: [quollMarkdownLanguage()],
+    });
+    const pos = state.doc.length;
+    expect(syntaxTree(state).length).toBeLessThan(pos);
+    const result = await linkAnchorCompletionSource(new CompletionContext(state, pos, false));
+    expect(result?.from).toBe(pos);
+    expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
+  });
+
   it("offers the document's heading slugs at the end of an open destination", async () => {
     const state = stateOf("# Intro\n\n# Notes\n\n# Notes\n\nsee [x](#");
     const pos = state.doc.length;
@@ -314,24 +327,71 @@ it("refreshes an open popup after a heading edit and rejects a stale option", as
   }
 });
 
-it("rejects a cached duplicate slug that now resolves to a different heading", async () => {
-  const prefix = "# See [x](#see-x";
-  const doc = `${prefix}\n\n# See x`;
-  const view = mountCompletion(doc, EditorSelection.single(prefix.length));
+it("rejects a cached option after the link opener becomes prose", async () => {
+  const doc = "# Notes\n\nsee [x](#no)";
+  const view = mountCompletion(doc, EditorSelection.single(doc.length - 1));
   try {
     await openCompletion(view);
-    const index = currentCompletions(view.state).findIndex(({ label }) => label === "see-x-1");
+    const cached = selectedCompletion(view.state);
+    expect(cached?.label).toBe("notes");
+    const paren = doc.indexOf("(");
+    view.dispatch({ changes: { from: paren, to: paren + 1, insert: " " } });
+    expect(selectedCompletion(view.state)).toBe(cached);
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true), { timeout: 2000 });
+    expect(view.state.doc.toString()).toBe("# Notes\n\nsee [x] #no)");
+    await vi.waitFor(() => expect(completionStatus(view.state)).toBeNull(), { timeout: 2000 });
+  } finally {
+    view.destroy();
+  }
+});
+
+it("refreshes a cached duplicate slug after a heading with identical text is inserted", async () => {
+  const doc = "see [x](#no)\n\n# Notes\n\nFirst\n\n# Notes\n\nOriginal";
+  const view = mountCompletion(doc, EditorSelection.single(doc.indexOf(")")));
+  try {
+    await openCompletion(view);
+    const index = currentCompletions(view.state).findIndex(({ label }) => label === "notes-1");
     expect(index).toBeGreaterThanOrEqual(0);
     view.dispatch({ effects: setSelectedCompletion(index) });
     const cached = selectedCompletion(view.state);
-    expect(cached?.label).toBe("see-x-1");
+    expect(cached?.label).toBe("notes-1");
 
-    view.dispatch({ changes: { from: doc.lastIndexOf("#"), insert: "# **See x**\n\n" } });
-    const edited = `${prefix}\n\n# **See x**\n\n# See x`;
+    view.dispatch({
+      changes: { from: doc.lastIndexOf("# Notes"), insert: "# Notes\n\nInserted\n\n" },
+    });
+    const edited = "see [x](#no)\n\n# Notes\n\nFirst\n\n# Notes\n\nInserted\n\n# Notes\n\nOriginal";
     expect(view.state.doc.toString()).toBe(edited);
     expect(selectedCompletion(view.state)).toBe(cached);
     await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true), { timeout: 2000 });
     expect(view.state.doc.toString()).toBe(edited);
+
+    await vi.waitFor(
+      () => {
+        expect(completionStatus(view.state)).toBe("active");
+        expect(selectedCompletion(view.state)).not.toBe(cached);
+        expect(currentCompletions(view.state).map(({ label }) => label)).toEqual(
+          headingSlugs(view.state, fullTree(view.state))
+        );
+      },
+      { timeout: 2000 }
+    );
+    const originalIndex = currentCompletions(view.state).findIndex(
+      ({ label }) => label === "notes-2"
+    );
+    expect(originalIndex).toBeGreaterThanOrEqual(0);
+    view.dispatch({ effects: setSelectedCompletion(originalIndex) });
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true), { timeout: 2000 });
+    const { state } = view;
+    const completed = edited.replace("#no)", "#notes-2)");
+    expect(state.doc.toString()).toBe(completed);
+    const tree = fullTree(state);
+    const url = tree.resolveInner(state.selection.main.head, -1);
+    expect(url.name).toBe("URL");
+    const target = classifyLinkTarget(state.sliceDoc(url.from, url.to));
+    expect(resolveLinkTarget(state, tree, target, "viewport-only")).toEqual({
+      kind: "scroll",
+      pos: completed.indexOf("# Notes\n\nOriginal"),
+    });
   } finally {
     view.destroy();
   }
@@ -353,6 +413,7 @@ it("blocks mouse acceptance of a cached option after switching to read-only", as
     option?.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     expect(view.state.doc.toString()).toBe(before);
+    await vi.waitFor(() => expect(completionStatus(view.state)).toBeNull(), { timeout: 2000 });
   } finally {
     view.destroy();
   }

@@ -1,17 +1,18 @@
-// Offer same-document slugs that a click on the closed link would resolve.
-// The closing label mark identifies unfinished links so completion can check
-// them against a provisionally closed document without editing the view.
+// Offer exactly the slugs that clicking the closed link would resolve.
+// Check unfinished links against a provisionally closed document.
+// A completion option applies only to the document it was computed from.
 
 import {
   autocompletion,
   type Completion,
   type CompletionSource,
   pickedCompletion,
+  startCompletion,
 } from "@codemirror/autocomplete";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import { EditorSelection, type EditorState, type Extension } from "@codemirror/state";
+import { EditorSelection, type EditorState, type Extension, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { SyntaxNode } from "@lezer/common";
+import type { SyntaxNode, Tree } from "@lezer/common";
 import { headingSlugs, linkDestination, resolveLinkTarget } from "./link-resolve.js";
 import { classifyLinkTarget } from "./link-target.js";
 
@@ -19,7 +20,7 @@ import { classifyLinkTarget } from "./link-target.js";
 // A partial tree still gives a correct prefix of the slug list.
 const COMPLETION_PARSE_BUDGET_MS = 100;
 
-function linkAt(tree: ReturnType<typeof syntaxTree>, hashPos: number) {
+function linkAt(tree: Tree, hashPos: number) {
   const mark = tree.resolveInner(hashPos - 1, -1);
   const link = mark.parent;
   return mark.name === "LinkMark" && mark.from === hashPos - 2 && link?.name === "Link"
@@ -27,7 +28,7 @@ function linkAt(tree: ReturnType<typeof syntaxTree>, hashPos: number) {
     : null;
 }
 
-function fragmentEnd(state: EditorState, link: SyntaxNode, to: number): number {
+function fragmentEnd(state: EditorState, tree: Tree, link: SyntaxNode, to: number): number {
   const destination = linkDestination(link, state.doc);
   if (destination !== null) {
     return destination.from <= to && to <= destination.to ? destination.to : to;
@@ -36,7 +37,7 @@ function fragmentEnd(state: EditorState, link: SyntaxNode, to: number): number {
   const tail = state.sliceDoc(to, state.doc.lineAt(to).to);
   let end = to + (tail.match(/^[\p{L}\p{N}\p{M}_-]*/u)?.[0].length ?? 0);
   if (end > to) {
-    syntaxTree(state).iterate({
+    tree.iterate({
       from: to,
       to: end,
       enter(node) {
@@ -49,7 +50,7 @@ function fragmentEnd(state: EditorState, link: SyntaxNode, to: number): number {
   return end;
 }
 
-function resolvableSlugs(state: EditorState, link: SyntaxNode, end: number) {
+function resolvableSlugs(state: EditorState, link: SyntaxNode, end: number): string[] {
   // An unfinished destination counts as heading text until the closing paren
   // is present, which can change the heading's slug and later duplicate suffixes.
   const probe =
@@ -62,39 +63,25 @@ function resolvableSlugs(state: EditorState, link: SyntaxNode, end: number) {
   // so the destination needs no decoding before classification.
   return headingSlugs(probe, tree).flatMap((slug) => {
     const target = resolveLinkTarget(probe, tree, classifyLinkTarget(`#${slug}`), "viewport-only");
-    return target.kind === "scroll" ? [{ slug, heading: probe.doc.lineAt(target.pos).text }] : [];
+    return target.kind === "scroll" ? [slug] : [];
   });
 }
 
 function applyHeadingCompletion(
   view: EditorView,
   completion: Completion,
+  doc: Text,
   from: number,
-  to: number,
-  heading: string
+  end: number
 ) {
   const { state } = view;
-  // The popup may stay open after a read-only transition, and mouse acceptance
-  // bypasses the keyboard guard. Check the current state when applying.
-  if (state.readOnly) {
+  // CodeMirror can keep options across edits outside the fragment and across
+  // a read-only switch. Re-query on rejection so a null result closes the popup.
+  if (state.readOnly || state.doc !== doc) {
+    startCompletion(view);
     return;
   }
-
-  const link = linkAt(syntaxTree(state), from - 1);
-  if (link === null) {
-    return;
-  }
-
-  const end = fragmentEnd(state, link, to);
   const { label } = completion;
-  // Duplicate suffixes are positional, so a cached label can change targets.
-  if (
-    !resolvableSlugs(state, link, end).some(
-      (item) => item.slug === label && item.heading === heading
-    )
-  ) {
-    return;
-  }
   const changes = state.changes({ from, to: end, insert: label });
   const { ranges, mainIndex } = state.selection;
   const selection = EditorSelection.create(
@@ -123,23 +110,25 @@ export const linkAnchorCompletionSource: CompletionSource = (context) => {
     return null;
   }
   const from = line.from + match.index + 3;
-  const link = linkAt(syntaxTree(state), from - 1);
+  // The published tree may stop short of the caret. Parse through its line first.
+  const tree = ensureSyntaxTree(state, line.to, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(state);
+  const link = linkAt(tree, from - 1);
   if (link === null) {
     return null;
   }
-  const end = fragmentEnd(state, link, pos);
+  const end = fragmentEnd(state, tree, link, pos);
   const slugs = resolvableSlugs(state, link, end);
   if (slugs.length === 0) {
     return null;
   }
+  const { doc } = state;
   return {
     from,
     options: slugs.map(
-      ({ slug, heading }): Completion => ({
+      (slug): Completion => ({
         label: slug,
         type: "heading",
-        apply: (view, completion, from, to) =>
-          applyHeadingCompletion(view, completion, from, to, heading),
+        apply: (view, completion) => applyHeadingCompletion(view, completion, doc, from, end),
       })
     ),
   };
