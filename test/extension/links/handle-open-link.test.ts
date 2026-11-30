@@ -209,33 +209,33 @@ describe("handleOpenLink", () => {
 });
 
 describe("handleOpenLink — async containment", () => {
-  it.each([
-    "resolves",
-    "rejects",
-  ])("stays quiet when containment %s after disposal", async (outcome) => {
-    let disposed = false;
-    let settle!: () => void;
-    const pending = new Promise<RealContainment>((resolve, reject) => {
-      settle = () => {
-        if (outcome === "resolves") {
-          resolve("inside");
-        } else {
-          reject(new Error("containment failed"));
-        }
-      };
-    });
-    const realContainment = vi.fn(() => pending);
-    const { deps, opened, errors } = makeDeps({ realContainment, isDisposed: () => disposed });
+  it.each(["resolves", "rejects"])(
+    "stays quiet when containment %s after disposal",
+    async (outcome) => {
+      let disposed = false;
+      let settle!: () => void;
+      const pending = new Promise<RealContainment>((resolve, reject) => {
+        settle = () => {
+          if (outcome === "resolves") {
+            resolve("inside");
+          } else {
+            reject(new Error("containment failed"));
+          }
+        };
+      });
+      const realContainment = vi.fn(() => pending);
+      const { deps, opened, errors } = makeDeps({ realContainment, isDisposed: () => disposed });
 
-    const handling = handleOpenLink("./other.md", deps);
-    expect(realContainment).toHaveBeenCalled();
-    disposed = true;
-    settle();
+      const handling = handleOpenLink("./other.md", deps);
+      expect(realContainment).toHaveBeenCalled();
+      disposed = true;
+      settle();
 
-    await expect(handling).resolves.toBeUndefined();
-    expect(opened).toEqual([]);
-    expect(errors).toEqual([]);
-  });
+      await expect(handling).resolves.toBeUndefined();
+      expect(opened).toEqual([]);
+      expect(errors).toEqual([]);
+    }
+  );
 
   it("shows the failure toast when containment throws on a live panel", async () => {
     const { deps, opened, errors } = makeDeps({
@@ -303,27 +303,25 @@ describe("handleOpenLink — symlink containment", () => {
     expect(errors).toEqual([expect.stringContaining("points outside this workspace")]);
   });
 
-  it.each([
-    "./linked-dir/secret.md",
-    "./linked-dir/absent.md",
-    "./old.md",
-  ])("refuses %s with the out-of-scope toast", async (href) => {
-    const { deps, opened, errors } = makeFileDeps();
-    await handleOpenLink(href, deps);
-    expect(opened).toEqual([]);
-    expect(errors).toEqual([expect.stringContaining("points outside this workspace")]);
-  });
+  it.each(["./linked-dir/secret.md", "./linked-dir/absent.md", "./old.md"])(
+    "refuses %s with the out-of-scope toast",
+    async (href) => {
+      const { deps, opened, errors } = makeFileDeps();
+      await handleOpenLink(href, deps);
+      expect(opened).toEqual([]);
+      expect(errors).toEqual([expect.stringContaining("points outside this workspace")]);
+    }
+  );
 
-  it.each([
-    "other.md",
-    "..notes.md",
-    "new.md",
-  ])("dispatches an in-scope link to %s", async (name) => {
-    const { deps, opened, errors } = makeFileDeps();
-    await handleOpenLink(`./${name}`, deps);
-    expect(opened).toEqual([path.join(notes, name)]);
-    expect(errors).toEqual([]);
-  });
+  it.each(["other.md", "..notes.md", "new.md"])(
+    "dispatches an in-scope link to %s",
+    async (name) => {
+      const { deps, opened, errors } = makeFileDeps();
+      await handleOpenLink(`./${name}`, deps);
+      expect(opened).toEqual([path.join(notes, name)]);
+      expect(errors).toEqual([]);
+    }
+  );
 
   describe("symlinked document folder", () => {
     let vault: string;

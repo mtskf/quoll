@@ -182,22 +182,22 @@ it("unrelated prose edit retains valid pending URL wrapping", async () => {
   );
 });
 
-it.each([
-  null,
-  "./assets/a.png",
-])("list fragment + File with leading whitespace (%s)", async (path) => {
-  const { view, paste, post, edits } = mount("- a\n  - b\n  \n  more", 12);
-  firePasteAt(view.contentDOM, { text: "- x\n  - y\n- z", files: [{ type: "image/png" }] });
-  expect(edits()).toBe(0);
-  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-  expect(view.state.field(pendingPasteOperations)[0]).toMatchObject({ from: 10, to: 12 });
-  paste.resolve(post.mock.calls[0][0].requestId, path);
-  expect(view.state.doc.toString()).toBe(
-    `- a\n  - b\n  - x\n    - y\n  - z${path ? "\n![](./assets/a.png)\n" : ""}\n  more`
-  );
-  expect(edits()).toBe(1);
-  expect(view.state.field(pendingPasteOperations)).toEqual([]);
-});
+it.each([null, "./assets/a.png"])(
+  "list fragment + File with leading whitespace (%s)",
+  async (path) => {
+    const { view, paste, post, edits } = mount("- a\n  - b\n  \n  more", 12);
+    firePasteAt(view.contentDOM, { text: "- x\n  - y\n- z", files: [{ type: "image/png" }] });
+    expect(edits()).toBe(0);
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(view.state.field(pendingPasteOperations)[0]).toMatchObject({ from: 10, to: 12 });
+    paste.resolve(post.mock.calls[0][0].requestId, path);
+    expect(view.state.doc.toString()).toBe(
+      `- a\n  - b\n  - x\n    - y\n  - z${path ? "\n![](./assets/a.png)\n" : ""}\n  more`
+    );
+    expect(edits()).toBe(1);
+    expect(view.state.field(pendingPasteOperations)).toEqual([]);
+  }
+);
 
 it("rich syntax and File survive in one insertion", async () => {
   const { view, paste, post, edits } = mount();
@@ -214,49 +214,49 @@ it("rich syntax and File survive in one insertion", async () => {
   expect(view.state.field(pendingPasteOperations)).toEqual([]);
 });
 
-it.each([
-  false,
-  true,
-])("syntax-bearing HTML yields to applicable URL plain over selection (%s)", async (withFile) => {
-  const { view, paste, post, edits } = mount("label", 0, 5);
-  firePasteAt(view.contentDOM, {
-    html: "<p><strong>rich</strong></p>",
-    text: "https://example.com",
-    files: withFile ? [{ type: "image/png" }] : [],
-  });
-  if (withFile) {
-    expect(edits()).toBe(0);
-    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    paste.resolve(post.mock.calls[0][0].requestId, "./assets/a.png");
+it.each([false, true])(
+  "syntax-bearing HTML yields to applicable URL plain over selection (%s)",
+  async (withFile) => {
+    const { view, paste, post, edits } = mount("label", 0, 5);
+    firePasteAt(view.contentDOM, {
+      html: "<p><strong>rich</strong></p>",
+      text: "https://example.com",
+      files: withFile ? [{ type: "image/png" }] : [],
+    });
+    if (withFile) {
+      expect(edits()).toBe(0);
+      await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      paste.resolve(post.mock.calls[0][0].requestId, "./assets/a.png");
+    }
+    expect(view.state.doc.toString()).toBe(
+      `[label](https://example.com)${withFile ? "\n![](./assets/a.png)\n" : ""}`
+    );
+    expect(edits()).toBe(1);
+    expect(post).toHaveBeenCalledTimes(withFile ? 1 : 0);
   }
-  expect(view.state.doc.toString()).toBe(
-    `[label](https://example.com)${withFile ? "\n![](./assets/a.png)\n" : ""}`
-  );
-  expect(edits()).toBe(1);
-  expect(post).toHaveBeenCalledTimes(withFile ? 1 : 0);
-});
+);
 
-it.each([
-  false,
-  true,
-])("syntax-bearing HTML yields to applicable list plain at eligible blank line (%s)", async (withFile) => {
-  const { view, paste, post, edits } = mount("- a\n  - b\n  \n  more", 12);
-  firePasteAt(view.contentDOM, {
-    html: "<p><strong>rich</strong></p>",
-    text: "- x\n  - y\n- z",
-    files: withFile ? [{ type: "image/png" }] : [],
-  });
-  if (withFile) {
-    expect(edits()).toBe(0);
-    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    paste.resolve(post.mock.calls[0][0].requestId, "./assets/a.png");
+it.each([false, true])(
+  "syntax-bearing HTML yields to applicable list plain at eligible blank line (%s)",
+  async (withFile) => {
+    const { view, paste, post, edits } = mount("- a\n  - b\n  \n  more", 12);
+    firePasteAt(view.contentDOM, {
+      html: "<p><strong>rich</strong></p>",
+      text: "- x\n  - y\n- z",
+      files: withFile ? [{ type: "image/png" }] : [],
+    });
+    if (withFile) {
+      expect(edits()).toBe(0);
+      await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      paste.resolve(post.mock.calls[0][0].requestId, "./assets/a.png");
+    }
+    expect(view.state.doc.toString()).toBe(
+      `- a\n  - b\n  - x\n    - y\n  - z${withFile ? "\n![](./assets/a.png)\n" : ""}\n  more`
+    );
+    expect(edits()).toBe(1);
+    expect(post).toHaveBeenCalledTimes(withFile ? 1 : 0);
   }
-  expect(view.state.doc.toString()).toBe(
-    `- a\n  - b\n  - x\n    - y\n  - z${withFile ? "\n![](./assets/a.png)\n" : ""}\n  more`
-  );
-  expect(edits()).toBe(1);
-  expect(post).toHaveBeenCalledTimes(withFile ? 1 : 0);
-});
+);
 
 async function pendingRich(text?: string) {
   const mounted = mount("target", 0, 6);
@@ -305,72 +305,71 @@ it("rich prose-to-code plain fallback survives image rejection", async () => {
   expect(view.state.field(pendingPasteOperations)).toEqual([]);
 });
 
-it.each([
-  undefined,
-  "plain caption",
-  "",
-])("HTML-only caption survives non-image File rejection (%s)", async (text) => {
-  const { view, paste, post, edits } = mount("target", 0, 6);
-  firePasteAt(view.contentDOM, {
-    html: "<p>HTML caption</p>",
-    text,
-    files: [{ type: "application/pdf" }],
-  });
-  expect(edits()).toBe(0);
-  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-  paste.resolve(post.mock.calls[0][0].requestId, null);
-  expect(view.state.doc.toString()).toBe(text || "HTML caption\n");
-  expect(edits()).toBe(1);
-  expect(view.state.field(pendingPasteOperations)).toEqual([]);
-});
-
-it.each([
-  {},
-  { text: "", html: "<img src='remote.png'>" },
-])("unusable clipboard does not delete selected text (%j)", (clipboard) => {
-  const { view, post, onFailure, edits, transactions } = mount("target", 0, 6);
-  const selection = view.state.selection;
-  firePasteAt(view.contentDOM, clipboard);
-  expect(view.state.doc.toString()).toBe("target");
-  expect(view.state.selection.eq(selection)).toBe(true);
-  expect(view.state.field(pendingPasteOperations)).toEqual([]);
-  expect(post).not.toHaveBeenCalled();
-  expect(edits()).toBe(0);
-  expect(transactions()).toBe(0);
-  expect(onFailure).toHaveBeenCalledOnce();
-});
-
-it.each([
-  "capability",
-  "state",
-])("pending clipboard settlement preserves document after read-only flip (%s)", async (source) => {
-  let canWrite = true;
-  const readOnly = new Compartment();
-  const post = vi.fn();
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const paste = createClipboardPaste({ canWrite: () => canWrite, post, onFailure: vi.fn() });
-  const view = new EditorView({
-    state: EditorState.create({
-      doc: "keep",
-      selection: { anchor: 0, head: 4 },
-      extensions: [paste.extension, readOnly.of(EditorState.readOnly.of(false))],
-    }),
-  });
-  views.push(view);
-  firePasteAt(view.contentDOM, { text: "caption", files: [{ type: "image/png" }] });
-  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-  if (source === "capability") {
-    canWrite = false;
-  } else {
-    view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(true)) });
+it.each([undefined, "plain caption", ""])(
+  "HTML-only caption survives non-image File rejection (%s)",
+  async (text) => {
+    const { view, paste, post, edits } = mount("target", 0, 6);
+    firePasteAt(view.contentDOM, {
+      html: "<p>HTML caption</p>",
+      text,
+      files: [{ type: "application/pdf" }],
+    });
+    expect(edits()).toBe(0);
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    paste.resolve(post.mock.calls[0][0].requestId, null);
+    expect(view.state.doc.toString()).toBe(text || "HTML caption\n");
+    expect(edits()).toBe(1);
+    expect(view.state.field(pendingPasteOperations)).toEqual([]);
   }
-  const selection = view.state.selection;
-  paste.resolve(post.mock.calls[0][0].requestId, "assets/unlinked.png");
-  expect(view.state.doc.toString()).toBe("keep");
-  expect(view.state.selection.eq(selection)).toBe(true);
-  expect(view.state.field(pendingPasteOperations)).toEqual([]);
-  expect(warn).toHaveBeenCalledWith(
-    "[quoll] pasted image written but not linked: document went read-only mid round-trip",
-    { requestId: expect.any(String), relativePath: "assets/unlinked.png" }
-  );
-});
+);
+
+it.each([{}, { text: "", html: "<img src='remote.png'>" }])(
+  "unusable clipboard does not delete selected text (%j)",
+  (clipboard) => {
+    const { view, post, onFailure, edits, transactions } = mount("target", 0, 6);
+    const selection = view.state.selection;
+    firePasteAt(view.contentDOM, clipboard);
+    expect(view.state.doc.toString()).toBe("target");
+    expect(view.state.selection.eq(selection)).toBe(true);
+    expect(view.state.field(pendingPasteOperations)).toEqual([]);
+    expect(post).not.toHaveBeenCalled();
+    expect(edits()).toBe(0);
+    expect(transactions()).toBe(0);
+    expect(onFailure).toHaveBeenCalledOnce();
+  }
+);
+
+it.each(["capability", "state"])(
+  "pending clipboard settlement preserves document after read-only flip (%s)",
+  async (source) => {
+    let canWrite = true;
+    const readOnly = new Compartment();
+    const post = vi.fn();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const paste = createClipboardPaste({ canWrite: () => canWrite, post, onFailure: vi.fn() });
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: "keep",
+        selection: { anchor: 0, head: 4 },
+        extensions: [paste.extension, readOnly.of(EditorState.readOnly.of(false))],
+      }),
+    });
+    views.push(view);
+    firePasteAt(view.contentDOM, { text: "caption", files: [{ type: "image/png" }] });
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    if (source === "capability") {
+      canWrite = false;
+    } else {
+      view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(true)) });
+    }
+    const selection = view.state.selection;
+    paste.resolve(post.mock.calls[0][0].requestId, "assets/unlinked.png");
+    expect(view.state.doc.toString()).toBe("keep");
+    expect(view.state.selection.eq(selection)).toBe(true);
+    expect(view.state.field(pendingPasteOperations)).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      "[quoll] pasted image written but not linked: document went read-only mid round-trip",
+      { requestId: expect.any(String), relativePath: "assets/unlinked.png" }
+    );
+  }
+);

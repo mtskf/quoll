@@ -119,40 +119,32 @@ describe("checkSbomScope", () => {
     expect(r.errors.join(" ")).toContain("@codemirror/state@^6.6.0");
   });
 
-  it.each([
-    "latest",
-    "1.2",
-    "v1.2.3",
-    "1.2.x",
-    "~1.2.3",
-    "*",
-    "NOASSERTION",
-    ">=1.0.0",
-  ])("rejects non-exact version %s", (bad) => {
-    const r = run([
-      pkg("@codemirror/state", bad),
-      pkg("@lezer/common", "1.5.2"),
-      pkg("style-mod", "4.1.3"),
-      pkg("crelt", "1.0.6"),
-    ]);
-    expect(r.ok).toBe(false);
-    expect(r.errors.join(" ")).toMatch(/non-exact|exact/i);
-  });
+  it.each(["latest", "1.2", "v1.2.3", "1.2.x", "~1.2.3", "*", "NOASSERTION", ">=1.0.0"])(
+    "rejects non-exact version %s",
+    (bad) => {
+      const r = run([
+        pkg("@codemirror/state", bad),
+        pkg("@lezer/common", "1.5.2"),
+        pkg("style-mod", "4.1.3"),
+        pkg("crelt", "1.0.6"),
+      ]);
+      expect(r.ok).toBe(false);
+      expect(r.errors.join(" ")).toMatch(/non-exact|exact/i);
+    }
+  );
 
-  it.each([
-    "6.6.0",
-    "1.2.3-rc.1",
-    "1.2.3+build.5",
-    "0.0.0-nightly-20240101",
-  ])("accepts exact/prerelease/build version %s", (okVer) => {
-    const r = run([
-      pkg("@codemirror/state", okVer),
-      pkg("@lezer/common", "1.5.2"),
-      pkg("style-mod", "4.1.3"),
-      pkg("crelt", "1.0.6"),
-    ]);
-    expect(r.ok).toBe(true);
-  });
+  it.each(["6.6.0", "1.2.3-rc.1", "1.2.3+build.5", "0.0.0-nightly-20240101"])(
+    "accepts exact/prerelease/build version %s",
+    (okVer) => {
+      const r = run([
+        pkg("@codemirror/state", okVer),
+        pkg("@lezer/common", "1.5.2"),
+        pkg("style-mod", "4.1.3"),
+        pkg("crelt", "1.0.6"),
+      ]);
+      expect(r.ok).toBe(true);
+    }
+  );
 
   it("ignores non-npm SPDX packages (no purl)", () => {
     // A real SPDX doc carries a root/document package with NOASSERTION and no

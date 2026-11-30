@@ -266,41 +266,41 @@ describe("finalizeForwardSwap (forward outcome → surface memory)", () => {
     expect(__getRememberedSurfaceForTest(KEY)).toBe("quoll");
   });
 
-  it.each([
-    true,
-    false,
-  ])("skips warning and close and preserves newer memory when superseded during save (save returns %s)", async (saved) => {
-    const warning = vi.spyOn(window, "showWarningMessage");
-    try {
-      const entered = deferred<void>();
-      const save = deferred<boolean>();
-      let dirty = true;
-      const doc = {
-        uri: fileUri,
-        get isDirty() {
-          return dirty;
-        },
-        save: () => {
-          entered.resolve();
-          return save.promise;
-        },
-      } as unknown as TextDocument;
-      const { deps, closeTab } = makeDeps(doc);
-      const run = finalizeForwardSwap(fileUri, SENTINEL_TAB, claimSurface(KEY), deps);
-      await entered.promise;
-      const newerSurface = saved ? "quoll" : "text";
-      noteSurface(KEY, newerSurface);
-      dirty = !saved;
-      save.resolve(saved);
+  it.each([true, false])(
+    "skips warning and close and preserves newer memory when superseded during save (save returns %s)",
+    async (saved) => {
+      const warning = vi.spyOn(window, "showWarningMessage");
+      try {
+        const entered = deferred<void>();
+        const save = deferred<boolean>();
+        let dirty = true;
+        const doc = {
+          uri: fileUri,
+          get isDirty() {
+            return dirty;
+          },
+          save: () => {
+            entered.resolve();
+            return save.promise;
+          },
+        } as unknown as TextDocument;
+        const { deps, closeTab } = makeDeps(doc);
+        const run = finalizeForwardSwap(fileUri, SENTINEL_TAB, claimSurface(KEY), deps);
+        await entered.promise;
+        const newerSurface = saved ? "quoll" : "text";
+        noteSurface(KEY, newerSurface);
+        dirty = !saved;
+        save.resolve(saved);
 
-      expect.soft(await run).toBe(false);
-      expect.soft(warning).not.toHaveBeenCalled();
-      expect.soft(closeTab).not.toHaveBeenCalled();
-      expect(__getRememberedSurfaceForTest(KEY)).toBe(newerSurface);
-    } finally {
-      warning.mockRestore();
+        expect.soft(await run).toBe(false);
+        expect.soft(warning).not.toHaveBeenCalled();
+        expect.soft(closeTab).not.toHaveBeenCalled();
+        expect(__getRememberedSurfaceForTest(KEY)).toBe(newerSurface);
+      } finally {
+        warning.mockRestore();
+      }
     }
-  });
+  );
 
   describe("writes only after finalize fully settles", () => {
     it('does not touch memory while openDoc is pending (save false → "quoll")', async () => {
@@ -385,35 +385,33 @@ describe("runForwardSwitch", () => {
     };
   }
 
-  it.each([
-    "synchronous open",
-    "rejected open",
-    "caret",
-    "finalize",
-  ])("posts an abort on %s failure", async (failure) => {
-    const test = setup();
-    if (failure === "synchronous open") {
-      test.deps.open.mockImplementation(() => {
-        throw new Error("open");
-      });
-    } else if (failure === "rejected open") {
-      test.deps.open.mockRejectedValue(new Error("open"));
-    } else if (failure === "caret") {
-      test.deps.restoreCaret.mockImplementation(() => {
-        throw new Error("caret");
-      });
-    } else {
-      test.deps.finalize.mockResolvedValue(false);
+  it.each(["synchronous open", "rejected open", "caret", "finalize"])(
+    "posts an abort on %s failure",
+    async (failure) => {
+      const test = setup();
+      if (failure === "synchronous open") {
+        test.deps.open.mockImplementation(() => {
+          throw new Error("open");
+        });
+      } else if (failure === "rejected open") {
+        test.deps.open.mockRejectedValue(new Error("open"));
+      } else if (failure === "caret") {
+        test.deps.restoreCaret.mockImplementation(() => {
+          throw new Error("caret");
+        });
+      } else {
+        test.deps.finalize.mockResolvedValue(false);
+      }
+      runForwardSwitch(test.deps);
+      test.run();
+      await vi.waitFor(() => expect(test.deps.postAborted).toHaveBeenCalledOnce());
+      expect(test.deps.open).toHaveBeenCalledOnce();
+      expect(test.deps.restoreCaret).toHaveBeenCalledTimes(
+        failure === "caret" || failure === "finalize" ? 1 : 0
+      );
+      expect(test.deps.finalize).toHaveBeenCalledTimes(failure === "finalize" ? 1 : 0);
     }
-    runForwardSwitch(test.deps);
-    test.run();
-    await vi.waitFor(() => expect(test.deps.postAborted).toHaveBeenCalledOnce());
-    expect(test.deps.open).toHaveBeenCalledOnce();
-    expect(test.deps.restoreCaret).toHaveBeenCalledTimes(
-      failure === "caret" || failure === "finalize" ? 1 : 0
-    );
-    expect(test.deps.finalize).toHaveBeenCalledTimes(failure === "finalize" ? 1 : 0);
-  });
+  );
 
   it("aborts without restoring the caret or finalizing when superseded during open", async () => {
     const test = setup();

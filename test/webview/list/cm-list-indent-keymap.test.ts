@@ -1098,17 +1098,20 @@ describe("indent / outdent keep a bare marker's first block directly below it", 
       "- parent\n- child\n\n  more text",
       "- child",
     ],
-  ])("Shift-Tab in %j re-homes the later block under the promoted item", (doc, line, out, owner) => {
-    const view = mount(doc, EditorSelection.cursor(doc.indexOf(line) + line.length));
-    try {
-      expect(outdentListItem(view)).toBe(true);
-      expect(view.state.doc.toString()).toBe(out);
-      const needle = out.includes("body") ? "body" : "more";
-      expect(blockOwner(out, needle)).toEqual(["Paragraph", out.indexOf(owner)]);
-    } finally {
-      view.destroy();
+  ])(
+    "Shift-Tab in %j re-homes the later block under the promoted item",
+    (doc, line, out, owner) => {
+      const view = mount(doc, EditorSelection.cursor(doc.indexOf(line) + line.length));
+      try {
+        expect(outdentListItem(view)).toBe(true);
+        expect(view.state.doc.toString()).toBe(out);
+        const needle = out.includes("body") ? "body" : "more";
+        expect(blockOwner(out, needle)).toEqual(["Paragraph", out.indexOf(owner)]);
+      } finally {
+        view.destroy();
+      }
     }
-  });
+  );
 
   // Accepted as is: a promotion that widens the marker (`9.` → `10.`) moves the
   // content column past a block the old parent holds after the moved run, so the

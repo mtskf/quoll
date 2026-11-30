@@ -373,19 +373,22 @@ describe("TableBlockWidget drag-selection", () => {
   it.each([
     ["RIGHT", { text: "abc", offset: 1 }, { text: "def", offset: 0 }],
     ["LEFT", { text: "def", offset: 2 }, { text: "abc", offset: 3 }],
-  ])("a same-cell drag %s between an exact boundary and an image junction covers the whole cell", (_direction, down, up) => {
-    const src = `| A |\n| - |\n| ${MIXED_IMG_CELL} |`;
-    const dispatched: unknown[] = [];
-    const { mount } = stubViewWithCaret(dispatched, [down, up]);
-    const dom = mount(makeWidget(src));
-    const td = dom.querySelector("td") as HTMLElement;
-    press(td, "mousedown", 10, 10);
-    press(td, "click", 60, 10);
-    const from = src.indexOf(MIXED_IMG_CELL);
-    expect(dispatched).toEqual([
-      { selection: { anchor: from, head: from + MIXED_IMG_CELL.length } },
-    ]);
-  });
+  ])(
+    "a same-cell drag %s between an exact boundary and an image junction covers the whole cell",
+    (_direction, down, up) => {
+      const src = `| A |\n| - |\n| ${MIXED_IMG_CELL} |`;
+      const dispatched: unknown[] = [];
+      const { mount } = stubViewWithCaret(dispatched, [down, up]);
+      const dom = mount(makeWidget(src));
+      const td = dom.querySelector("td") as HTMLElement;
+      press(td, "mousedown", 10, 10);
+      press(td, "click", 60, 10);
+      const from = src.indexOf(MIXED_IMG_CELL);
+      expect(dispatched).toEqual([
+        { selection: { anchor: from, head: from + MIXED_IMG_CELL.length } },
+      ]);
+    }
+  );
 
   // The other unmappable arm: a cell whose DOM no longer matches the map that
   // was registered for it. `renderCellInto` is the ONLY thing that registers a
@@ -553,84 +556,85 @@ describe("TableBlockWidget drag owner in EditorView", () => {
   const first = prefix.length;
 
   describe.each(["inside", "outside"] as const)("%s release", (seam) => {
-    it.each([
-      "doc change",
-      "reveal swap",
-      "unchanged owner",
-    ] as const)("resolves a drag after %s", (scenario) => {
-      const swap = scenario === "reveal swap";
-      const doc = prefix + SRC + (swap ? `\n\n${SRC}` : "") + tail;
-      const second = first + SRC.length + 2;
-      let text: Node | null = null;
-      const state = EditorState.create({
-        doc,
-        selection: { anchor: swap ? first : 0 },
-        extensions: [
-          quollMarkdownLanguage(),
-          tableBlockField,
-          // Change the decoration across the separator with the reveal so both
-          // tables are redrawn together and CodeMirror can reuse the later tile.
-          EditorView.decorations.compute(["selection"], (state) =>
-            swap && state.selection.main.head === second
-              ? Decoration.set([Decoration.mark({ class: "swap" }).range(second - 2, second)])
-              : Decoration.none
-          ),
-          quollTableCaretResolver.of((x) =>
-            text === null ? null : { node: text, offset: x === 10 ? 2 : 5 }
-          ),
-        ],
-      });
-      const view = settledMount({ state, parent: document.body });
-      const patch = vi.spyOn(
-        TableBlockWidget.prototype as unknown as { patchDOM: () => boolean },
-        "patchDOM"
-      );
-      const lookup = vi.spyOn(view, "posAtCoords").mockReturnValue(doc.indexOf("Trailing"));
-      const root = () => view.contentDOM.querySelector<HTMLElement>(".quoll-table-block")!;
-      try {
-        const armedRoot = root();
-        expect(armedRoot).not.toBeNull();
-        expect(view.posAtDOM(armedRoot)).toBe(swap ? second : first);
-        const cell = armedRoot.querySelector("td")!;
-        text = cell.firstChild;
-        expect(text?.textContent).toBe("alpha");
-        const pressedDoc = view.state.doc;
-        press(cell, "mousedown", 10, 10);
+    it.each(["doc change", "reveal swap", "unchanged owner"] as const)(
+      "resolves a drag after %s",
+      (scenario) => {
+        const swap = scenario === "reveal swap";
+        const doc = prefix + SRC + (swap ? `\n\n${SRC}` : "") + tail;
+        const second = first + SRC.length + 2;
+        let text: Node | null = null;
+        const state = EditorState.create({
+          doc,
+          selection: { anchor: swap ? first : 0 },
+          extensions: [
+            quollMarkdownLanguage(),
+            tableBlockField,
+            // Change the decoration across the separator with the reveal so both
+            // tables are redrawn together and CodeMirror can reuse the later tile.
+            EditorView.decorations.compute(["selection"], (state) =>
+              swap && state.selection.main.head === second
+                ? Decoration.set([Decoration.mark({ class: "swap" }).range(second - 2, second)])
+                : Decoration.none
+            ),
+            quollTableCaretResolver.of((x) =>
+              text === null ? null : { node: text, offset: x === 10 ? 2 : 5 }
+            ),
+          ],
+        });
+        const view = settledMount({ state, parent: document.body });
+        const patch = vi.spyOn(
+          TableBlockWidget.prototype as unknown as { patchDOM: () => boolean },
+          "patchDOM"
+        );
+        const lookup = vi.spyOn(view, "posAtCoords").mockReturnValue(doc.indexOf("Trailing"));
+        const root = () => view.contentDOM.querySelector<HTMLElement>(".quoll-table-block")!;
+        try {
+          const armedRoot = root();
+          expect(armedRoot).not.toBeNull();
+          expect(view.posAtDOM(armedRoot)).toBe(swap ? second : first);
+          const cell = armedRoot.querySelector("td")!;
+          text = cell.firstChild;
+          expect(text?.textContent).toBe("alpha");
+          const pressedDoc = view.state.doc;
+          press(cell, "mousedown", 10, 10);
 
-        if (scenario === "doc change") {
-          view.dispatch({ changes: { from: view.state.doc.length, insert: " More prose." } });
-          expect(view.state.doc).not.toBe(pressedDoc);
-        } else if (swap) {
-          view.dispatch({ selection: { anchor: second } });
-          expect(view.state.doc).toBe(pressedDoc);
-        }
+          if (scenario === "doc change") {
+            view.dispatch({ changes: { from: view.state.doc.length, insert: " More prose." } });
+            expect(view.state.doc).not.toBe(pressedDoc);
+          } else if (swap) {
+            view.dispatch({ selection: { anchor: second } });
+            expect(view.state.doc).toBe(pressedDoc);
+          }
 
-        expect(root()).toBe(armedRoot);
-        expect(view.posAtDOM(armedRoot)).toBe(first);
-        expect(patch).not.toHaveBeenCalled();
-        const cellStart = first + SRC.indexOf("alpha");
-        const anchor = view.state.selection.main.anchor;
-        if (seam === "inside") {
-          press(cell, "mouseup", 60, 10);
-          expect(view.state.selection.main.anchor).toBe(anchor);
-          press(cell, "click", 60, 10);
-        } else {
-          press(document.body, "mouseup", 60, 10);
-        }
+          expect(root()).toBe(armedRoot);
+          expect(view.posAtDOM(armedRoot)).toBe(first);
+          expect(patch).not.toHaveBeenCalled();
+          const cellStart = first + SRC.indexOf("alpha");
+          const anchor = view.state.selection.main.anchor;
+          if (seam === "inside") {
+            press(cell, "mouseup", 60, 10);
+            expect(view.state.selection.main.anchor).toBe(anchor);
+            press(cell, "click", 60, 10);
+          } else {
+            press(document.body, "mouseup", 60, 10);
+          }
 
-        const selection = view.state.selection.main;
-        if (scenario === "unchanged owner") {
-          expect(selection.anchor).toBe(cellStart + 2);
-          expect(selection.head).toBe(seam === "inside" ? cellStart + 5 : doc.indexOf("Trailing"));
-        } else {
-          expect(selection.empty).toBe(true);
-          expect(selection.anchor).toBe(seam === "inside" ? cellStart : first);
+          const selection = view.state.selection.main;
+          if (scenario === "unchanged owner") {
+            expect(selection.anchor).toBe(cellStart + 2);
+            expect(selection.head).toBe(
+              seam === "inside" ? cellStart + 5 : doc.indexOf("Trailing")
+            );
+          } else {
+            expect(selection.empty).toBe(true);
+            expect(selection.anchor).toBe(seam === "inside" ? cellStart : first);
+          }
+        } finally {
+          lookup.mockRestore();
+          patch.mockRestore();
+          view.destroy();
         }
-      } finally {
-        lookup.mockRestore();
-        patch.mockRestore();
-        view.destroy();
       }
-    });
+    );
   });
 });

@@ -68,7 +68,7 @@ function buildImageBlock(state: EditorState, node: SyntaxNodeRef): BuiltBlock<Im
   }
   // (2) parent Paragraph contains ONLY the image.
   const parent = node.node.parent;
-  if (!parent || parent.name !== "Paragraph") {
+  if (parent?.name !== "Paragraph") {
     return null;
   }
   const imgText = trimAsciiWs(state.sliceDoc(node.from, node.to));

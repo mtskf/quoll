@@ -69,25 +69,24 @@ describe("effect-executor post()", () => {
     expect(onUndelivered).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    true,
-    false,
-    "reject",
-  ] as const)("does not call onUndelivered on success or after disposal: %s", async (result) => {
-    let disposed = false;
-    let settle!: () => void;
-    const send = () =>
-      new Promise<boolean>((resolve, reject) => {
-        settle = () => (result === "reject" ? reject(new Error("detached")) : resolve(result));
-      });
-    const onUndelivered = vi.fn();
-    const { post } = createEffectExecutor(makeDeps({ send, isDisposed: () => disposed }));
-    post(themeMsg, onUndelivered);
-    disposed = result !== true;
-    settle();
-    await Promise.resolve();
-    expect(onUndelivered).not.toHaveBeenCalled();
-  });
+  it.each([true, false, "reject"] as const)(
+    "does not call onUndelivered on success or after disposal: %s",
+    async (result) => {
+      let disposed = false;
+      let settle!: () => void;
+      const send = () =>
+        new Promise<boolean>((resolve, reject) => {
+          settle = () => (result === "reject" ? reject(new Error("detached")) : resolve(result));
+        });
+      const onUndelivered = vi.fn();
+      const { post } = createEffectExecutor(makeDeps({ send, isDisposed: () => disposed }));
+      post(themeMsg, onUndelivered);
+      disposed = result !== true;
+      settle();
+      await Promise.resolve();
+      expect(onUndelivered).not.toHaveBeenCalled();
+    }
+  );
 
   it("disposed: never calls send, never records", () => {
     const send = vi.fn(async () => true);

@@ -18,7 +18,7 @@ import { revealFrontmatterAt } from "./reveal-state.js";
 
 export const frontmatterRevealUp: Command = (view: EditorView): boolean => {
   const rs = view.state.field(frontmatterBlockField, false);
-  if (!rs || rs.kind !== "collapsed") {
+  if (rs?.kind !== "collapsed") {
     return false;
   }
   const sel = view.state.selection;

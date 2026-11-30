@@ -20,13 +20,12 @@ describe("markdown fixtures", () => {
     expect(byteLength).toBeLessThan(MAX_FIXTURE_BYTES);
   });
 
-  it.each(
-    fixtures
-  )("$name: header-stripped source is non-empty, newline-terminated, and free of case-header remnants", ({
-    source,
-  }) => {
-    expect(source.length).toBeGreaterThan(0);
-    expect(source.endsWith("\n")).toBe(true);
-    expect(source).not.toMatch(CASE_HEADER_PATTERN);
-  });
+  it.each(fixtures)(
+    "$name: header-stripped source is non-empty, newline-terminated, and free of case-header remnants",
+    ({ source }) => {
+      expect(source.length).toBeGreaterThan(0);
+      expect(source.endsWith("\n")).toBe(true);
+      expect(source).not.toMatch(CASE_HEADER_PATTERN);
+    }
+  );
 });

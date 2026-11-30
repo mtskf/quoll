@@ -141,26 +141,22 @@ it.each([
   assertStyleParity(html, markdown as string);
 });
 
-it.each([
-  "\u00a0",
-  "\u2028",
-  "\u2029",
-  "\u202f",
-  "\u3000",
-  "\ufeff",
-])("Unicode whitespace agrees in both readers: %s", (space) => {
-  const source = `a${space}**b**`;
-  const expected = [
-    { ch: "a", style: 0 },
-    ...(space === "\ufeff" ? [] : [{ ch: space, style: 0 }]),
-    { ch: "b", style: 1 },
-  ];
-  expect(commonmarkStyledChars(source)).toEqual(expected);
-  expect(markdownStyledChars(source)).toEqual(expected);
-  const html = `a${space}<b>b</b>`;
-  const converted = htmlToMarkdown(html)?.markdown as string;
-  assertStyleParity(html, converted);
-});
+it.each(["\u00a0", "\u2028", "\u2029", "\u202f", "\u3000", "\ufeff"])(
+  "Unicode whitespace agrees in both readers: %s",
+  (space) => {
+    const source = `a${space}**b**`;
+    const expected = [
+      { ch: "a", style: 0 },
+      ...(space === "\ufeff" ? [] : [{ ch: space, style: 0 }]),
+      { ch: "b", style: 1 },
+    ];
+    expect(commonmarkStyledChars(source)).toEqual(expected);
+    expect(markdownStyledChars(source)).toEqual(expected);
+    const html = `a${space}<b>b</b>`;
+    const converted = htmlToMarkdown(html)?.markdown as string;
+    assertStyleParity(html, converted);
+  }
+);
 
 it.each([
   "<code>&amp;#8288;</code>",
@@ -232,12 +228,15 @@ it.each([
   ["<h1><b>a<br>b</b></h1>", "<h1><b>a b</b></h1>", "# **a b**"],
   ['<a href="u"><b>a<br>b</b></a>', '<a href="u"><b>a b</b></a>', "[**a b**](u)"],
   ["<p><b>a<br>b</b></p>", "<p><b>a<br>b</b></p>", "**a\\\nb**"],
-])("heading and link break folding preserves styles in both oracles: %s", (html, parityHtml, expected) => {
-  const markdown = htmlToMarkdown(html)?.markdown as string;
-  expect(markdown).toBe(expected);
-  // Headings and labels fold breaks to spaces; paragraphs retain a hard break.
-  assertStyleParity(parityHtml, markdown);
-});
+])(
+  "heading and link break folding preserves styles in both oracles: %s",
+  (html, parityHtml, expected) => {
+    const markdown = htmlToMarkdown(html)?.markdown as string;
+    expect(markdown).toBe(expected);
+    // Headings and labels fold breaks to spaces; paragraphs retain a hard break.
+    assertStyleParity(parityHtml, markdown);
+  }
+);
 
 it("code reference bytes remain opaque next to a separator", () => {
   const html = "<b><code>&amp;#8288;</code></b><i>x</i>";
@@ -246,24 +245,23 @@ it("code reference bytes remain opaque next to a separator", () => {
   assertStyleParity(html, markdown);
 });
 
-it.each([
-  '<b>!</b><b><a href="u">x</a></b>',
-  '!<a href="u">x</a>',
-  '!<b><a href="u">x</a></b>',
-])("a ! before a link remains a link in both ASTs: %s", (html) => {
-  const markdown = htmlToMarkdown(html)?.markdown as string;
-  const names: string[] = [];
-  const visit = (node: ReturnType<Parser["parse"]>): void => {
-    names.push(node.type);
-    for (let child = node.firstChild; child; child = child.next) {
-      visit(child);
-    }
-  };
-  visit(new Parser().parse(markdown));
-  expect(names).toContain("link");
-  expect(names).not.toContain("image");
-  assertStyleParity(html, markdown);
-});
+it.each(['<b>!</b><b><a href="u">x</a></b>', '!<a href="u">x</a>', '!<b><a href="u">x</a></b>'])(
+  "a ! before a link remains a link in both ASTs: %s",
+  (html) => {
+    const markdown = htmlToMarkdown(html)?.markdown as string;
+    const names: string[] = [];
+    const visit = (node: ReturnType<Parser["parse"]>): void => {
+      names.push(node.type);
+      for (let child = node.firstChild; child; child = child.next) {
+        visit(child);
+      }
+    };
+    visit(new Parser().parse(markdown));
+    expect(names).toContain("link");
+    expect(names).not.toContain("image");
+    assertStyleParity(html, markdown);
+  }
+);
 
 function roundTrip(html: string): void {
   const result = htmlToMarkdown(html);

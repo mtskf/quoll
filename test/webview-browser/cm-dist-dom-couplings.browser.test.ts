@@ -123,12 +123,10 @@ describe("blockquote collapse-bar adjacency has no interposed .cm-widgetBuffer",
     // `.cm-content` child buffer would break the sibling combinators.
     expect(content.querySelectorAll(":scope > .cm-widgetBuffer").length).toBe(0);
     // The collapsed bar's previous row is the quote's 10th visible row.
-    expect(
-      (bar?.previousElementSibling as HTMLElement).classList.contains("quoll-blockquote")
-    ).toBe(true);
-    expect(
-      (bar?.previousElementSibling as Element).matches(":has(+ .quoll-blockquote-collapse-bar)")
-    ).toBe(true);
+    expect(bar?.previousElementSibling?.classList.contains("quoll-blockquote")).toBe(true);
+    expect(bar?.previousElementSibling?.matches(":has(+ .quoll-blockquote-collapse-bar)")).toBe(
+      true
+    );
   });
 });
 

@@ -52,47 +52,45 @@ describe("rescueUnsavedDraft", () => {
     await flush();
     expect(s.order).toEqual(["warning", "open"]);
   });
-  it.each([
-    "reject",
-    "throw",
-    "getter",
-    "thenable",
-  ])("logs metadata only and reports %s open failure", async (kind) => {
-    const cause = new Error(kind);
-    const s = setup(() => {
-      if (kind === "throw") {
-        throw cause;
-      }
-      if (kind === "getter") {
-        // biome-ignore lint/suspicious/noThenProperty: deliberately exercises a throwing Thenable getter.
-        return Object.defineProperty({}, "then", {
-          get() {
-            throw cause;
-          },
-        }) as PromiseLike<unknown>;
-      }
-      if (kind === "thenable") {
-        return {
-          // biome-ignore lint/suspicious/noThenProperty: deliberately exercises a rejecting Thenable.
-          then(_resolve, reject) {
-            reject?.(cause);
-          },
-        } as PromiseLike<unknown>;
-      }
-      return Promise.reject(cause);
-    });
-    expect(() => rescueUnsavedDraft(draft, path, s.deps)).not.toThrow();
-    await flush();
-    expect(s.order).toEqual(["warning", "open", "error"]);
-    expect(s.log).toHaveBeenCalledWith("[quoll] could not open unsaved draft", cause, {
-      fsPath: path,
-      reason: draft.reason,
-      contentLength: draft.content.length,
-    });
-    // The draft is the user's document: its bytes must never reach the log.
-    expect(JSON.stringify(s.log.mock.calls)).not.toContain("original");
-    expect(s.error).toHaveBeenCalledWith(`Quoll could not reopen the unsaved draft for ${path}.`);
-  });
+  it.each(["reject", "throw", "getter", "thenable"])(
+    "logs metadata only and reports %s open failure",
+    async (kind) => {
+      const cause = new Error(kind);
+      const s = setup(() => {
+        if (kind === "throw") {
+          throw cause;
+        }
+        if (kind === "getter") {
+          // biome-ignore lint/suspicious/noThenProperty: deliberately exercises a throwing Thenable getter.
+          return Object.defineProperty({}, "then", {
+            get() {
+              throw cause;
+            },
+          }) as PromiseLike<unknown>;
+        }
+        if (kind === "thenable") {
+          return {
+            // biome-ignore lint/suspicious/noThenProperty: deliberately exercises a rejecting Thenable.
+            then(_resolve, reject) {
+              reject?.(cause);
+            },
+          } as PromiseLike<unknown>;
+        }
+        return Promise.reject(cause);
+      });
+      expect(() => rescueUnsavedDraft(draft, path, s.deps)).not.toThrow();
+      await flush();
+      expect(s.order).toEqual(["warning", "open", "error"]);
+      expect(s.log).toHaveBeenCalledWith("[quoll] could not open unsaved draft", cause, {
+        fsPath: path,
+        reason: draft.reason,
+        contentLength: draft.content.length,
+      });
+      // The draft is the user's document: its bytes must never reach the log.
+      expect(JSON.stringify(s.log.mock.calls)).not.toContain("original");
+      expect(s.error).toHaveBeenCalledWith(`Quoll could not reopen the unsaved draft for ${path}.`);
+    }
+  );
   it("a throwing reporter still shows the single error toast", async () => {
     const s = setup(() => Promise.reject(new Error("open")));
     s.log.mockImplementation(() => {
