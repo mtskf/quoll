@@ -2,6 +2,12 @@
 
 All notable changes to Quoll are documented here.
 
+## Unreleased
+
+### Changed
+
+- On macOS, Toggle Block Comment is now Cmd+Option+/, so Shift+Ctrl+A selects to the start of the line again and Shift+Option+A types your keyboard layout's character instead of wrapping the selection in a comment. Windows and Linux keep Shift+Alt+A.
+
 ## 0.1.88 — 2026-11-30
 
 ### Added
