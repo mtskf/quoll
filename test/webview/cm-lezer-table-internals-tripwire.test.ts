@@ -1,9 +1,10 @@
 // @vitest-environment node
 //
 // The TABLE-DELIM arm mirrors @lezer/markdown's PRIVATE table internals, and
-// package.json declares `@lezer/markdown: "^1.8.1"` — a CARET range. A doc comment naming
-// a version cannot stop a `pnpm update` from changing the thing being mirrored, so this
-// test asserts the mirrored facts against the INSTALLED dist and reds on drift. It is
+// package.json pins `@lezer/markdown: "1.8.1"` exactly (plus patches/@lezer__markdown@1.8.1.patch).
+// A doc comment naming a version cannot stop a deliberate bump from changing the thing
+// being mirrored, so this test asserts the mirrored facts against the INSTALLED dist and
+// reds on drift. It is
 // deliberately a source-text assertion: the internals are not exported, so there is no
 // API to interrogate.
 import { readFileSync } from "node:fs";
