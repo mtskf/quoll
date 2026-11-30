@@ -47,7 +47,7 @@ import {
   quollTableCaretResolver,
   stampedOffset,
 } from "./cell-point.js";
-import { renderCellInto } from "./cell-render.js";
+import { anchorDestination, renderCellInto } from "./cell-render.js";
 
 // Pointer travel (Manhattan, CSS px) below which a gesture is a CLICK, not a
 // drag. Without this gate a plain click on a cell whose pointer position has no
@@ -642,12 +642,11 @@ export class TableBlockWidget extends QuollWidget {
         const pending = pendingDrag.get(root) ?? null;
         pendingDrag.delete(root);
         const anchor = (event.target as Element | null)?.closest?.("a");
-        if (
-          anchor instanceof HTMLAnchorElement &&
-          (event.metaKey || event.ctrlKey) &&
-          view.state.facet(quollTableLinkOpen)(view, anchor.getAttribute("href") ?? "")
-        ) {
-          return;
+        if (anchor instanceof HTMLAnchorElement && (event.metaKey || event.ctrlKey)) {
+          const destination = anchorDestination(anchor);
+          if (destination !== null && view.state.facet(quollTableLinkOpen)(view, destination)) {
+            return;
+          }
         }
         const base = blockBase(view, root);
         if (base === null) {

@@ -3,20 +3,26 @@
 // the offset stamps, the link/image URL gates, the resource-base threading that
 // resolves a relative in-cell image, and the caret and link activation
 // routing of clicks. Fixtures live in helpers/widget-fixtures.ts.
-import { EditorState, type Extension } from "@codemirror/state";
-import { WidgetType } from "@codemirror/view";
+import { EditorState, type Extension, type Transaction } from "@codemirror/state";
+import { EditorView, WidgetType } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
 import { parseTable } from "../../../src/markdown/table/index.js";
-import { PROTOCOL_VERSION, type WebviewToHost } from "../../../src/shared/protocol.js";
+import {
+  MAX_HREF_LENGTH,
+  PROTOCOL_VERSION,
+  type WebviewToHost,
+} from "../../../src/shared/protocol.js";
 import {
   type LinkOpenHost,
   quollTableLinkOpen,
   quollTableLinkOpener,
+  tryOpenLinkAt,
 } from "../../../src/webview/cm/link-handlers.js";
 import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
 import { tableBlockField } from "../../../src/webview/cm/table/table-field.js";
 import { TableBlockWidget } from "../../../src/webview/cm/table/table-widget.js";
+import { settledState } from "../helpers/settled-state.js";
 import { settledMount } from "../helpers/settled-view.js";
 import { makeWidget, mockView, SRC, stubView } from "./helpers/widget-fixtures.js";
 
@@ -393,8 +399,8 @@ describe("TableBlockWidget.toDOM", () => {
 describe("table link activation in EditorView", () => {
   const primaryClicks = [{}, { metaKey: true }, { ctrlKey: true }];
 
-  function mountLink(href: string, opener: Extension) {
-    const link = `[target](${href})`;
+  function mountLink(href: string, opener: Extension, label = "target") {
+    const link = `[${label}](${href})`;
     const doc = `Intro.\n\n| Link |\n| --- |\n| ${link} |\n\n# Heading\n`;
     const view = settledMount({
       parent: document.body,
@@ -438,19 +444,80 @@ describe("table link activation in EditorView", () => {
     }
   });
 
-  it.each([
-    ["matching fragment", "#heading", { metaKey: true }, "heading"],
-    ["missing fragment", "#missing", { ctrlKey: true }, "cell"],
-    ["plain click", "https://example.com", {}, "cell"],
-  ] as const)("%s places the caret without posting", (_kind, href, keys, caret) => {
+  it("posts the same decoded destination with leading space as prose", () => {
+    const href = "&#32;notes.md";
     const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
-    const { view, cellFrom, headingFrom } = mountLink(href, quollTableLinkOpener({ postMessage }));
+    const { view } = mountLink(href, quollTableLinkOpener({ postMessage }), "note");
+    try {
+      const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
+      expect(anchor.getAttribute("href")).toBe("notes.md");
+      clickLink(anchor, { metaKey: true });
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+        protocol: PROTOCOL_VERSION,
+        type: "open-link",
+        href: " notes.md",
+      });
+
+      const prose = settledState(
+        EditorState.create({ doc: `See [note](${href})`, extensions: [quollMarkdownLanguage()] })
+      );
+      const prosePost = vi.fn<LinkOpenHost["postMessage"]>();
+      expect(tryOpenLinkAt(prose, 6, { postMessage: prosePost }, () => {})).toBe(true);
+      expect(prosePost.mock.calls).toEqual(postMessage.mock.calls);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("omits the tooltip when decoded whitespace pushes a destination over the activation limit", () => {
+    const safeHref = "a".repeat(MAX_HREF_LENGTH);
+    const { view } = mountLink(`&#32;${safeHref}`, []);
+    try {
+      const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
+      expect(anchor.getAttribute("href")).toBe(safeHref);
+      expect(anchor.hasAttribute("title")).toBe(false);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("matching fragment moves the caret to the heading, requests scrolling, and focuses the editor", () => {
+    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const transactions: Transaction[] = [];
+    const { view, headingFrom } = mountLink("#heading", [
+      quollTableLinkOpener({ postMessage }),
+      EditorView.updateListener.of((update) => transactions.push(...update.transactions)),
+    ]);
+    try {
+      const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
+      expect(anchor.getAttribute("href")).toBe("#heading");
+      transactions.length = 0;
+      expect(view.hasFocus).toBe(false);
+      clickLink(anchor, { metaKey: true });
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(view.state.selection.main.head).toBe(headingFrom);
+      expect(view.state.selection.main.empty).toBe(true);
+      expect(transactions.flatMap((transaction) => transaction.effects)).toContainEqual(
+        EditorView.scrollIntoView(headingFrom, { y: "start" })
+      );
+      expect(view.hasFocus).toBe(true);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it.each([
+    ["missing fragment", "#missing", { ctrlKey: true }],
+    ["plain click", "https://example.com", {}],
+  ] as const)("%s places the caret without posting", (_kind, href, keys) => {
+    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const { view, cellFrom } = mountLink(href, quollTableLinkOpener({ postMessage }));
     try {
       const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
       expect(anchor.getAttribute("href")).toBe(href);
       clickLink(anchor, keys);
       expect(postMessage).not.toHaveBeenCalled();
-      expect(view.state.selection.main.head).toBe(caret === "heading" ? headingFrom : cellFrom);
+      expect(view.state.selection.main.head).toBe(cellFrom);
       expect(view.state.selection.main.empty).toBe(true);
     } finally {
       view.destroy();
@@ -507,21 +574,20 @@ describe("table link activation in EditorView", () => {
     }
   );
 
-  it("rejects a tampered DOM href while keeping native navigation canceled", () => {
+  it("opens the original destination after the DOM href is tampered with", () => {
     const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
-    const { view, cellFrom } = mountLink(
-      "https://example.com",
-      quollTableLinkOpener({ postMessage })
-    );
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { view } = mountLink("https://example.com", quollTableLinkOpener({ postMessage }));
     try {
       const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
       anchor.setAttribute("href", "javascript:alert(1)");
       clickLink(anchor, { metaKey: true });
-      expect(postMessage).not.toHaveBeenCalled();
-      expect(view.state.selection.main.head).toBe(cellFrom);
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+        protocol: PROTOCOL_VERSION,
+        type: "open-external",
+        href: "https://example.com",
+      });
+      expect(view.state.selection.main.head).toBe(0);
     } finally {
-      warn.mockRestore();
       view.destroy();
     }
   });

@@ -34,6 +34,7 @@
 // resolve: a relative <a href> never auto-fetches and the click guard blocks
 // native click navigation.
 
+import { decodeMarkdownDestination } from "../../../markdown/url-decode.js";
 import { MAX_HREF_LENGTH } from "../../../shared/protocol.js";
 import { resolveAgainstBase } from "../image/resource-base.js";
 import type { Resolved, Span } from "../inline/inline-emphasis.js";
@@ -54,9 +55,19 @@ import {
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
 const LINK_TOOLTIP = `${IS_MAC ? "Cmd" : "Ctrl"}+click to open`;
+const anchorDestinations = new WeakMap<HTMLAnchorElement, string>();
 
-function attachLinkClickGuard(a: HTMLAnchorElement, href: string, signal: AbortSignal): void {
-  const { kind } = classifyLinkTarget(href);
+export function anchorDestination(a: HTMLAnchorElement): string | null {
+  return anchorDestinations.get(a) ?? null;
+}
+
+function attachLinkClickGuard(
+  a: HTMLAnchorElement,
+  destination: string,
+  signal: AbortSignal
+): void {
+  anchorDestinations.set(a, destination);
+  const { kind } = classifyLinkTarget(destination);
   // A tooltip on #missing would advertise a dead click. A render-time heading
   // lookup would go stale because heading edits do not re-render the widget.
   if (kind === "external" || kind === "workspace") {
@@ -104,12 +115,9 @@ function attachLinkClickGuard(a: HTMLAnchorElement, href: string, signal: AbortS
   // replacing the native menu with our own is a larger, separate change.
   //
   // Instead the bypass is closed at its ROOT by `renderableHref`: every live
-  // `<a href>` is guaranteed BOTH allowlist-safe AND within MAX_HREF_LENGTH, so
-  // whatever the native "Open Link" can reach is byte-identical to what the host
-  // `open-external` sink would open (the host adds only that redundant allowlist
-  // re-check plus the length cap). The over-length residual can no longer render
-  // as a live link, so no native gesture — right-click included — can open a URL
-  // the host would reject. No `contextmenu` handler is attached.
+  // `<a href>` is allowlist-safe and within MAX_HREF_LENGTH. Native gestures
+  // use that trimmed render value, while modifier clicks use the stored
+  // destination. No `contextmenu` handler is attached.
 }
 
 // Gate a tokenizer URL verdict into a href that is safe to expose as a LIVE
@@ -271,7 +279,10 @@ function renderReadonly(
               a.href = href;
               a.rel = "noopener noreferrer";
               a.textContent = raw.slice(leaf.label.from, leaf.label.to);
-              attachLinkClickGuard(a, href, signal);
+              const destination = decodeMarkdownDestination(
+                raw.slice(leaf.dest.from, leaf.dest.to)
+              );
+              attachLinkClickGuard(a, destination, signal);
               out.push(a);
             } else {
               // Unsafe or over-cap URL — render the full source slice inert, so
@@ -317,6 +328,7 @@ function renderReadonly(
               a.href = href;
               a.rel = "noopener noreferrer";
               a.textContent = raw.slice(leaf.content.from, leaf.content.to);
+              // The prose opener handles inline links only. Autolinks use the safe href.
               attachLinkClickGuard(a, href, signal);
               out.push(a);
             } else {
