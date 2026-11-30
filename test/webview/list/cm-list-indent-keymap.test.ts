@@ -469,8 +469,8 @@ describe("outdentListItem", () => {
   });
 
   // (i) ordered forced-children crossing a digit-width boundary: each descendant
-  //     line gets exactly ONE net whitespace change (no overlapping ChangeSpec).
-  it("(i) ordered forced child renumber+re-indent folds into ONE net delta", () => {
+  //     line is shifted exactly once, by its net whitespace change.
+  it("(i) ordered forced child renumber+re-indent shifts each line once", () => {
     // "1. p" has nested ordered children "9." and "10." (a forced-child run that,
     // renumbered from 1, becomes "1." and "2." — widths 2→2 and 3→2). Outdent
     // "9." → it adopts "2." at top level; "10." re-homes as its child renumbered
@@ -565,8 +565,8 @@ describe("outdentListItem", () => {
   });
 
   // (test-analyzer-1) empty item WITH forced children: marker synthesis +
-  //     re-homed forced children + destination renumber must compose without a
-  //     disjointness throw, and the caret lands after the synthesized marker.
+  //     re-homed forced children + destination renumber must compose (each
+  //     line shifted once), and the caret lands after the synthesized marker.
   it("(test-analyzer-1) empty item with forced children composes; caret after marker", () => {
     const view = mount("- p\n  - \n  - b\n  - c", EditorSelection.cursor(0));
     view.dispatch({ selection: EditorSelection.cursor(view.state.doc.line(2).to) }); // empty "  - "
@@ -624,11 +624,10 @@ describe("outdentListItem", () => {
   });
 
   // (disjointness) A forced child that is BOTH re-indented AND renumbered with a
-  //     width CROSS (10. -> 1., 3 bytes -> 2) has its marker-width delta and its
-  //     re-indent delta funneled into ONE net per-line change. If they were
-  //     emitted as two overlapping ChangeSpecs, ChangeSet.of would throw and
-  //     applyShift's catch would silently swallow the whole outdent — so a clean
-  //     dispatch (doc-string equality) proves the catch is an unreachable path.
+  //     width CROSS (10. -> 1., 3 bytes -> 2) must be shifted exactly once, by
+  //     the net of its marker-width and re-indent deltas. A line shifted twice
+  //     would corrupt the text, so exact doc-string equality pins the single
+  //     shift.
   it("(disjointness) width-crossing forced child folds to one net change; no throw", () => {
     const view = mount("1. p\n   9. a\n   10. b\n2. c", EditorSelection.cursor(0));
     view.dispatch({ selection: at(view, 2, 6) }); // caret in "   9. a"
