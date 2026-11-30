@@ -811,7 +811,7 @@ describe("shell — readonly hold notice", () => {
     deliver(buildDocument({ ...readonlyDoc, canWrite: false }));
   };
   const dismissNotice = (): void => {
-    (container?.querySelector(".quoll-resync-notice-dismiss") as HTMLButtonElement).click();
+    container!.querySelector<HTMLButtonElement>(".quoll-resync-notice-dismiss")!.click();
   };
 
   it("shows ONE hold notice on blur, latched for the episode, and replays on re-grant", async () => {
@@ -1567,26 +1567,26 @@ describe("shell — own-lineage Documents never rewind un-acked bytes", () => {
       }
     });
 
-    it.each([
-      "resolve",
-      "reject",
-    ] as const)("a copy of the first draft that settles (%s) after a second draft arrived does not label the second", async (outcome) => {
-      vi.spyOn(console, "warn").mockImplementation(() => {});
-      const host = await startWithReplacedDraft();
-      const first = deferred();
-      writeText.mockReturnValueOnce(first.promise);
-      const button = copyButton();
-      button.click();
-      replaceSecondDraft(host);
-      expect(button.textContent).toBe("Copy draft");
-      if (outcome === "resolve") {
-        first.resolve();
-      } else {
-        first.reject(new Error("late"));
+    it.each(["resolve", "reject"] as const)(
+      "a copy of the first draft that settles (%s) after a second draft arrived does not label the second",
+      async (outcome) => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const host = await startWithReplacedDraft();
+        const first = deferred();
+        writeText.mockReturnValueOnce(first.promise);
+        const button = copyButton();
+        button.click();
+        replaceSecondDraft(host);
+        expect(button.textContent).toBe("Copy draft");
+        if (outcome === "resolve") {
+          first.resolve();
+        } else {
+          first.reject(new Error("late"));
+        }
+        await settled();
+        expect(button.textContent).toBe("Copy draft");
       }
-      await settled();
-      expect(button.textContent).toBe("Copy draft");
-    });
+    );
 
     it("two clicks on one draft: a late rejection of the first does not undo the second's Copied", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -2534,7 +2534,7 @@ describe("shell — image-write-result routing", () => {
     expect(container?.querySelector(".quoll-resync-notice")).toBe(stronger);
     expect(stronger?.textContent).toBe(text);
     expect(container?.querySelector(".quoll-notice-paste-failed")).toBeNull();
-    (container?.querySelector(".quoll-resync-notice-dismiss") as HTMLButtonElement).click();
+    container!.querySelector<HTMLButtonElement>(".quoll-resync-notice-dismiss")!.click();
     vi.advanceTimersByTime(31_000);
     expect(container?.querySelector(".quoll-resync-notice")).toBeNull();
     expect(view.state.doc.toString()).toBe(before);
@@ -3011,76 +3011,75 @@ describe("shell — switch with unsent edits", () => {
   // Both orderings: (entry) the stale body calls advanceTimers after teardown —
   // it must not move the next test's fake clock; (in-flight) teardown lands while
   // the advance is awaiting — it must stop on resume.
-  it.each([
-    "entry",
-    "in-flight",
-  ] as const)("stops a body that resumes after the next test has mounted (%s)", async (ordering) => {
-    vi.useFakeTimers();
-    const stale = await mount();
-    const teardownAndRemount = async () => {
-      // afterEach, then the next test's beforeEach and mount.
-      handle?.dispose();
-      handle = null;
-      container?.remove();
-      container = document.createElement("div");
-      document.body.appendChild(container);
-      await mount();
-      deliver(buildDocument({ content: "next" }));
-    };
-    const resume = () =>
-      stale
-        .advanceTimers(ordering === "entry" ? 5000 : 0)
-        .then(() => deliver(buildDocument({ docVersion: 2, content: "recovered" })));
+  it.each(["entry", "in-flight"] as const)(
+    "stops a body that resumes after the next test has mounted (%s)",
+    async (ordering) => {
+      vi.useFakeTimers();
+      const stale = await mount();
+      const teardownAndRemount = async () => {
+        // afterEach, then the next test's beforeEach and mount.
+        handle?.dispose();
+        handle = null;
+        container?.remove();
+        container = document.createElement("div");
+        document.body.appendChild(container);
+        await mount();
+        deliver(buildDocument({ content: "next" }));
+      };
+      const resume = () =>
+        stale
+          .advanceTimers(ordering === "entry" ? 5000 : 0)
+          .then(() => deliver(buildDocument({ docVersion: 2, content: "recovered" })));
 
-    let staleBody: Promise<void>;
-    let clockBefore = 0;
-    if (ordering === "entry") {
-      await teardownAndRemount();
-      clockBefore = Date.now();
-      staleBody = resume();
-    } else {
-      staleBody = resume();
-      await teardownAndRemount();
-    }
-    await expect(staleBody).rejects.toThrow("stale test body");
-    if (ordering === "entry") {
-      expect(Date.now()).toBe(clockBefore);
-    }
-    expect(viewText()).toBe("next");
-  });
-
-  it.each([
-    "button",
-    "chord",
-    "command",
-  ])("blocks %s when edit transport fails and retries", async (entry) => {
-    await mount();
-    vi.useFakeTimers();
-    deliver(buildDocument({ content: "seed" }));
-    let fail = true;
-    postMessage.mockImplementation((message: unknown) => {
-      if ((message as { type?: string }).type === "edit" && fail) {
-        throw new Error("transport failed");
+      let staleBody: Promise<void>;
+      let clockBefore = 0;
+      if (ordering === "entry") {
+        await teardownAndRemount();
+        clockBefore = Date.now();
+        staleBody = resume();
+      } else {
+        staleBody = resume();
+        await teardownAndRemount();
       }
-    });
-    typeAtEnd("x");
-    requestSwitch(entry);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(viewText()).toBe("seedx");
-    expect(container?.querySelector(".quoll-banner.error")?.textContent).toContain(
-      "transport failed"
-    );
-    expect(switchPosts()).toHaveLength(0);
+      await expect(staleBody).rejects.toThrow("stale test body");
+      if (ordering === "entry") {
+        expect(Date.now()).toBe(clockBefore);
+      }
+      expect(viewText()).toBe("next");
+    }
+  );
 
-    fail = false;
-    typeAtEnd("y");
-    mountedView().dispatch({ selection: { anchor: 6 } });
-    requestSwitch(entry);
-    deliver(buildDocument({ docVersion: 2, content: "seedxy" }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(switchPosts()).toHaveLength(1);
-    const types = postMessage.mock.calls.map(([m]) => (m as { type?: string }).type);
-    expect(types.lastIndexOf("caret-report")).toBeLessThan(types.lastIndexOf("switch-to-text"));
-    expect(types).toContain("caret-report");
-  });
+  it.each(["button", "chord", "command"])(
+    "blocks %s when edit transport fails and retries",
+    async (entry) => {
+      await mount();
+      vi.useFakeTimers();
+      deliver(buildDocument({ content: "seed" }));
+      let fail = true;
+      postMessage.mockImplementation((message: unknown) => {
+        if ((message as { type?: string }).type === "edit" && fail) {
+          throw new Error("transport failed");
+        }
+      });
+      typeAtEnd("x");
+      requestSwitch(entry);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(viewText()).toBe("seedx");
+      expect(container?.querySelector(".quoll-banner.error")?.textContent).toContain(
+        "transport failed"
+      );
+      expect(switchPosts()).toHaveLength(0);
+
+      fail = false;
+      typeAtEnd("y");
+      mountedView().dispatch({ selection: { anchor: 6 } });
+      requestSwitch(entry);
+      deliver(buildDocument({ docVersion: 2, content: "seedxy" }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(switchPosts()).toHaveLength(1);
+      const types = postMessage.mock.calls.map(([m]) => (m as { type?: string }).type);
+      expect(types.lastIndexOf("caret-report")).toBeLessThan(types.lastIndexOf("switch-to-text"));
+      expect(types).toContain("caret-report");
+    }
+  );
 });

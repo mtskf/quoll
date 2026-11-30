@@ -365,17 +365,20 @@ describe("continueListOnEnter — split keeps the item's children nested", () =>
   it.each([
     ["9. a\n\n   - child", "9. a\n\n10. \n    - child", "10."],
     ["- a\n\n  - child", "- a\n\n- \n  - child", "-"],
-  ])("Enter at the end of %j keeps the blank-separated body under the new item", (doc, out, parent) => {
-    const view = mount(doc, at(doc.indexOf("\n")));
-    try {
-      expect(continueListOnEnter(view)).toBe(true);
-      expect(view.state.doc.toString()).toBe(out);
-      expect(view.state.selection.main.head).toBe(out.indexOf(" \n") + 1);
-      expect(parentMarkOf(out, "child")).toBe(parent);
-    } finally {
-      view.destroy();
+  ])(
+    "Enter at the end of %j keeps the blank-separated body under the new item",
+    (doc, out, parent) => {
+      const view = mount(doc, at(doc.indexOf("\n")));
+      try {
+        expect(continueListOnEnter(view)).toBe(true);
+        expect(view.state.doc.toString()).toBe(out);
+        expect(view.state.selection.main.head).toBe(out.indexOf(" \n") + 1);
+        expect(parentMarkOf(out, "child")).toBe(parent);
+      } finally {
+        view.destroy();
+      }
     }
-  });
+  );
 
   // Only ASCII spaces and tabs are blank: a U+00A0 tail is content, so it moves
   // to the new item (which then owns the blank-separated body as usual), and a
@@ -441,17 +444,20 @@ describe("continueListOnEnter — split keeps the item's children nested", () =>
     ["9. x\nbody\n10. y", 4, "9. x\n10. \n    body\n11. y", 9, "body", 5, [3]],
     ["- x\n\tbody", 3, "- x\n- \n  body", 6, "body", 4, [2]],
     ["- p\n  - x\nbody\n  - q", 9, "- p\n  - x\n  - \n    body\n  - q", 14, "body", 12, [1]],
-  ] as const)("Enter in %j at %i gives the rest of the paragraph to the new item", (doc, caret, out, after, held, owner, counts) => {
-    const view = enter(doc, caret);
-    try {
-      expect(view.state.doc.toString()).toBe(out);
-      expect(view.state.selection.main.head).toBe(after);
-      expect(blockOwner(out, held)).toEqual(["Paragraph", owner]);
-      expect(topLevelItemCounts(out)).toEqual([...counts]);
-    } finally {
-      view.destroy();
+  ] as const)(
+    "Enter in %j at %i gives the rest of the paragraph to the new item",
+    (doc, caret, out, after, held, owner, counts) => {
+      const view = enter(doc, caret);
+      try {
+        expect(view.state.doc.toString()).toBe(out);
+        expect(view.state.selection.main.head).toBe(after);
+        expect(blockOwner(out, held)).toEqual(["Paragraph", owner]);
+        expect(topLevelItemCounts(out)).toEqual([...counts]);
+      } finally {
+        view.destroy();
+      }
     }
-  });
+  );
 
   it("nests the new item among the inner items (`- p` / `- x` / `- q`)", () => {
     const out = "- p\n  - x\n  - \n    body\n  - q";

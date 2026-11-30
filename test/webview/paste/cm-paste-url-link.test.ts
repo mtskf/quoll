@@ -266,20 +266,20 @@ it.each([
   expect(decision?.render(state, 7, 7 + label.length)).toBe(expected);
 });
 
-it.each([
-  "multiline",
-  "unclassified",
-])("URL live guard falls back for multiline or unclassified range (%s)", (kind) => {
-  const initial = EditorState.create({
-    doc: "label",
-    selection: { anchor: 0, head: 5 },
-    extensions: [quollMarkdownLanguage()],
-  });
-  const decision = decideUrlPaste(initial, "https://example.com");
-  expect(decision).not.toBeNull();
-  const live = EditorState.create({
-    doc: kind === "multiline" ? "label\nmore" : "label",
-    extensions: kind === "multiline" ? [quollMarkdownLanguage()] : [],
-  });
-  expect(decision?.render(live, 0, live.doc.length)).toBe("https://example.com");
-});
+it.each(["multiline", "unclassified"])(
+  "URL live guard falls back for multiline or unclassified range (%s)",
+  (kind) => {
+    const initial = EditorState.create({
+      doc: "label",
+      selection: { anchor: 0, head: 5 },
+      extensions: [quollMarkdownLanguage()],
+    });
+    const decision = decideUrlPaste(initial, "https://example.com");
+    expect(decision).not.toBeNull();
+    const live = EditorState.create({
+      doc: kind === "multiline" ? "label\nmore" : "label",
+      extensions: kind === "multiline" ? [quollMarkdownLanguage()] : [],
+    });
+    expect(decision?.render(live, 0, live.doc.length)).toBe("https://example.com");
+  }
+);

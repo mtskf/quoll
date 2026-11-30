@@ -211,31 +211,29 @@ it("read-only paste and drop start no reads or posts", () => {
   expect(view.state.field(pendingPasteOperations)).toEqual([]);
   expect(imageWrites(post)).toEqual([]);
 });
-it.each([
-  "read",
-  "abort",
-  "post",
-  "malformed",
-])("local transfer failure settles slot (%s)", (failure) => {
-  stubFileReader((reader) => {
-    if (failure === "read") {
-      reader.onerror?.();
-      return;
-    }
-    if (failure === "abort") {
-      (reader as unknown as { onabort: () => void }).onabort();
-      return;
-    }
-    reader.result = failure === "malformed" ? new ArrayBuffer(0) : "data:image/png;base64,eA==";
-    reader.onload?.();
-  });
-  const post = vi.fn(() => {
-    throw new Error("post failed");
-  });
-  const settled = vi.fn();
-  createImageFileTransport({ post }).start([pngFile()], settled);
-  expect(settled).toHaveBeenCalledExactlyOnceWith(0, null);
-});
+it.each(["read", "abort", "post", "malformed"])(
+  "local transfer failure settles slot (%s)",
+  (failure) => {
+    stubFileReader((reader) => {
+      if (failure === "read") {
+        reader.onerror?.();
+        return;
+      }
+      if (failure === "abort") {
+        (reader as unknown as { onabort: () => void }).onabort();
+        return;
+      }
+      reader.result = failure === "malformed" ? new ArrayBuffer(0) : "data:image/png;base64,eA==";
+      reader.onload?.();
+    });
+    const post = vi.fn(() => {
+      throw new Error("post failed");
+    });
+    const settled = vi.fn();
+    createImageFileTransport({ post }).start([pngFile()], settled);
+    expect(settled).toHaveBeenCalledExactlyOnceWith(0, null);
+  }
+);
 it("per-file refusal skips oversized file and preserves later slot", () => {
   stubFileReader((reader) => {
     reader.result = "data:image/png;base64,eA==";
@@ -264,29 +262,28 @@ it("aggregate ceiling accepts exact boundary then stops", () => {
     [5, null],
   ]);
 });
-it.each([
-  "encoded",
-  "count",
-  "aggregate",
-])("transport ceiling refusal settles without posting (%s)", (ceiling) => {
-  stubFileReader((reader) => {
-    reader.result = "data:image/png;base64,eA==";
-    reader.onload?.();
-  });
-  const post = vi.fn<(message: WebviewToHost) => void>();
-  const settled = vi.fn();
-  const transport = createImageFileTransport({ post });
-  const files =
-    ceiling === "encoded"
-      ? [sizedImageFile(20 * MIB)]
-      : ceiling === "count"
-        ? Array.from({ length: 17 }, pngFile)
-        : Array.from({ length: 6 }, () => sizedImageFile(8 * MIB));
-  transport.start(files, settled);
-  const accepted = ceiling === "encoded" ? 0 : ceiling === "count" ? 16 : 5;
-  expect(imageWrites(post)).toHaveLength(accepted);
-  expect(settled.mock.calls).toEqual([[accepted, null]]);
-});
+it.each(["encoded", "count", "aggregate"])(
+  "transport ceiling refusal settles without posting (%s)",
+  (ceiling) => {
+    stubFileReader((reader) => {
+      reader.result = "data:image/png;base64,eA==";
+      reader.onload?.();
+    });
+    const post = vi.fn<(message: WebviewToHost) => void>();
+    const settled = vi.fn();
+    const transport = createImageFileTransport({ post });
+    const files =
+      ceiling === "encoded"
+        ? [sizedImageFile(20 * MIB)]
+        : ceiling === "count"
+          ? Array.from({ length: 17 }, pngFile)
+          : Array.from({ length: 6 }, () => sizedImageFile(8 * MIB));
+    transport.start(files, settled);
+    const accepted = ceiling === "encoded" ? 0 : ceiling === "count" ? 16 : 5;
+    expect(imageWrites(post)).toHaveLength(accepted);
+    expect(settled.mock.calls).toEqual([[accepted, null]]);
+  }
+);
 
 it("zero-byte candidate reaches host as empty base64", async () => {
   const post = vi.fn<(message: WebviewToHost) => void>();
@@ -305,17 +302,17 @@ it("zero-byte candidate reaches host as empty base64", async () => {
   expect(settled).toHaveBeenCalledWith(0, null);
 });
 
-it.each([
-  "application/pdf",
-  "",
-])("non-image MIME candidate reaches host byte decision (%s)", async (type) => {
-  const post = vi.fn<(message: WebviewToHost) => void>();
-  const settled = vi.fn();
-  const transport = createImageFileTransport({ post });
-  transport.start([new File([PNG_BYTES], "untyped", { type })], settled);
-  await vi.waitFor(() => expect(imageWrites(post)).toHaveLength(1));
-  const request = imageWrites(post)[0];
-  expect(decodeBase64(request.data)).toEqual(PNG_BYTES);
-  transport.resolve(request.requestId, "./assets/accepted.png");
-  expect(settled).toHaveBeenCalledWith(0, "./assets/accepted.png");
-});
+it.each(["application/pdf", ""])(
+  "non-image MIME candidate reaches host byte decision (%s)",
+  async (type) => {
+    const post = vi.fn<(message: WebviewToHost) => void>();
+    const settled = vi.fn();
+    const transport = createImageFileTransport({ post });
+    transport.start([new File([PNG_BYTES], "untyped", { type })], settled);
+    await vi.waitFor(() => expect(imageWrites(post)).toHaveLength(1));
+    const request = imageWrites(post)[0];
+    expect(decodeBase64(request.data)).toEqual(PNG_BYTES);
+    transport.resolve(request.requestId, "./assets/accepted.png");
+    expect(settled).toHaveBeenCalledWith(0, "./assets/accepted.png");
+  }
+);

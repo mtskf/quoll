@@ -106,11 +106,12 @@ describe("round-trip parity gate: CM surface is text-identity", () => {
   // stripped (load-fixtures.ts#stripCaseHeader) — i.e. the Markdown the editor
   // would receive from the host, not the on-disk file (whose line 1 is
   // reviewer-only metadata). Byte-identity is asserted on that body.
-  it.each(fixtures)("$name: body round-trips byte-identically through the CM surface", ({
-    source,
-  }) => {
-    expect(cmRoundTrip(source)).toBe(source);
-  });
+  it.each(fixtures)(
+    "$name: body round-trips byte-identically through the CM surface",
+    ({ source }) => {
+      expect(cmRoundTrip(source)).toBe(source);
+    }
+  );
 
   // Keep the ex-divergence annotations honest in BOTH directions. Forward: no
   // key may name a fixture that does not exist (catches a typo/rename to a

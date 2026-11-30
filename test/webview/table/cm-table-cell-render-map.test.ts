@@ -189,12 +189,12 @@ describe("cell source map — walker rules", () => {
   // Rule 1 (set-if-empty): an already-pending OUTER opener wins. Overwriting
   // would orphan the outer delimiters, and a selection of `x` would no longer
   // round-trip to the same rendered content.
-  it.each([
-    ["***x***"],
-    ["**_b_**"],
-  ])("attributes BOTH delimiter pairs of %s to its single run", (src) => {
-    expect(runsOf(src)).toEqual([{ from: 3, to: 4, outerFrom: 0, outerTo: 7 }]);
-  });
+  it.each([["***x***"], ["**_b_**"]])(
+    "attributes BOTH delimiter pairs of %s to its single run",
+    (src) => {
+      expect(runsOf(src)).toEqual([{ from: 3, to: 4, outerFrom: 0, outerTo: 7 }]);
+    }
+  );
 
   // Rule 4: a wrapper whose text is followed by an invisible construct must NOT
   // extend its closers over it — that would swallow the image into the left

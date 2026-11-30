@@ -72,19 +72,18 @@ it("inserts list-shaped text verbatim in an indented list", () => {
   expect(view.state.doc.toString()).toBe("- outer\n  - a\n- b");
 });
 
-it.each([
-  { readOnly: true },
-  { canWrite: false },
-  { focused: false },
-])("preserves the document and selection when %j", (options) => {
-  const { view, paste, post } = mount(options);
-  const selection = view.state.selection;
-  paste.pastePlain(view, "https://example.com");
-  expect(view.state.doc.toString()).toBe("word");
-  expect(view.state.selection.eq(selection)).toBe(true);
-  expect(view.state.field(pendingPasteOperations)).toEqual([]);
-  expect(post).not.toHaveBeenCalled();
-});
+it.each([{ readOnly: true }, { canWrite: false }, { focused: false }])(
+  "preserves the document and selection when %j",
+  (options) => {
+    const { view, paste, post } = mount(options);
+    const selection = view.state.selection;
+    paste.pastePlain(view, "https://example.com");
+    expect(view.state.doc.toString()).toBe("word");
+    expect(view.state.selection.eq(selection)).toBe(true);
+    expect(view.state.field(pendingPasteOperations)).toEqual([]);
+    expect(post).not.toHaveBeenCalled();
+  }
+);
 
 it("one undo restores the document and selection", () => {
   const { view, paste } = mount();

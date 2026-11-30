@@ -267,11 +267,14 @@ describe("entity fallback", () => {
     ["closing", [t(`${ZWJ}a`, B), t(".", I)], `**${ZWJ}a**&#8288;*.*`, `<b>${ZWJ}a</b><i>.</i>`],
     // Decision 1 balances complete regions and closes before neutral content; separators avoid mixed-boundary repair.
     ["opening", [t(".", I), t(`a${ZWJ}`, B)], `*.*&#8288;**a${ZWJ}**`, `<i>.</i><b>a${ZWJ}</b>`],
-  ] as const)("keeps a raw joiner beside an encoded %s word edge", (_edge, atoms, expected, html) => {
-    const out = md(atoms);
-    expect(out).toBe(expected);
-    assertStyleParity(html, out);
-  });
+  ] as const)(
+    "keeps a raw joiner beside an encoded %s word edge",
+    (_edge, atoms, expected, html) => {
+      const out = md(atoms);
+      expect(out).toBe(expected);
+      assertStyleParity(html, out);
+    }
+  );
 
   it("re-checks after each repair until the cascade settles", () => {
     // Decision 1 balances complete regions and closes before neutral content; separators avoid mixed-boundary repair.
