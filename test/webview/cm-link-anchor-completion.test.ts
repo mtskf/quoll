@@ -3,6 +3,7 @@ import {
   acceptCompletion,
   CompletionContext,
   completionStatus,
+  selectedCompletion,
   startCompletion,
 } from "@codemirror/autocomplete";
 import { history, undo } from "@codemirror/commands";
@@ -89,6 +90,15 @@ describe("linkAnchorCompletionSource", () => {
     expect(result?.options.map(({ label }) => label)).toEqual(["intro-x"]);
   });
 
+  it("offers completions for an unfinished link in a Setext heading", async () => {
+    const beforeCaret = "# Notes\n\nSee [x](#";
+    const state = stateOf(`${beforeCaret}\n---`);
+    const result = await linkAnchorCompletionSource(
+      new CompletionContext(state, beforeCaret.length, false)
+    );
+    expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
+  });
+
   it.each([
     ["inline code", "# Intro\n\n`[x](#", "`", false],
     ["fenced code", "# Intro\n\n```\n[x](#", "\n```", false],
@@ -148,15 +158,85 @@ it("applies a heading completion only at the main caret", async () => {
   }
 });
 
-it.each([")", ' "t")'])("replaces the complete fragment before %j", async (suffix) => {
-  const prefix = "# Notes\n\nsee [x](#";
-  const before = `${prefix}notes${suffix}`;
-  const view = mountCompletion(before, EditorSelection.single(prefix.length + 2));
+it("preserves a secondary caret inside the replaced fragment", async () => {
+  const doc = "# Notes\n\nsee [x](#notes)";
+  const from = doc.indexOf("](#") + 3;
+  const view = mountCompletion(
+    doc,
+    EditorSelection.create([EditorSelection.cursor(from + 2), EditorSelection.cursor(from + 3)]),
+    [EditorState.allowMultipleSelections.of(true)]
+  );
+  try {
+    await acceptHeading(view);
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(view.state.selection).toEqual(
+      EditorSelection.create(
+        [EditorSelection.cursor(from), EditorSelection.cursor(from + "notes".length)],
+        1
+      )
+    );
+  } finally {
+    view.destroy();
+  }
+});
+
+it.each([
+  ['see [x](#no|(tes) "title")', 'see [x](#notes "title")'],
+  ["**see [x](#|**", "**see [x](#notes**"],
+])("respects the destination boundary in %j", async (link, expected) => {
+  const heading = "# Notes\n\n";
+  const from = heading.length + link.indexOf("](#") + 3;
+  const caret = heading.length + link.indexOf("|");
+  const view = mountCompletion(heading + link.replace("|", ""), EditorSelection.single(caret));
   try {
     await acceptHeading(view);
     const { state } = view;
-    expect(state.doc.toString()).toBe(before);
-    const slug = state.sliceDoc(prefix.length, state.selection.main.head);
+    expect(state.doc.toString()).toBe(heading + expected);
+    const slug = state.sliceDoc(from, state.selection.main.head);
+    expect(findHeadingBySlug(state, fullTree(state), slug)).toBe(0);
+  } finally {
+    view.destroy();
+  }
+});
+
+it("refreshes an open popup after a heading edit and rejects a stale option", async () => {
+  const doc = "# Intro [x](#in)";
+  const from = doc.indexOf("](#") + 3;
+  const view = mountCompletion(
+    doc,
+    EditorSelection.create(
+      [EditorSelection.cursor("# Intro".length), EditorSelection.cursor(doc.length - 1)],
+      1
+    ),
+    [EditorState.allowMultipleSelections.of(true)]
+  );
+  try {
+    await openCompletion(view);
+    const stale = selectedCompletion(view.state);
+    expect(stale?.label).toBe("intro-x");
+    if (typeof stale?.apply !== "function") {
+      throw new Error("Expected the heading option to have an apply callback");
+    }
+    view.dispatch({
+      ...view.state.changeByRange((range) => ({
+        changes: { from: range.from, insert: "t" },
+        range: EditorSelection.cursor(range.from + 1),
+      })),
+      userEvent: "input.type",
+    });
+    const beforeAccept = "# Introt [x](#int)";
+    expect(view.state.doc.toString()).toBe(beforeAccept);
+    const mappedFrom = from + 1;
+    stale.apply(view, stale, mappedFrom, view.state.selection.main.head);
+    expect(view.state.doc.toString()).toBe(beforeAccept);
+
+    await vi.waitFor(() => expect(selectedCompletion(view.state)?.label).toBe("introt-x"), {
+      timeout: 2000,
+    });
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true), { timeout: 2000 });
+    const { state } = view;
+    expect(state.doc.toString()).toBe("# Introt [x](#introt-x)");
+    const slug = state.sliceDoc(mappedFrom, state.selection.main.head);
     expect(findHeadingBySlug(state, fullTree(state), slug)).toBe(0);
   } finally {
     view.destroy();

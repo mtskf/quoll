@@ -11,11 +11,19 @@ import {
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorSelection, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { headingSlugs, linkDestination } from "./link-resolve.js";
+import { findHeadingBySlug, headingSlugs, linkDestination } from "./link-resolve.js";
 
 // User-initiated like the click path, with a smaller budget for typing.
 // A partial tree still gives a correct prefix of the slug list.
 const COMPLETION_PARSE_BUDGET_MS = 100;
+
+function linkAt(tree: ReturnType<typeof syntaxTree>, hashPos: number) {
+  const mark = tree.resolveInner(hashPos - 1, -1);
+  const link = mark.parent;
+  return mark.name === "LinkMark" && mark.from === hashPos - 2 && link?.name === "Link"
+    ? link
+    : null;
+}
 
 function applyHeadingCompletion(
   view: EditorView,
@@ -30,15 +38,27 @@ function applyHeadingCompletion(
     return;
   }
 
-  const tail = state.sliceDoc(to, state.doc.lineAt(to).to);
-  const end = to + (tail.match(/^[^\s()]*/)?.[0].length ?? 0);
+  const tree =
+    ensureSyntaxTree(state, state.doc.length, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(state);
+  const link = linkAt(tree, from - 1);
   const { label } = completion;
+  if (link === null || findHeadingBySlug(state, tree, label) === null) {
+    return;
+  }
+
+  const destination = linkDestination(link, state.doc);
+  const end = destination && destination.from <= to && to <= destination.to ? destination.to : to;
   const changes = state.changes({ from, to: end, insert: label });
+  const { ranges, mainIndex } = state.selection;
+  const selection = EditorSelection.create(
+    ranges.map((range, index) =>
+      index === mainIndex ? EditorSelection.cursor(from + label.length) : range.map(changes)
+    ),
+    mainIndex
+  );
   view.dispatch({
     changes,
-    selection: state.selection
-      .map(changes)
-      .replaceRange(EditorSelection.cursor(from + label.length)),
+    selection,
     userEvent: "input.complete",
     annotations: pickedCompletion.of(completion),
     scrollIntoView: true,
@@ -54,15 +74,14 @@ export const linkAnchorCompletionSource: CompletionSource = (context) => {
   if (match === null) {
     return null;
   }
-  const mark = syntaxTree(state).resolveInner(match.from + 1, -1);
-  const link = mark.parent;
-  if (mark.name !== "LinkMark" || mark.from !== match.from || link?.name !== "Link") {
+  const link = linkAt(syntaxTree(state), match.from + 2);
+  if (link === null) {
     return null;
   }
-  // An unfinished destination still contributes text to its heading's slug.
+  // An unfinished destination still contributes text to its ATX heading's slug.
   // Wait for the closing parenthesis to make that slug stable.
   for (let node = link.parent; node !== null; node = node.parent) {
-    if (/^(ATXHeading\d|SetextHeading\d)$/.test(node.name) && !linkDestination(link, state.doc)) {
+    if (/^ATXHeading\d$/.test(node.name) && !linkDestination(link, state.doc)) {
       return null;
     }
   }
@@ -75,7 +94,6 @@ export const linkAnchorCompletionSource: CompletionSource = (context) => {
   return {
     from: match.from + 3,
     options: slugs.map((label) => ({ label, type: "heading", apply: applyHeadingCompletion })),
-    validFor: /^[^\s()]*$/,
   };
 };
 
