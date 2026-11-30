@@ -230,7 +230,8 @@ export function headingSlugSource(
  *  arrive in different normalisation forms: a heading pasted from macOS may be
  *  NFD (`e` + U+0301) while the fragment someone types is NFC (`é`). Without
  *  the normalise those are different strings and the link silently never
- *  matches. `String.prototype.normalize` is total, so it costs no totality.
+ *  matches. The output must also be NFC so re-slugifying an offered fragment
+ *  yields the same key. `String.prototype.normalize` is total, so it costs no totality.
  *
  *  TOTAL BY CONTRACT — reachable from a decoration provider via
  *  link-resolve.ts. Regex + string methods only; nothing here can throw. */
@@ -241,5 +242,6 @@ export function slugifyHeadingText(text: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, "")
     .trim()
-    .replace(/\s+/g, "-");
+    .replace(/\s+/g, "-")
+    .normalize("NFC");
 }

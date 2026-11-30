@@ -47,7 +47,13 @@ function applyHeadingCompletion(
   }
 
   const destination = linkDestination(link, state.doc);
-  const end = destination && destination.from <= to && to <= destination.to ? destination.to : to;
+  let end = to;
+  if (destination === null) {
+    const tail = state.sliceDoc(to, state.doc.lineAt(to).to);
+    end += tail.match(/^[\p{L}\p{M}\p{N}-]*/u)?.[0].length ?? 0;
+  } else if (destination.from <= to && to <= destination.to) {
+    end = destination.to;
+  }
   const changes = state.changes({ from, to: end, insert: label });
   const { ranges, mainIndex } = state.selection;
   const selection = EditorSelection.create(
@@ -78,16 +84,22 @@ export const linkAnchorCompletionSource: CompletionSource = (context) => {
   if (link === null) {
     return null;
   }
-  // An unfinished destination still contributes text to its ATX heading's slug.
-  // Wait for the closing parenthesis to make that slug stable.
-  for (let node = link.parent; node !== null; node = node.parent) {
-    if (/^ATXHeading\d$/.test(node.name) && !linkDestination(link, state.doc)) {
-      return null;
-    }
-  }
   const tree =
     ensureSyntaxTree(state, state.doc.length, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(state);
-  const slugs = headingSlugs(state, tree);
+  let slugs = headingSlugs(state, tree);
+  // Closing an unfinished link can change its ATX heading's slug and later
+  // suffix assignments. Simulating the closed parse would duplicate the slug
+  // pipeline, so only offer earlier headings until the link closes.
+  for (let node = link.parent; node !== null; node = node.parent) {
+    if (/^ATXHeading\d$/.test(node.name) && linkDestination(link, state.doc) === null) {
+      // The resolver returns line starts, including for indented headings.
+      const headingStart = state.doc.lineAt(node.from).from;
+      slugs = slugs.filter(
+        (slug) => (findHeadingBySlug(state, tree, slug) ?? Infinity) < headingStart
+      );
+      break;
+    }
+  }
   if (slugs.length === 0) {
     return null;
   }

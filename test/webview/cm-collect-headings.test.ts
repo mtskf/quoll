@@ -91,6 +91,12 @@ describe("slugifyHeadingText", () => {
     expect(slugifyHeadingText(once)).toBe(once);
   });
 
+  it("keeps a slug NFC when removing punctuation exposes a combining mark", () => {
+    const slug = slugifyHeadingText("e!\u0301");
+    expect(slugifyHeadingText(slug)).toBe(slug);
+    expect(slug).toBe("é");
+  });
+
   it("returns an empty string for a text with nothing sluggable", () => {
     expect(slugifyHeadingText("!!!")).toBe("");
     expect(slugifyHeadingText("")).toBe("");

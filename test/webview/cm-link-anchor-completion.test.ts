@@ -3,6 +3,7 @@ import {
   acceptCompletion,
   CompletionContext,
   completionStatus,
+  currentCompletions,
   selectedCompletion,
   startCompletion,
 } from "@codemirror/autocomplete";
@@ -14,7 +15,12 @@ import {
   linkAnchorCompletionSource,
   quollLinkAnchorCompletion,
 } from "../../src/webview/cm/link-anchor-completion.js";
-import { findHeadingBySlug, headingSlugs } from "../../src/webview/cm/link-resolve.js";
+import {
+  findHeadingBySlug,
+  headingSlugs,
+  resolveLinkTarget,
+} from "../../src/webview/cm/link-resolve.js";
+import { classifyLinkTarget } from "../../src/webview/cm/link-target.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import { fullTree } from "./helpers/full-tree.js";
 import { settledState } from "./helpers/settled-state.js";
@@ -76,18 +82,19 @@ describe("linkAnchorCompletionSource", () => {
     expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
   });
 
-  it("waits for the destination to close before offering a heading's own slug", async () => {
-    const beforeCaret = "# Intro [x](#in";
-    const incomplete = stateOf(beforeCaret);
+  it("returns null when no heading precedes the enclosing ATX heading", async () => {
+    const beforeCaret = "  # Intro [x](#in";
+    const later = "\n\n# Later";
+    const incomplete = stateOf(beforeCaret + later);
     expect(
       await linkAnchorCompletionSource(new CompletionContext(incomplete, beforeCaret.length, false))
     ).toBeNull();
 
-    const closed = stateOf(`${beforeCaret})`);
+    const closed = stateOf(`${beforeCaret})${later}`);
     const result = await linkAnchorCompletionSource(
       new CompletionContext(closed, beforeCaret.length, false)
     );
-    expect(result?.options.map(({ label }) => label)).toEqual(["intro-x"]);
+    expect(result?.options.map(({ label }) => label)).toEqual(["intro-x", "later"]);
   });
 
   it("offers completions for an unfinished link in a Setext heading", async () => {
@@ -198,6 +205,38 @@ it.each([
     view.destroy();
   }
 });
+
+it.each([
+  ["see [x](#no", "tes", "see [x](#notes"],
+  ["# See [x](#no", "\n\n# Later", "# See [x](#notes\n\n# Later"],
+])(
+  "completes and resolves the unfinished link in %j",
+  async (beforeCaret, afterCaret, expected) => {
+    const prefix = "# Notes\n\n";
+    const caret = prefix.length + beforeCaret.length;
+    const view = mountCompletion(prefix + beforeCaret + afterCaret, EditorSelection.single(caret));
+    try {
+      await openCompletion(view);
+      expect(currentCompletions(view.state).map(({ label }) => label)).toEqual(["notes"]);
+      await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true), { timeout: 2000 });
+      expect(view.state.doc.toString()).toBe(prefix + expected);
+
+      const closeAt = view.state.selection.main.head;
+      view.dispatch({ changes: { from: closeAt, insert: ")" } });
+      const { state } = view;
+      const tree = fullTree(state);
+      const url = tree.resolveInner(closeAt, -1);
+      expect(url.name).toBe("URL");
+      const target = classifyLinkTarget(state.sliceDoc(url.from, url.to));
+      expect(resolveLinkTarget(state, tree, target, "viewport-only")).toEqual({
+        kind: "scroll",
+        pos: 0,
+      });
+    } finally {
+      view.destroy();
+    }
+  }
+);
 
 it("refreshes an open popup after a heading edit and rejects a stale option", async () => {
   const doc = "# Intro [x](#in)";

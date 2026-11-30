@@ -48,6 +48,21 @@ describe("headingSlugs", () => {
     const state = stateOf("# !!!\n\n# Intro\n\n#");
     expect(headingSlugs(state, fullTree(state))).toEqual(["intro"]);
   });
+
+  it("resolves an offered Unicode slug after fragment classification", () => {
+    const doc = "# e!\u0301\n\n# é";
+    const state = stateOf(doc);
+    const tree = fullTree(state);
+    const slugs = headingSlugs(state, tree);
+    const targets = slugs.map((slug) =>
+      resolveLinkTarget(state, tree, classifyLinkTarget(`#${slug}`), "viewport-only")
+    );
+    expect(targets).toEqual([
+      { kind: "scroll", pos: 0 },
+      { kind: "scroll", pos: doc.lastIndexOf("#") },
+    ]);
+    expect(slugs).toEqual(["é", "é-1"]);
+  });
 });
 
 describe("findHeadingBySlug", () => {
