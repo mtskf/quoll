@@ -471,10 +471,9 @@ describe("outdentListItem", () => {
   // (i) ordered forced-children crossing a digit-width boundary: the forced
   //     child is re-homed under the adopted item and renumbered.
   it("(i) ordered forced child with a width-crossing renumber is re-homed", () => {
-    // "1. p" has nested ordered children "9." and "10." (a forced-child run that,
-    // renumbered from 1, becomes "1." and "2." — widths 2→2 and 3→2). Outdent
-    // "9." → it adopts "2." at top level; "10." re-homes as its child renumbered
-    // to "1." (width 3→2) under it.
+    // "1. p" has nested ordered children "9." and "10.". Outdent "9." → it adopts
+    // "2." at top level; the following sibling "10." becomes its only child,
+    // renumbered to "1." (width 3→2).
     const doc = "1. p\n   9. a\n   10. b\n2. c";
     const view = mount(doc, EditorSelection.cursor(0));
     view.dispatch({ selection: at(view, 2, 6) }); // caret in "   9. a"
@@ -488,12 +487,12 @@ describe("outdentListItem", () => {
   });
 
   // (j) combined adversarial: the moved item's OWN child + an ordered forced
-  //     child + a destination width change all shift lines in one plan.
+  //     child + a destination renumber all land in one plan.
   it("(j) combined: own child + ordered forced child + destination renumber", () => {
-    // parent "9. p" (adopted "10." — dest run "10. z" → "11. z", width 3→3).
+    // parent "9. p" (the promoted "1. a" adopts "10.", widening its marker).
     // moved item "1. a" has own child "      - kid"; ordered forced sibling
-    // "9. b" renumbers to child "1. b" AND re-indents (+1 col). All three
-    // whitespace sources hit distinct lines.
+    // "9. b" becomes child "1. b". Both children re-anchor to the wider marker;
+    // dest "10. z" → "11. z" at the same width.
     const doc = "9. p\n   1. a\n      - kid\n   9. b\n10. z";
     const view = mount(doc, EditorSelection.cursor(0));
     view.dispatch({ selection: at(view, 2, 6) }); // caret in "   1. a"
