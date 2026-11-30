@@ -58,6 +58,7 @@ import { frontmatterBlockField, frontmatterRevealKeymap } from "./cm/frontmatter
 import { hostDocumentReseed } from "./cm/host-reseed.js";
 import { imageBlockField, quollResourceBaseUri } from "./cm/image/index.js";
 import { runFormatCommand as runInlineFormat } from "./cm/inline/inline-formatting-commands.js";
+import { quollLinkAnchorCompletion } from "./cm/link-anchor-completion.js";
 import {
   quollLinkClickHandler,
   quollLinkKeymap,
@@ -687,6 +688,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         highlightSelectionMatches(),
         quollSearchPanelTheme,
         quollMarkdownLanguage(),
+        // Webview-only completion for anchors in this document.
+        // The host strips cross-file fragments in extension/links/handle-open-link.ts.
+        quollLinkAnchorCompletion(),
         quollTheme,
         // Quoll owns the `.cm-line` start padding via --quoll-column-inset-left
         // (cm/theme.ts). An EditorView.theme so the single-class `.cm-line` rule

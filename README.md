@@ -62,6 +62,7 @@ A toggle-able overlay lists the document's headings — click one to jump straig
 - **Rich blocks, rendered in place** — headings, lists, blockquotes, callouts (`[!TIP]`, `[!NOTE]`, …), images, and fenced code.
 - **Frontmatter panel** — YAML frontmatter renders as a metadata block.
 - **Long blocks collapse** — long code blocks and blockquotes collapse behind a "Show more" bar, and code blocks get one-click copy. From the keyboard, `⌘⌥]` / `⌘⌥[` (`Ctrl+Shift+]` / `Ctrl+Shift+[`) expands or collapses the block at the caret. In read-only mode, press Tab to focus the document, Page Down to the block, then Tab to the bar and press Enter; to collapse a long block again, read down to its end, Tab to "Show less" and press Enter.
+- **Heading-link suggestions** — type `#` inside a link destination, as in `[see](#`, to pick one of this document's headings; the suggested anchor is the one a click on the link jumps to.
 - **Image paste & drop** — pasted or dropped images save under `./assets/` and insert a relative link.
 - **Plain paste** — `⌘⇧V` (`Ctrl+Shift+V`) pastes the clipboard as plain text, with no link wrapping, list re-indent or rich conversion. If another app (such as a clipboard manager) takes that shortcut, rebind `quoll.pastePlain` in Keyboard Shortcuts.
 - **Switch between rich and text** — flip between Quoll and the built-in text editor with `⌘⌥E` (`Ctrl+Alt+E`), carrying your caret across.

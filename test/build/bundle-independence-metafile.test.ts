@@ -71,12 +71,10 @@ const HOST_LEZER_FORBIDDEN = /@lezer\//;
 // The nested-HTML language stack MUST NOT SHIP in the webview bundle. The editor
 // language is built directly from `markdownLanguage` (see src/webview/cm/markdown.ts),
 // NOT via `markdown()`, whose runtime-default `htmlTagLanguage` drags
-// @codemirror/lang-html → @lezer/javascript/html/css + lang-css/lang-javascript +
-// @codemirror/autocomplete (~148 KB, of which the @lezer/javascript source alone is
-// ~78 KB) in. Quoll ships NO nested HTML/CSS/JS sub-language highlighting and NO
-// in-editor completion today, so none of these may contribute bytes to the shipped
-// bundle; a future feature that legitimately needs @codemirror/autocomplete must
-// consciously relax this matcher (a reviewed decision, which is the point).
+// @codemirror/lang-html → @lezer/javascript/html/css + lang-css/lang-javascript in.
+// Quoll ships no nested HTML/CSS/JS sub-language highlighting, so none of these
+// may contribute bytes. @codemirror/autocomplete is a reviewed direct dependency
+// permitted for link-anchor completion.
 //
 // NOTE the metric: this matcher is checked against SHIPPED bytes (metafileShippedBytes),
 // NOT the parse graph (metafileInputs). @codemirror/lang-markdown STATICALLY imports
@@ -87,7 +85,7 @@ const HOST_LEZER_FORBIDDEN = /@lezer\//;
 // forbidden module to `bytesInOutput` 0, so it ships nothing. That is the guarantee we
 // pin. Matches the pnpm virtual-store path shape.
 const WEBVIEW_HTML_STACK_FORBIDDEN =
-  /@codemirror\/(?:autocomplete|lang-html|lang-css|lang-javascript)|@lezer\/(?:html|css|javascript)/;
+  /@codemirror\/(?:lang-html|lang-css|lang-javascript)|@lezer\/(?:html|css|javascript)/;
 
 describe("bundle independence (esbuild metafile)", () => {
   let hostInputs: string[];
@@ -149,14 +147,18 @@ describe("bundle independence (esbuild metafile)", () => {
   // and (b) the shipped-bytes map is real and DISTINGUISHES shipped from
   // tree-shaken — by asserting the RETAINED markdown stack DOES ship bytes. Without
   // (b), the exclusion above could pass vacuously against an empty/mis-keyed map.
-  it("the HTML-stack matcher is well-formed and the retained markdown stack SHIPS bytes webview-side", () => {
+  it("the HTML-stack matcher permits autocomplete and the retained dependencies ship webview-side", () => {
     for (const sample of [
       "node_modules/.pnpm/@codemirror+lang-html@6.4.9/node_modules/@codemirror/lang-html/dist/index.js",
       "node_modules/.pnpm/@lezer+javascript@1.5.1/node_modules/@lezer/javascript/dist/index.js",
-      "node_modules/.pnpm/@codemirror+autocomplete@6.18.6/node_modules/@codemirror/autocomplete/dist/index.js",
     ]) {
       expect(WEBVIEW_HTML_STACK_FORBIDDEN.test(sample)).toBe(true);
     }
+    expect(
+      WEBVIEW_HTML_STACK_FORBIDDEN.test(
+        "node_modules/.pnpm/@codemirror+autocomplete@6.20.4/node_modules/@codemirror/autocomplete/dist/index.js"
+      )
+    ).toBe(false);
     // The editor language (markdownLanguage/markdownKeymap) + lint
     // parser still come from these, so they MUST ship real bytes — proving the
     // shipped-bytes metric reads live data and the exclusion is not vacuous.
@@ -164,5 +166,6 @@ describe("bundle independence (esbuild metafile)", () => {
       Object.entries(webviewShipped).some(([p, v]) => re.test(p) && v.bytesInOutput > 0);
     expect(shipsBytes(/@codemirror\/lang-markdown\//)).toBe(true);
     expect(shipsBytes(/@lezer\/markdown\//)).toBe(true);
+    expect(shipsBytes(/@codemirror\/autocomplete\//)).toBe(true);
   });
 });

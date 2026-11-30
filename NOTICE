@@ -8,6 +8,7 @@ The distributed extension bundle (dist/, shipped inside the .vsix) contains
 code from the following third-party packages, each under the MIT License.
 Their copyright and permission notices are reproduced below as required.
 
+  @codemirror/autocomplete    Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
   @codemirror/commands        Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
   @codemirror/lang-markdown   Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
   @codemirror/language        Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
