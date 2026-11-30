@@ -2,6 +2,13 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.91 — 2026-11-30
+
+### Added
+
+- Typing `#` in a link destination, as in `[see](#`, now suggests the headings of the current document, so you can link to a section without working out its anchor by hand.
+- Typing `](` or `![](` in a link now suggests files and folders, starting from the document's own folder. Type `/` to step into a folder. Image links only suggest images and folders, and the chosen path is inserted with spaces and special characters correctly escaped.
+
 ## 0.1.90 — 2026-11-30
 
 ### Added
