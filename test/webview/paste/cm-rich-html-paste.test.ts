@@ -89,9 +89,12 @@ describe("clipboard rich conversion", () => {
     ["Chrome's styled <b>", '<b style="font-weight:700">new</b>', "hello**new**world"],
     ["<a>", '<a href="https://example.com/">new</a>', "hello[new](https://example.com/)world"],
     ["<code>", "<code>new</code>", "hello`new`world"],
-  ])("inserts a single inline run (%s) mid-line without splitting the sentence", (_, html, want) => {
-    expect(pasteAtFive(html)).toBe(want);
-  });
+  ])(
+    "inserts a single inline run (%s) mid-line without splitting the sentence",
+    (_, html, want) => {
+      expect(pasteAtFive(html)).toBe(want);
+    }
+  );
   it.each([
     // `hello**(a)**world`: the opening run is followed by punctuation and preceded by
     // a letter, so it is not left-flanking and the bold would show as literal `**`.
@@ -243,9 +246,12 @@ describe("clipboard rich conversion", () => {
     // instead of its line's start, `code` would be paragraph text whose backtick
     // opens a code span across the fragment.
     ["    `code\n# h", 11, 11, "<code>new</code>"],
-  ])("decides inline exactly as a whole-document parse would (%j @%i-%i, %s)", (doc, from, to, html) => {
-    expectWholeDocumentAgreement(doc, from, to, html);
-  });
+  ])(
+    "decides inline exactly as a whole-document parse would (%j @%i-%i, %s)",
+    (doc, from, to, html) => {
+      expectWholeDocumentAgreement(doc, from, to, html);
+    }
+  );
   it("decides inline as a whole-document parse would before the initial parse reaches the end", () => {
     // EditorState.create parses only the first ~3000 characters, force-finishing the
     // container open there; the list after the heading straddles that horizon and the

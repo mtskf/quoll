@@ -125,7 +125,7 @@ export function findPluginIllegalDecoration(built: DecorationSet, doc: Text): st
       }
       // Zero-length points (inline widgets, line decorations) can never reach
       // past their own line, so only sized points pay for the lineAt lookup.
-      const to = cursor.to < docEnd ? cursor.to : docEnd;
+      const to = Math.min(cursor.to, docEnd);
       if (to > cursor.from) {
         if (cursor.from < lineFrom || cursor.from > lineTo) {
           const line = doc.lineAt(cursor.from);

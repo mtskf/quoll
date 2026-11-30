@@ -503,32 +503,32 @@ describe("registry split layout", () => {
   it.each([
     { name: "attest", orderedSteps: ["Verify .vsix digest", ...attestSteps] },
     ...registrySteps.map(({ job, step }) => ({ name: job, orderedSteps: [step] })),
-  ])("downloads the audited artifact and checks build's digest in $name", ({
-    name,
-    orderedSteps,
-  }) => {
-    const job = jobBlock(workflow, name, label);
-    const downloadName = "Download audited .vsix";
-    const order = [downloadName, ...orderedSteps];
-    expect(stepLabels(job).filter((step) => order.includes(step))).toEqual(order);
-    const download = stepBlock(job, downloadName, label);
-    expect(download).toMatch(/^ {8}uses: actions\/download-artifact@/m);
-    expect(download).toMatch(/^ {10}name: extension-vsix$/m);
-    // Attest checks inline. Both publishers check inside the helper before
-    // invoking the CLI, which the mock-publisher test exercises.
-    const check = stepBlock(job, orderedSteps[0], label);
-    expect(check).toMatch(
-      /^ {8}env:\n {10}EXPECTED_SHA256: \$\{\{ needs\.build\.outputs\.vsix-sha256 \}\}$/m
-    );
-    if (name === "attest") {
+  ])(
+    "downloads the audited artifact and checks build's digest in $name",
+    ({ name, orderedSteps }) => {
+      const job = jobBlock(workflow, name, label);
+      const downloadName = "Download audited .vsix";
+      const order = [downloadName, ...orderedSteps];
+      expect(stepLabels(job).filter((step) => order.includes(step))).toEqual(order);
+      const download = stepBlock(job, downloadName, label);
+      expect(download).toMatch(/^ {8}uses: actions\/download-artifact@/m);
+      expect(download).toMatch(/^ {10}name: extension-vsix$/m);
+      // Attest checks inline. Both publishers check inside the helper before
+      // invoking the CLI, which the mock-publisher test exercises.
+      const check = stepBlock(job, orderedSteps[0], label);
       expect(check).toMatch(
-        /^ {8}run: echo "\$EXPECTED_SHA256 {2}extension\.vsix" \| sha256sum -c -$/m
+        /^ {8}env:\n {10}EXPECTED_SHA256: \$\{\{ needs\.build\.outputs\.vsix-sha256 \}\}$/m
       );
+      if (name === "attest") {
+        expect(check).toMatch(
+          /^ {8}run: echo "\$EXPECTED_SHA256 {2}extension\.vsix" \| sha256sum -c -$/m
+        );
+      }
+      if (name === "publish-openvsx") {
+        expect(check).toMatch(/^ {10}OVSX_PAT: \$\{\{ secrets\.OPENVSX_PAT \}\}$/m);
+      }
     }
-    if (name === "publish-openvsx") {
-      expect(check).toMatch(/^ {10}OVSX_PAT: \$\{\{ secrets\.OPENVSX_PAT \}\}$/m);
-    }
-  });
+  );
 
   // Read quoted keys and folded scalars so a spelling change cannot hide a
   // conditional that bypasses a failed prerequisite or silently skips a gate.

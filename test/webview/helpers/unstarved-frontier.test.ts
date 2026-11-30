@@ -945,7 +945,9 @@ describe("every attempt cleans up after itself", () => {
       ).toThrow(/the real failure/);
       expect(errSpy).toHaveBeenCalledTimes(1);
       expect(errSpy.mock.calls[0]?.[0]).toMatch(/^withUnstarvedFrontier: teardown ALSO threw/);
-      expect((errSpy.mock.calls[0]?.[1] as Error).message).toMatch(/widget destroy blew up/);
+      expect((errSpy.mock.calls[0]?.[1] as Error | undefined)?.message).toMatch(
+        /widget destroy blew up/
+      );
     } finally {
       errSpy.mockRestore();
     }

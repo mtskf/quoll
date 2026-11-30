@@ -66,13 +66,13 @@ describe("gfmParser — bare-marker list items", () => {
     expect(itemAt(doc, doc.indexOf("body"))).toBeNull();
   });
 
-  it.each([
-    ["-\n  first\n\n  second"],
-    ["9. \n   first\n\n   second"],
-  ])("keeps a later blank line inside the item (%j)", (doc) => {
-    expect(itemAt(doc, doc.indexOf("first"))).toBe(`0-${doc.length}`);
-    expect(itemAt(doc, doc.indexOf("second"))).toBe(`0-${doc.length}`);
-  });
+  it.each([["-\n  first\n\n  second"], ["9. \n   first\n\n   second"]])(
+    "keeps a later blank line inside the item (%j)",
+    (doc) => {
+      expect(itemAt(doc, doc.indexOf("first"))).toBe(`0-${doc.length}`);
+      expect(itemAt(doc, doc.indexOf("second"))).toBe(`0-${doc.length}`);
+    }
+  );
 
   it("gives an incrementally reparsed item the same tree as a fresh parse", () => {
     const tail = Array.from({ length: 40 }, (_, i) => `para ${i}`).join("\n\n");

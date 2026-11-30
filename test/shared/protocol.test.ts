@@ -317,22 +317,12 @@ describe("isHostToWebview — document", () => {
     expect(isHostToWebview(rest)).toBe(false);
   });
 
-  it.each([
-    "\r",
-    "",
-    "lf",
-    "crlf",
-    "\n\n",
-    1,
-    0,
-    true,
-    null,
-    undefined,
-    {},
-    [],
-  ])("rejects invalid eol %j", (eol) => {
-    expect(isHostToWebview({ ...validDocument(), eol })).toBe(false);
-  });
+  it.each(["\r", "", "lf", "crlf", "\n\n", 1, 0, true, null, undefined, {}, []])(
+    "rejects invalid eol %j",
+    (eol) => {
+      expect(isHostToWebview({ ...validDocument(), eol })).toBe(false);
+    }
+  );
 });
 
 // ---------- isHostToWebview / document — externalEpoch + epochGeneration (S3a) ----------

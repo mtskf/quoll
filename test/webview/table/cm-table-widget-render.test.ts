@@ -457,38 +457,38 @@ describe("resource-base threading (relative in-cell images)", () => {
 });
 
 describe("table clicks in EditorView", () => {
-  it.each([
-    "cell",
-    "margin",
-  ])("a %s click uses the shifted block position on the same root", (target) => {
-    const doc = `Intro.\n\nSeparated prose.\n\n${SRC}\n\nTail.`;
-    const state = EditorState.create({
-      doc,
-      extensions: [quollMarkdownLanguage(), tableBlockField],
-    });
-    const view = settledMount({ state, parent: document.body });
-    const patch = vi.spyOn(
-      TableBlockWidget.prototype as unknown as { patchDOM: () => boolean },
-      "patchDOM"
-    );
-    const root = () => view.contentDOM.querySelector<HTMLElement>(".quoll-table-block")!;
-    try {
-      const before = root();
-      expect(before).not.toBeNull();
-      expect(view.posAtDOM(before)).toBe(doc.indexOf(SRC));
-      view.dispatch({ changes: { from: 1, insert: "new" } });
-      expect(root()).toBe(before);
-      expect(view.posAtDOM(before)).toBe(doc.indexOf(SRC) + 3);
-      expect(patch).not.toHaveBeenCalled();
-      (target === "cell" ? before.querySelector("td")! : before).click();
-      expect(view.state.selection.main.anchor).toBe(
-        3 + (target === "cell" ? doc.indexOf("alpha") : doc.indexOf(SRC))
+  it.each(["cell", "margin"])(
+    "a %s click uses the shifted block position on the same root",
+    (target) => {
+      const doc = `Intro.\n\nSeparated prose.\n\n${SRC}\n\nTail.`;
+      const state = EditorState.create({
+        doc,
+        extensions: [quollMarkdownLanguage(), tableBlockField],
+      });
+      const view = settledMount({ state, parent: document.body });
+      const patch = vi.spyOn(
+        TableBlockWidget.prototype as unknown as { patchDOM: () => boolean },
+        "patchDOM"
       );
-    } finally {
-      patch.mockRestore();
-      view.destroy();
+      const root = () => view.contentDOM.querySelector<HTMLElement>(".quoll-table-block")!;
+      try {
+        const before = root();
+        expect(before).not.toBeNull();
+        expect(view.posAtDOM(before)).toBe(doc.indexOf(SRC));
+        view.dispatch({ changes: { from: 1, insert: "new" } });
+        expect(root()).toBe(before);
+        expect(view.posAtDOM(before)).toBe(doc.indexOf(SRC) + 3);
+        expect(patch).not.toHaveBeenCalled();
+        (target === "cell" ? before.querySelector("td")! : before).click();
+        expect(view.state.selection.main.anchor).toBe(
+          3 + (target === "cell" ? doc.indexOf("alpha") : doc.indexOf(SRC))
+        );
+      } finally {
+        patch.mockRestore();
+        view.destroy();
+      }
     }
-  });
+  );
 
   // An indented (list-nested) table starts its widget at the line start but its
   // cells two columns in; the field's per-block `nodeOffset` is what closes that
@@ -496,20 +496,23 @@ describe("table clicks in EditorView", () => {
   it.each([
     ["header", "th", "A"],
     ["body", "td", "1"],
-  ] as const)("a %s cell click in a list-nested table lands on the cell content", (_which, tag, text) => {
-    const doc = "- item intro:\n\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n\nTail.";
-    const state = EditorState.create({
-      doc,
-      extensions: [quollMarkdownLanguage(), tableBlockField],
-    });
-    const view = settledMount({ state, parent: document.body });
-    try {
-      const root = view.contentDOM.querySelector<HTMLElement>(".quoll-table-block");
-      expect(root).not.toBeNull();
-      root!.querySelector<HTMLElement>(tag)!.click();
-      expect(view.state.selection.main.anchor).toBe(doc.indexOf(text));
-    } finally {
-      view.destroy();
+  ] as const)(
+    "a %s cell click in a list-nested table lands on the cell content",
+    (_which, tag, text) => {
+      const doc = "- item intro:\n\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n\nTail.";
+      const state = EditorState.create({
+        doc,
+        extensions: [quollMarkdownLanguage(), tableBlockField],
+      });
+      const view = settledMount({ state, parent: document.body });
+      try {
+        const root = view.contentDOM.querySelector<HTMLElement>(".quoll-table-block");
+        expect(root).not.toBeNull();
+        root!.querySelector<HTMLElement>(tag)!.click();
+        expect(view.state.selection.main.anchor).toBe(doc.indexOf(text));
+      } finally {
+        view.destroy();
+      }
     }
-  });
+  );
 });

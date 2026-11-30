@@ -257,23 +257,22 @@ describe("isEmptyItem", () => {
   // empty arms (Enter deletes the marker line, outdent skips the body shift)
   // would destroy that body. The `> ` case puts a QuoteMark, not the body, right
   // after the ListMark.
-  it.each([
-    "-\n  text",
-    "-\n  - child",
-    "> -\n>   text",
-  ])("is false when the item owns a continuation body (%j)", (doc) => {
-    const view = mount(doc, EditorSelection.cursor(0));
-    try {
-      // The marker `-` is the first ListMark in every doc; walk up to its item.
-      const mark = syntaxTree(view.state).resolveInner(doc.indexOf("-"), 1);
-      const item = mark.parent;
-      expect(mark.name).toBe("ListMark");
-      expect(item?.name).toBe("ListItem");
-      expect(isEmptyItem(view.state, item as NonNullable<typeof item>)).toBe(false);
-    } finally {
-      view.destroy();
+  it.each(["-\n  text", "-\n  - child", "> -\n>   text"])(
+    "is false when the item owns a continuation body (%j)",
+    (doc) => {
+      const view = mount(doc, EditorSelection.cursor(0));
+      try {
+        // The marker `-` is the first ListMark in every doc; walk up to its item.
+        const mark = syntaxTree(view.state).resolveInner(doc.indexOf("-"), 1);
+        const item = mark.parent;
+        expect(mark.name).toBe("ListMark");
+        expect(item?.name).toBe("ListItem");
+        expect(isEmptyItem(view.state, item as NonNullable<typeof item>)).toBe(false);
+      } finally {
+        view.destroy();
+      }
     }
-  });
+  );
 
   // The true side: a bare marker line that owns nothing below, including inside
   // a blockquote, mid-list, and before a blank line (`-\n\n  text` — an item may
@@ -284,19 +283,22 @@ describe("isEmptyItem", () => {
     ["> - a\n> -", 2],
     ["- a\n-\n- b", 2],
     ["-\n\n  text", 1],
-  ] as const)("is true for a bare marker line that owns nothing below (%j line %i)", (doc, lineNo) => {
-    const view = mount(doc, EditorSelection.cursor(0));
-    try {
-      const line = view.state.doc.line(lineNo);
-      const mark = syntaxTree(view.state).resolveInner(line.from + line.text.indexOf("-"), 1);
-      const item = mark.parent;
-      expect(mark.name).toBe("ListMark");
-      expect(item?.name).toBe("ListItem");
-      expect(isEmptyItem(view.state, item as NonNullable<typeof item>)).toBe(true);
-    } finally {
-      view.destroy();
+  ] as const)(
+    "is true for a bare marker line that owns nothing below (%j line %i)",
+    (doc, lineNo) => {
+      const view = mount(doc, EditorSelection.cursor(0));
+      try {
+        const line = view.state.doc.line(lineNo);
+        const mark = syntaxTree(view.state).resolveInner(line.from + line.text.indexOf("-"), 1);
+        const item = mark.parent;
+        expect(mark.name).toBe("ListMark");
+        expect(item?.name).toBe("ListItem");
+        expect(isEmptyItem(view.state, item as NonNullable<typeof item>)).toBe(true);
+      } finally {
+        view.destroy();
+      }
     }
-  });
+  );
 });
 
 describe("contentColumnOf — empty marker line", () => {
@@ -470,23 +472,21 @@ describe("bare marker emptiness — commonmark.js shape table", () => {
     expect(rows.length).toBe(756);
   });
 
-  it.each(rows)("isEmptyItem matches commonmark.js for %j", ({
-    doc,
-    markFrom,
-    markerLine,
-    empty,
-  }) => {
-    const state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
-    const tree = ensureSyntaxTree(state, state.doc.length, 10_000);
-    let item = tree?.resolveInner(markFrom, 1) ?? null;
-    while (item !== null && item.name !== "ListItem") {
-      item = item.parent;
+  it.each(rows)(
+    "isEmptyItem matches commonmark.js for %j",
+    ({ doc, markFrom, markerLine, empty }) => {
+      const state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
+      const tree = ensureSyntaxTree(state, state.doc.length, 10_000);
+      let item = tree?.resolveInner(markFrom, 1) ?? null;
+      while (item !== null && item.name !== "ListItem") {
+        item = item.parent;
+      }
+      expect(item?.from).toBe(markFrom);
+      const listItem = item as NonNullable<typeof item>;
+      expect(isEmptyItem(state, listItem)).toBe(empty);
+      if (empty) {
+        expect(classifyItemLines(state, listItem)).toEqual({ markerLine, ownLines: [] });
+      }
     }
-    expect(item?.from).toBe(markFrom);
-    const listItem = item as NonNullable<typeof item>;
-    expect(isEmptyItem(state, listItem)).toBe(empty);
-    if (empty) {
-      expect(classifyItemLines(state, listItem)).toEqual({ markerLine, ownLines: [] });
-    }
-  });
+  );
 });

@@ -250,36 +250,38 @@ describe("decoration provider contract — (iii) no decoration survives inside a
   // provider's output through arbitrate() (computeMerged). We mirror that:
   // feed provider output through the production arbitrate() with synthetic
   // zones standing in for the quollBlockReplaceZones facet regions.
-  it.each(
-    PROVIDERS
-  )("provider[%i]: arbitrate() drops every decoration overlapping a full-document zone", (_i, p) => {
-    const inline = build(p, SAMPLE_DOC, EditorSelection.single(NEUTRAL));
-    expect(specOf(inline).length).toBeGreaterThan(0); // non-vacuity: something to drop
-    const zone = [{ from: 0, to: SAMPLE_DOC.length }];
-    const arbitrated = arbitrate({ inline, exclusionZones: zone });
-    expect(overlappingZones(arbitrated, zone)).toEqual([]);
-  });
-
-  it.each(
-    PROVIDERS
-  )("provider[%i]: a targeted zone drops the overlapping decoration (count strictly decreases)", (_i, p) => {
-    const inline = build(p, SAMPLE_DOC, EditorSelection.single(NEUTRAL));
-    expect(specOf(inline).length).toBeGreaterThan(0); // self-sufficient non-vacuity
-    const first = specOf(inline)[0];
-    if (first === undefined) {
-      return; // unreachable after the assert (TS narrowing)
+  it.each(PROVIDERS)(
+    "provider[%i]: arbitrate() drops every decoration overlapping a full-document zone",
+    (_i, p) => {
+      const inline = build(p, SAMPLE_DOC, EditorSelection.single(NEUTRAL));
+      expect(specOf(inline).length).toBeGreaterThan(0); // non-vacuity: something to drop
+      const zone = [{ from: 0, to: SAMPLE_DOC.length }];
+      const arbitrated = arbitrate({ inline, exclusionZones: zone });
+      expect(overlappingZones(arbitrated, zone)).toEqual([]);
     }
-    // Straddle the first decoration by ±1 so zero-width widgets overlap too.
-    const zone = [
-      {
-        from: Math.max(0, first.from - 1),
-        to: Math.min(SAMPLE_DOC.length, first.to + 1),
-      },
-    ];
-    const arbitrated = arbitrate({ inline, exclusionZones: zone });
-    expect(overlappingZones(arbitrated, zone)).toEqual([]);
-    expect(specOf(arbitrated).length).toBeLessThan(specOf(inline).length);
-  });
+  );
+
+  it.each(PROVIDERS)(
+    "provider[%i]: a targeted zone drops the overlapping decoration (count strictly decreases)",
+    (_i, p) => {
+      const inline = build(p, SAMPLE_DOC, EditorSelection.single(NEUTRAL));
+      expect(specOf(inline).length).toBeGreaterThan(0); // self-sufficient non-vacuity
+      const first = specOf(inline)[0];
+      if (first === undefined) {
+        return; // unreachable after the assert (TS narrowing)
+      }
+      // Straddle the first decoration by ±1 so zero-width widgets overlap too.
+      const zone = [
+        {
+          from: Math.max(0, first.from - 1),
+          to: Math.min(SAMPLE_DOC.length, first.to + 1),
+        },
+      ];
+      const arbitrated = arbitrate({ inline, exclusionZones: zone });
+      expect(overlappingZones(arbitrated, zone)).toEqual([]);
+      expect(specOf(arbitrated).length).toBeLessThan(specOf(inline).length);
+    }
+  );
 
   it("negative control: overlappingZones flags an in-zone decoration before arbitration", () => {
     const raw = Decoration.set([Decoration.mark({ class: "x" }).range(5, 9)]);
@@ -317,30 +319,31 @@ describe("decoration provider contract — (iv) reveal obeys the any-selection r
     return null;
   }
 
-  it.each(
-    PROVIDERS
-  )("provider[%i]: a non-intersecting extra cursor neither suppresses nor adds reveal", (_i, p) => {
-    const baseline = specOf(build(p, SAMPLE_DOC, EditorSelection.single(NEUTRAL)));
-    const near = findRevealingCaret(p, baseline);
-    if (near === null) {
-      // Genuinely selection-insensitive: selecting the whole doc also leaves
-      // output unchanged (else the scan missed a reveal). N/A for (iv).
-      const all = specOf(build(p, SAMPLE_DOC, EditorSelection.single(0, SAMPLE_DOC.length)));
-      expect(all).toEqual(baseline);
-      return;
+  it.each(PROVIDERS)(
+    "provider[%i]: a non-intersecting extra cursor neither suppresses nor adds reveal",
+    (_i, p) => {
+      const baseline = specOf(build(p, SAMPLE_DOC, EditorSelection.single(NEUTRAL)));
+      const near = findRevealingCaret(p, baseline);
+      if (near === null) {
+        // Genuinely selection-insensitive: selecting the whole doc also leaves
+        // output unchanged (else the scan missed a reveal). N/A for (iv).
+        const all = specOf(build(p, SAMPLE_DOC, EditorSelection.single(0, SAMPLE_DOC.length)));
+        expect(all).toEqual(baseline);
+        return;
+      }
+      const nearSpec = specOf(build(p, SAMPLE_DOC, EditorSelection.single(near)));
+      expect(nearSpec).not.toEqual(baseline); // sanity: near genuinely reveals
+
+      // Multi-cursor with the NON-intersecting NEUTRAL caret as the MAIN range
+      // and `near` secondary. A provider keying on selection.main, or using
+      // `.every` instead of `.some`, diverges from nearSpec here.
+      const multi = multiCursorMainAt(NEUTRAL, near);
+      const multiSpec = specOf(build(p, SAMPLE_DOC, multi));
+
+      expect(multiSpec).toEqual(nearSpec); // a far caret does not change the reveal
+      expect(multiSpec).not.toEqual(baseline); // the near caret among many DOES reveal
     }
-    const nearSpec = specOf(build(p, SAMPLE_DOC, EditorSelection.single(near)));
-    expect(nearSpec).not.toEqual(baseline); // sanity: near genuinely reveals
-
-    // Multi-cursor with the NON-intersecting NEUTRAL caret as the MAIN range
-    // and `near` secondary. A provider keying on selection.main, or using
-    // `.every` instead of `.some`, diverges from nearSpec here.
-    const multi = multiCursorMainAt(NEUTRAL, near);
-    const multiSpec = specOf(build(p, SAMPLE_DOC, multi));
-
-    expect(multiSpec).toEqual(nearSpec); // a far caret does not change the reveal
-    expect(multiSpec).not.toEqual(baseline); // the near caret among many DOES reveal
-  });
+  );
 
   it("negative control: an ALL-ranges-must-intersect provider violates the any-selection rule", () => {
     // Synthetic provider with the classic multi-cursor bug: reveals only when

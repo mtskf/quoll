@@ -259,30 +259,38 @@ describe("host-session-core: applyEditSettled drain", () => {
   it.each([
     ["byte-identical", "a\nb", "a\nb"],
     ["EOL-equivalent", "a\nb", "a\r\nb"],
-  ])("post-dispose readonly DRAIN with the stash already in the observed text stays silent (%s)", (_name, text, observed) => {
-    const r = core.transition(
-      lockedWithStash(observed, text, { disposed: true }),
-      settled({ canWrite: false, currentContent: observed })
-    );
-    expect(r.effects).toEqual([]);
-  });
+  ])(
+    "post-dispose readonly DRAIN with the stash already in the observed text stays silent (%s)",
+    (_name, text, observed) => {
+      const r = core.transition(
+        lockedWithStash(observed, text, { disposed: true }),
+        settled({ canWrite: false, currentContent: observed })
+      );
+      expect(r.effects).toEqual([]);
+    }
+  );
 
   it.each([
     [{ kind: "refused" }, "the preceding save was refused"],
     [{ kind: "constructThrew", message: "construct!" }, "the preceding save failed (construct!)"],
     [{ kind: "applyThrew", message: "apply!" }, "the preceding save failed (apply!)"],
     [{ kind: "rejected", message: "reject!" }, "the preceding save failed (reject!)"],
-  ] as const)("post-dispose failed settlement rescues distinct stash once for every failure outcome %#", (outcome, reason) => {
-    const r = core.transition(
-      lockedWithStash("first", "later", { disposed: true }),
-      settled({ outcome, currentContent: "first" })
-    );
-    expect(r.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual([
-      { type: "rescueUnsavedDraft", content: "later", reason },
-    ]);
-    expect(r.effects.some((e) => e.type === "showError" || e.type === "postDocument")).toBe(false);
-    expect(r.state.pendingEdit).toBeNull();
-  });
+  ] as const)(
+    "post-dispose failed settlement rescues distinct stash once for every failure outcome %#",
+    (outcome, reason) => {
+      const r = core.transition(
+        lockedWithStash("first", "later", { disposed: true }),
+        settled({ outcome, currentContent: "first" })
+      );
+      expect(r.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual([
+        { type: "rescueUnsavedDraft", content: "later", reason },
+      ]);
+      expect(r.effects.some((e) => e.type === "showError" || e.type === "postDocument")).toBe(
+        false
+      );
+      expect(r.state.pendingEdit).toBeNull();
+    }
+  );
 
   it("non-ok plus divergence chooses the non-ok reason", () => {
     const r = core.transition(
@@ -348,15 +356,23 @@ describe("host-session-core: applyEditSettled drain", () => {
       { currentContent: null, divergedAfterApply: true },
       "the preceding write did not leave the intended text in the document",
     ],
-  ] as const)("post-dispose undrainable successful settlement rescues once without changing external winner %#", (over, reason) => {
-    const r = core.transition(lockedWithStash("first", "later", { disposed: true }), settled(over));
-    expect(r.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual([
-      { type: "rescueUnsavedDraft", content: "later", reason },
-    ]);
-    expect(r.effects.some((e) => e.type === "showError" || e.type === "postDocument")).toBe(false);
-    expect(r.state.pendingEdit).toBeNull();
-    expect(r.state.lastAppliedDocVersion).toBe(2);
-  });
+  ] as const)(
+    "post-dispose undrainable successful settlement rescues once without changing external winner %#",
+    (over, reason) => {
+      const r = core.transition(
+        lockedWithStash("first", "later", { disposed: true }),
+        settled(over)
+      );
+      expect(r.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual([
+        { type: "rescueUnsavedDraft", content: "later", reason },
+      ]);
+      expect(r.effects.some((e) => e.type === "showError" || e.type === "postDocument")).toBe(
+        false
+      );
+      expect(r.state.pendingEdit).toBeNull();
+      expect(r.state.lastAppliedDocVersion).toBe(2);
+    }
+  );
 
   it("missing in-flight baseline takes the unobserved reason", () => {
     const r = core.transition(
@@ -402,69 +418,69 @@ describe("host-session-core: applyEditSettled drain", () => {
     [{ kind: "applyThrew", message: "apply!" }, "the preceding save failed (apply!)"],
     [{ kind: "rejected", message: "reject!" }, "the preceding save failed (reject!)"],
   ] as const;
-  it.each([
-    "plain",
-    "drain",
-  ] as const)("post-dispose %s final write follows one rescue rule", (kind) => {
-    const state = finalWrite(kind);
-    for (const [outcome, reason] of failures) {
-      for (const observed of ["other", null]) {
-        const event = settled({ outcome, currentContent: observed });
-        const first = core.transition(state, event);
-        expect(first.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual([
+  it.each(["plain", "drain"] as const)(
+    "post-dispose %s final write follows one rescue rule",
+    (kind) => {
+      const state = finalWrite(kind);
+      for (const [outcome, reason] of failures) {
+        for (const observed of ["other", null]) {
+          const event = settled({ outcome, currentContent: observed });
+          const first = core.transition(state, event);
+          expect(first.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual([
+            { type: "rescueUnsavedDraft", content: "later", reason },
+          ]);
+          expect(first.effects.some((e) => e.type === "showError")).toBe(false);
+          expect(first.state.inFlightContent).toBeNull();
+          expect(
+            core.transition(first.state, event).effects.some((e) => e.type === "rescueUnsavedDraft")
+          ).toBe(false);
+        }
+        const result = core.transition(state, settled({ outcome, currentContent: "later" }));
+        expect(result.effects.some((e) => e.type === "rescueUnsavedDraft")).toBe(false);
+        expect(result.effects.some((e) => e.type === "showError")).toBe(true);
+      }
+      const eolState = { ...state, inFlightContent: "la\nter" };
+      for (const [outcome] of failures) {
+        const result = core.transition(eolState, settled({ outcome, currentContent: "la\r\nter" }));
+        expect(result.effects.some((e) => e.type === "rescueUnsavedDraft")).toBe(false);
+        expect(result.effects.some((e) => e.type === "showError")).toBe(true);
+      }
+      expect(core.transition(state, settled({ currentContent: "later" })).effects).toEqual([]);
+      expect(core.transition(state, settled({ currentContent: "other" })).effects).toEqual([]);
+      for (const [currentContent, divergedAfterApply, reason] of [
+        [null, false, "the preceding save completed but Quoll could not verify the document"],
+        ["other", true, "the preceding write did not leave the intended text in the document"],
+      ] as const) {
+        const result = core.transition(state, settled({ currentContent, divergedAfterApply }));
+        expect(result.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual([
           { type: "rescueUnsavedDraft", content: "later", reason },
         ]);
-        expect(first.effects.some((e) => e.type === "showError")).toBe(false);
-        expect(first.state.inFlightContent).toBeNull();
-        expect(
-          core.transition(first.state, event).effects.some((e) => e.type === "rescueUnsavedDraft")
-        ).toBe(false);
+        expect(result.effects.some((e) => e.type === "showError")).toBe(false);
       }
-      const result = core.transition(state, settled({ outcome, currentContent: "later" }));
-      expect(result.effects.some((e) => e.type === "rescueUnsavedDraft")).toBe(false);
-      expect(result.effects.some((e) => e.type === "showError")).toBe(true);
+      for (const [currentContent, shouldRescue] of [
+        [null, true],
+        ["other", true],
+        ["later", false],
+      ] as const) {
+        const recovered = core.transition(state, {
+          type: "settlementTransitionFailed",
+          settledVersion: 6,
+          currentContent,
+        });
+        expect(recovered.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual(
+          shouldRescue
+            ? [
+                {
+                  type: "rescueUnsavedDraft",
+                  content: "later",
+                  reason: "an internal error interrupted the preceding save",
+                },
+              ]
+            : []
+        );
+      }
     }
-    const eolState = { ...state, inFlightContent: "la\nter" };
-    for (const [outcome] of failures) {
-      const result = core.transition(eolState, settled({ outcome, currentContent: "la\r\nter" }));
-      expect(result.effects.some((e) => e.type === "rescueUnsavedDraft")).toBe(false);
-      expect(result.effects.some((e) => e.type === "showError")).toBe(true);
-    }
-    expect(core.transition(state, settled({ currentContent: "later" })).effects).toEqual([]);
-    expect(core.transition(state, settled({ currentContent: "other" })).effects).toEqual([]);
-    for (const [currentContent, divergedAfterApply, reason] of [
-      [null, false, "the preceding save completed but Quoll could not verify the document"],
-      ["other", true, "the preceding write did not leave the intended text in the document"],
-    ] as const) {
-      const result = core.transition(state, settled({ currentContent, divergedAfterApply }));
-      expect(result.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual([
-        { type: "rescueUnsavedDraft", content: "later", reason },
-      ]);
-      expect(result.effects.some((e) => e.type === "showError")).toBe(false);
-    }
-    for (const [currentContent, shouldRescue] of [
-      [null, true],
-      ["other", true],
-      ["later", false],
-    ] as const) {
-      const recovered = core.transition(state, {
-        type: "settlementTransitionFailed",
-        settledVersion: 6,
-        currentContent,
-      });
-      expect(recovered.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual(
-        shouldRescue
-          ? [
-              {
-                type: "rescueUnsavedDraft",
-                content: "later",
-                reason: "an internal error interrupted the preceding save",
-              },
-            ]
-          : []
-      );
-    }
-  });
+  );
 
   it("post-dispose no-op drain does not rescue", () => {
     const disposed = core.transition(lockedWithStash("first", "first"), { type: "disposed" }).state;
@@ -1685,29 +1701,27 @@ describe("host-session-core: settlementTransitionFailed (write-lock recovery)", 
     expect(r.effects.some((e) => e.type === "showError")).toBe(true);
   });
 
-  it.each([
-    null,
-    "other",
-    "edit1",
-    "edit1\r\nnext",
-  ])("post-dispose transition failure without stash rescues only an unobserved in-flight target (%s)", (observed) => {
-    const state = afterDispose({ inFlightContent: "edit1\nnext" });
-    const result = core.transition(state, { ...recovery(6), currentContent: observed });
-    const shouldRescue = observed === null || observed === "other" || observed === "edit1";
-    expect(result.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual(
-      shouldRescue
-        ? [
-            {
-              type: "rescueUnsavedDraft",
-              content: "edit1\nnext",
-              reason: "an internal error interrupted the preceding save",
-            },
-          ]
-        : []
-    );
-    expect(result.effects.some((e) => e.type === "showError")).toBe(!shouldRescue);
-    expect(result.state.inFlightContent).toBeNull();
-  });
+  it.each([null, "other", "edit1", "edit1\r\nnext"])(
+    "post-dispose transition failure without stash rescues only an unobserved in-flight target (%s)",
+    (observed) => {
+      const state = afterDispose({ inFlightContent: "edit1\nnext" });
+      const result = core.transition(state, { ...recovery(6), currentContent: observed });
+      const shouldRescue = observed === null || observed === "other" || observed === "edit1";
+      expect(result.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual(
+        shouldRescue
+          ? [
+              {
+                type: "rescueUnsavedDraft",
+                content: "edit1\nnext",
+                reason: "an internal error interrupted the preceding save",
+              },
+            ]
+          : []
+      );
+      expect(result.effects.some((e) => e.type === "showError")).toBe(!shouldRescue);
+      expect(result.state.inFlightContent).toBeNull();
+    }
+  );
 
   it("POST-DISPOSE with no stash still toasts the internal error, without claiming a loss", () => {
     const toast = core
@@ -2003,28 +2017,27 @@ describe("Edit id (settledEditId on every Document)", () => {
 });
 
 describe("host-session-core: Markdown text admission", () => {
-  it.each([
-    "[x](javascript:alert(1))",
-    "![x](data:image/svg+xml,test)",
-    "---\ntitle: unfinished",
-  ])("applies %j directly and from the latest stash, then settles normally", (content) => {
-    const direct = core.transition(base(), edit({ content }));
-    expect(direct.effects).toEqual([{ type: "applyEdit", content, baseDocVersion: 1 }]);
-    const first = core.transition(base(), edit({ content: "first" }));
-    const stashed = core.transition(first.state, edit({ content, editId: 2 }));
-    const drained = core.transition(stashed.state, settled({ currentContent: "first" }));
-    expect(drained.effects).toEqual([{ type: "applyEdit", content, baseDocVersion: 2 }]);
-    const done = core.transition(
-      drained.state,
-      settled({ settledVersion: 3, currentContent: content })
-    );
-    expect(done.effects).toEqual([pDoc(3, 0, 2)]);
-    expect(done.state.pendingEdit).toBeNull();
-    expect(isWriteLockHeld(done.state)).toBe(false);
-    expect(
-      core.transition(done.state, { type: "ready", documentVersion: 3, lineageSince: 3 }).effects
-    ).toEqual([pDoc(3, 0, 2)]);
-  });
+  it.each(["[x](javascript:alert(1))", "![x](data:image/svg+xml,test)", "---\ntitle: unfinished"])(
+    "applies %j directly and from the latest stash, then settles normally",
+    (content) => {
+      const direct = core.transition(base(), edit({ content }));
+      expect(direct.effects).toEqual([{ type: "applyEdit", content, baseDocVersion: 1 }]);
+      const first = core.transition(base(), edit({ content: "first" }));
+      const stashed = core.transition(first.state, edit({ content, editId: 2 }));
+      const drained = core.transition(stashed.state, settled({ currentContent: "first" }));
+      expect(drained.effects).toEqual([{ type: "applyEdit", content, baseDocVersion: 2 }]);
+      const done = core.transition(
+        drained.state,
+        settled({ settledVersion: 3, currentContent: content })
+      );
+      expect(done.effects).toEqual([pDoc(3, 0, 2)]);
+      expect(done.state.pendingEdit).toBeNull();
+      expect(isWriteLockHeld(done.state)).toBe(false);
+      expect(
+        core.transition(done.state, { type: "ready", documentVersion: 3, lineageSince: 3 }).effects
+      ).toEqual([pDoc(3, 0, 2)]);
+    }
+  );
 });
 
 describe("host-session-core: Markdown storage settlements", () => {

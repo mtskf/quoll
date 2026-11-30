@@ -833,37 +833,37 @@ describe("cm edit-sync — un-acked bytes keep a carrier (demotion + refusal hol
     it.each([
       { name: "a new generation", epoch: 0, generation: 2 },
       { name: "a foreign epoch advance", epoch: 1, generation: 1 },
-    ])("$name: the same (content, base) typed on the new lineage is posted", ({
-      epoch,
-      generation,
-    }) => {
-      // The new lineage restarts at the SAME version with the SAME text, and the
-      // user types the same character again — captured while the gate is shut so
-      // that it reaches the wire through the drain. Nothing remembers how the
-      // old lineage answered those bytes: the only memory is the mark on a
-      // demoted buffer, and a new capture replaces the buffer whole.
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const info = vi.spyOn(console, "info").mockImplementation(() => {});
-      try {
-        let blocked = false;
-        const s = postedSx({ blockPost: () => blocked });
-        s.setDoc("s"); // the reseed
-        s.sync.onHostSnapshot(1, true, epoch, generation, "s");
-        s.sync.onReducerCommit(false);
-        expect(s.posted.length).toBe(1);
-        blocked = true;
-        s.type("sx"); // gate shut → buffered, stamped with the NEW lineage
-        blocked = false;
-        s.sync.onReducerCommit(false);
-        expect(s.posted).toEqual([
-          { content: "sx", baseDocVersion: 1 },
-          { content: "sx", baseDocVersion: 1 },
-        ]);
-      } finally {
-        warn.mockRestore();
-        info.mockRestore();
+    ])(
+      "$name: the same (content, base) typed on the new lineage is posted",
+      ({ epoch, generation }) => {
+        // The new lineage restarts at the SAME version with the SAME text, and the
+        // user types the same character again — captured while the gate is shut so
+        // that it reaches the wire through the drain. Nothing remembers how the
+        // old lineage answered those bytes: the only memory is the mark on a
+        // demoted buffer, and a new capture replaces the buffer whole.
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const info = vi.spyOn(console, "info").mockImplementation(() => {});
+        try {
+          let blocked = false;
+          const s = postedSx({ blockPost: () => blocked });
+          s.setDoc("s"); // the reseed
+          s.sync.onHostSnapshot(1, true, epoch, generation, "s");
+          s.sync.onReducerCommit(false);
+          expect(s.posted.length).toBe(1);
+          blocked = true;
+          s.type("sx"); // gate shut → buffered, stamped with the NEW lineage
+          blocked = false;
+          s.sync.onReducerCommit(false);
+          expect(s.posted).toEqual([
+            { content: "sx", baseDocVersion: 1 },
+            { content: "sx", baseDocVersion: 1 },
+          ]);
+        } finally {
+          warn.mockRestore();
+          info.mockRestore();
+        }
       }
-    });
+    );
   });
 });
 

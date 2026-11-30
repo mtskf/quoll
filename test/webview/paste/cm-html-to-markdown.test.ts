@@ -832,34 +832,40 @@ describe("htmlToMarkdown — emittedMarkdownSyntax discriminator", () => {
     ["a thematic break", "<hr>", "\\- \\[ \\] task\n\n---"],
     ["a table", "<table><tr><td>c</td></tr></table>", "\\- \\[ \\] task\n\n| c |\n| --- |"],
     ["a blockquote with text", "<blockquote>q</blockquote>", "\\- \\[ \\] task\n\n> q"],
-  ])("stays true for %s beside the same plain text (the emptiness guard must not over-reach)", (_label, rich, expected) => {
-    // The other half of the guard above: making every container non-rich would
-    // satisfy the empty cases and silently stop rich clipboards converting at all.
-    // <hr> is the one construct that carries no text yet is real syntax, so its row
-    // is what would catch a future edit routing it through hasVisibleContent. The
-    // <table> row does NOT pin that — its cell holds "c", so it passes the
-    // predicate either way; what it pins is that a table with cell TEXT stays rich.
-    // The text-free grid, which is the shape the predicate actually decides, has
-    // its own two tests below.
-    const result = htmlToMarkdown(`<div>- [ ] task</div>${rich}`);
-    expect(result?.emittedMarkdownSyntax).toBe(true);
-    expect(result?.markdown).toBe(expected);
-  });
+  ])(
+    "stays true for %s beside the same plain text (the emptiness guard must not over-reach)",
+    (_label, rich, expected) => {
+      // The other half of the guard above: making every container non-rich would
+      // satisfy the empty cases and silently stop rich clipboards converting at all.
+      // <hr> is the one construct that carries no text yet is real syntax, so its row
+      // is what would catch a future edit routing it through hasVisibleContent. The
+      // <table> row does NOT pin that — its cell holds "c", so it passes the
+      // predicate either way; what it pins is that a table with cell TEXT stays rich.
+      // The text-free grid, which is the shape the predicate actually decides, has
+      // its own two tests below.
+      const result = htmlToMarkdown(`<div>- [ ] task</div>${rich}`);
+      expect(result?.emittedMarkdownSyntax).toBe(true);
+      expect(result?.markdown).toBe(expected);
+    }
+  );
 
   it.each([
     ["a blockquote", "<blockquote><hr></blockquote>", "\\- \\[ \\] task\n\n> ---"],
     ["a list item", "<ul><li><hr></li></ul>", "\\- \\[ \\] task\n\n- ---"],
-  ])("keeps %s whose only child is an <hr> (a source with no text still renders)", (_label, rich, expected) => {
-    // The predicate's other failure direction: deciding on TEXT alone dropped these
-    // outright — content loss, and for an HTML-only clipboard nothing downstream
-    // carries the rule. `<hr>` is the one text-free source element this converter
-    // turns into something a reader SEES, so it is the whole of the exception — a
-    // text-free <table> also emits from no text, and stays outside the clause
-    // deliberately (the spacer-grid tests below).
-    const result = htmlToMarkdown(`<div>- [ ] task</div>${rich}`);
-    expect(result?.emittedMarkdownSyntax).toBe(true);
-    expect(result?.markdown).toBe(expected);
-  });
+  ])(
+    "keeps %s whose only child is an <hr> (a source with no text still renders)",
+    (_label, rich, expected) => {
+      // The predicate's other failure direction: deciding on TEXT alone dropped these
+      // outright — content loss, and for an HTML-only clipboard nothing downstream
+      // carries the rule. `<hr>` is the one text-free source element this converter
+      // turns into something a reader SEES, so it is the whole of the exception — a
+      // text-free <table> also emits from no text, and stays outside the clause
+      // deliberately (the spacer-grid tests below).
+      const result = htmlToMarkdown(`<div>- [ ] task</div>${rich}`);
+      expect(result?.emittedMarkdownSyntax).toBe(true);
+      expect(result?.markdown).toBe(expected);
+    }
+  );
 
   it.each([
     // The W3 controls: when the <hr> is a DIRECT child (blockquote) or under a SINGLE
@@ -973,11 +979,14 @@ describe("htmlToMarkdown — emittedMarkdownSyntax discriminator", () => {
       "<blockquote><blockquote><table><tr><td><hr></td></tr></table></blockquote></blockquote>",
       "\\- \\[ \\] task\n\n> > |  |\n> > | --- |",
     ],
-  ])("does not relabel %s rich (compositional wrapper richness), but still emits its grid", (_label, wrapped, expected) => {
-    const result = htmlToMarkdown(`<div>- [ ] task</div>${wrapped}`);
-    expect(result?.emittedMarkdownSyntax).toBe(false);
-    expect(result?.markdown).toBe(expected);
-  });
+  ])(
+    "does not relabel %s rich (compositional wrapper richness), but still emits its grid",
+    (_label, wrapped, expected) => {
+      const result = htmlToMarkdown(`<div>- [ ] task</div>${wrapped}`);
+      expect(result?.emittedMarkdownSyntax).toBe(false);
+      expect(result?.markdown).toBe(expected);
+    }
+  );
 
   it("keeps rich siblings around a nested spacer wrapper", () => {
     const result = htmlToMarkdown(

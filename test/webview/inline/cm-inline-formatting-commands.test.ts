@@ -337,12 +337,15 @@ describe("computeInlineFormat — code keeps the whole selection", () => {
   it.each([
     ["its inner text", 1, 4],
     ["the whole span", 0, 5],
-  ])("leaves backticks inside a fenced block with a blank line alone when %s is selected", (_, start, end) => {
-    const doc = "```\nx\n\n`foo`\n```";
-    const at = doc.indexOf("`foo`");
-    const r = applyFormat(doc, { anchor: at + start, head: at + end }, "code");
-    expect(r.doc).toBe(doc);
-  });
+  ])(
+    "leaves backticks inside a fenced block with a blank line alone when %s is selected",
+    (_, start, end) => {
+      const doc = "```\nx\n\n`foo`\n```";
+      const at = doc.indexOf("`foo`");
+      const r = applyFormat(doc, { anchor: at + start, head: at + end }, "code");
+      expect(r.doc).toBe(doc);
+    }
+  );
 
   it("leaves a selection across blockquote lines alone, since the quote mark would sit inside the span", () => {
     const doc = "> alpha\n> beta";

@@ -40,21 +40,21 @@ describe("codeReferenceFileExistsWithinRoot", () => {
     );
   });
 
-  it.each([
-    "linked-out.ts",
-    path.join("linked-dir", "secret.ts"),
-  ])("warns and rejects %s outside the root", async (name) => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const target = uri(path.join(root.fsPath, name));
-    expect(await codeReferenceFileExistsWithinRoot(target, root)).toBe(false);
-    expect(warn).toHaveBeenCalledWith(
-      "[quoll] code-reference rejected: real path escapes workspace root",
-      {
-        target: target.fsPath,
-        root: root.fsPath,
-      }
-    );
-  });
+  it.each(["linked-out.ts", path.join("linked-dir", "secret.ts")])(
+    "warns and rejects %s outside the root",
+    async (name) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const target = uri(path.join(root.fsPath, name));
+      expect(await codeReferenceFileExistsWithinRoot(target, root)).toBe(false);
+      expect(warn).toHaveBeenCalledWith(
+        "[quoll] code-reference rejected: real path escapes workspace root",
+        {
+          target: target.fsPath,
+          root: root.fsPath,
+        }
+      );
+    }
+  );
 
   it("rejects a missing file quietly", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);

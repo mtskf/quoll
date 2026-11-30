@@ -101,8 +101,8 @@ describe("FrontmatterBlockWidget — DOM structure (a11y, read-only)", () => {
     expect(dl).not.toBeNull();
     expect(dl?.querySelectorAll("dt")).toHaveLength(2);
     expect(dl?.querySelectorAll("dd")).toHaveLength(2);
-    expect((dl?.querySelector("dt") as HTMLElement).textContent).toBe("title");
-    expect((dl?.querySelectorAll("dd")[0] as HTMLElement).textContent).toBe("x");
+    expect(dl?.querySelector("dt")?.textContent).toBe("title");
+    expect(dl?.querySelectorAll("dd")[0]?.textContent).toBe("x");
   });
 
   it("carries an aria-description hinting the caret-reveal edit affordance when writable (a11y M3)", () => {

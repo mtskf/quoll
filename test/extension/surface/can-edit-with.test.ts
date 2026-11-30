@@ -46,22 +46,19 @@ describe("canEditWith", () => {
     }
   });
 
-  it.each([
-    "git",
-    "vscode-vfs",
-    "output",
-    "https",
-    "vscode-userdata",
-  ])("rejects non-file scheme %s", (scheme) => {
-    const result = canEditWith(
-      { uri: { scheme, path: "/foo.md" }, languageId: "markdown" },
-      writable
-    );
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toContain(scheme);
+  it.each(["git", "vscode-vfs", "output", "https", "vscode-userdata"])(
+    "rejects non-file scheme %s",
+    (scheme) => {
+      const result = canEditWith(
+        { uri: { scheme, path: "/foo.md" }, languageId: "markdown" },
+        writable
+      );
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.reason).toContain(scheme);
+      }
     }
-  });
+  );
 
   it("rejects non-markdown documents (txt, plaintext)", () => {
     const result = canEditWith(
