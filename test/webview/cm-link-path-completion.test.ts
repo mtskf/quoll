@@ -183,15 +183,25 @@ it("makes no request in a read-only document", async () => {
 it.each([
   ["sub%20dir/", "sub dir/"],
   ["literal%2523/", "literal%23/"],
-  ["50%off/", "50%off/"],
 ])("decodes the typed directory %j once", async (raw, dir) => {
   const completion = setup();
   const pending = completion.query(`[x](${raw}`);
   expect(completion.requests.map((request) => request.dir)).toEqual([dir]);
   completion.reply([textFile, { name: "literal #.md", kind: "file" }]);
-  expect((await pending)?.options.map(({ label }) => label)).toEqual(
-    raw === "50%off/" ? ["prose.md"] : ["prose.md", "literal #.md"]
-  );
+  expect((await pending)?.options.map(({ label }) => label)).toEqual(["prose.md", "literal #.md"]);
+});
+
+// The click path decodes the whole path at once and falls back to raw text on
+// a malformed escape, so a bad escape anywhere in the path (typed prefix or
+// preserved suffix) would retarget the inserted name.
+it.each([
+  ["[x](50%off/", "[x](50%off/".length],
+  ["[x](pr/readme%off.md)", "[x](pr".length],
+])("offers nothing when %j has a malformed escape in its path", async (doc, pos) => {
+  const completion = setup();
+  const pending = completion.query(doc, false, pos);
+  expect(completion.requests).toHaveLength(0);
+  expect(await pending).toBeNull();
 });
 
 it("drops unknown, superseded, and timed-out replies", async () => {

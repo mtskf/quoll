@@ -34,6 +34,15 @@ function percentDecode(path: string): string {
   }
 }
 
+function decodesCleanly(path: string): boolean {
+  try {
+    decodeURIComponent(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function encodeName(name: string): string {
   return name.replace(
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Encode control bytes along with Markdown and URL delimiters.
@@ -93,6 +102,9 @@ function pathAt(state: EditorState, pos: number) {
     // Encoded separators and empty segments resolve differently in the
     // renderer, the click path and Uri.joinPath, so offer nothing for them.
     /%2f|\/\//i.test(href.split("#", 1)[0]) ||
+    // The click path decodes the whole path at once and keeps it raw on a
+    // malformed escape, so one bad escape anywhere would retarget every name.
+    !decodesCleanly(href.split("#", 1)[0]) ||
     (path !== "" && classifyLinkTarget(path).kind !== "workspace")
   ) {
     return null;
@@ -176,8 +188,7 @@ function canInsert(path: Path, entry: DirectoryEntry, encodedName: string): bool
   }
   const href = path.encodedDir + encodedName;
   const expected = path.dir + entry.name + (directory ? "/" : "");
-  // A malformed escape in the typed directory forces the click path to keep
-  // every percent escape raw. Only offer names that still round-trip.
+  // Only offer names that round-trip through the click path's single decode.
   return (
     percentDecode(href) === expected &&
     classifyLinkTarget(href).kind === "workspace" &&
