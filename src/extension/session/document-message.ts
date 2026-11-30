@@ -93,7 +93,7 @@ export function buildImageWriteResultMessage(
 
 export function buildDirectoryListingMessage(
   requestId: string,
-  entries: DirectoryEntry[]
+  entries: DirectoryEntry[] | null
 ): DirectoryListingMessage {
   return { protocol: PROTOCOL_VERSION, type: "directory-listing", requestId, entries };
 }

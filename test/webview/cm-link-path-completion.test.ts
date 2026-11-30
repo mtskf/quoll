@@ -13,12 +13,17 @@ import { Compartment, EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { expect, it, vi } from "vitest";
 import { decodeMarkdownDestination } from "../../src/markdown/url-decode.js";
-import type { DirectoryEntry, ListDirectoryMessage } from "../../src/shared/protocol.js";
+import {
+  type DirectoryEntry,
+  type ListDirectoryMessage,
+  PROTOCOL_VERSION,
+} from "../../src/shared/protocol.js";
 import { quollResourceBaseUri } from "../../src/webview/cm/image/resource-base.js";
 import { quollLinkCompletion } from "../../src/webview/cm/link-anchor-completion.js";
 import { createLinkPathCompletion } from "../../src/webview/cm/link-path-completion.js";
 import { classifyLinkTarget } from "../../src/webview/cm/link-target.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
+import { subscribeToHost } from "../../src/webview/host.js";
 import { settledView } from "./helpers/settled-view.js";
 
 const resourceBase = quollResourceBaseUri.of("https://webview.example/ws/notes/doc.md");
@@ -81,6 +86,39 @@ it("allows image completion in a document subfolder but blocks sibling folders",
   }
   expect((await outside)?.options.map(({ label }) => label) ?? []).toEqual([]);
   expect(completion.requests.map(({ dir }) => dir)).toEqual(["assets/"]);
+});
+
+it.each([
+  "![](assets?draft/pi|)",
+  "![](pr|o/picture.JPEG?draft)",
+  "[x](pr|ojects%2Freadme.md)",
+  "[x](projects%2fpr|)",
+  "[x](pr|ojects/sub%2freadme.md",
+])("makes no request for a query delimiter or encoded separator in %j", async (marked) => {
+  const completion = setup();
+  try {
+    const pending = completion.query(marked.replace("|", ""), false, marked.indexOf("|"));
+    expect(completion.requests).toHaveLength(0);
+    expect(await pending).toBeNull();
+  } finally {
+    completion.dispose();
+  }
+});
+
+it.each([")", ""])("checks the preserved image suffix with closing text %j", async (close) => {
+  const completion = setup();
+  try {
+    const pending = completion.query(
+      `![](pro/../../assets/picture.JPEG${close}`,
+      false,
+      "![](pr".length
+    );
+    expect(completion.requests.map(({ dir }) => dir)).toEqual([""]);
+    completion.reply([{ name: "proposals", kind: "directory" }]);
+    expect((await pending)?.options).toEqual([]);
+  } finally {
+    completion.dispose();
+  }
 });
 
 it.each([
@@ -223,6 +261,41 @@ it("retries after a timeout on the next basename edit and discards the late repl
     view.destroy();
     completion.dispose();
     vi.useRealTimers();
+  }
+});
+
+it("retries a null directory reply on the next basename edit and applies the fresh listing", async () => {
+  const completion = setup();
+  const view = mount("[x](", completion);
+  const unsubscribe = subscribeToHost((message) => {
+    if (message.type === "directory-listing") {
+      completion.resolve(message.requestId, message.entries);
+    }
+  });
+  try {
+    type(view, "p");
+    await vi.waitFor(() => expect(completion.requests).toHaveLength(1));
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          protocol: PROTOCOL_VERSION,
+          type: "directory-listing",
+          requestId: completion.requests[0].requestId,
+          entries: null,
+        },
+      })
+    );
+    await vi.waitFor(() => expect(completionStatus(view.state)).toBeNull());
+
+    type(view, "r");
+    await vi.waitFor(() => expect(completion.requests.map(({ dir }) => dir)).toEqual(["", ""]));
+    completion.reply([textFile]);
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+    expect(view.state.doc.toString()).toBe("[x](prose.md");
+  } finally {
+    unsubscribe();
+    view.destroy();
+    completion.dispose();
   }
 });
 
@@ -396,6 +469,43 @@ it("refuses a file choice when a directory suffix appears before apply", async (
   }
 });
 
+it("accepts literal question marks in encoded image paths", async () => {
+  const completion = setup();
+  const doc = "![](assets%3Fdraft/pi)";
+  const view = mount(doc, completion);
+  try {
+    view.dispatch({ selection: { anchor: doc.length - 1 } });
+    await open(view, completion, [{ name: "picture?draft.JPEG", kind: "file" }]);
+    expect(completion.requests.map(({ dir }) => dir)).toEqual(["assets?draft/"]);
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+    expect(view.state.doc.toString()).toBe("![](assets%3Fdraft/picture%3Fdraft.JPEG)");
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
+
+it("rechecks the full image path when a cached directory choice is applied", async () => {
+  const completion = setup();
+  const doc = "![](pr/picture.JPEG)";
+  const view = mount(doc, completion);
+  try {
+    const pos = "![](pr".length;
+    view.dispatch({ selection: { anchor: pos } });
+    await open(view, completion, [{ name: "proposals", kind: "directory" }]);
+    const option = selectedCompletion(view.state);
+    if (!option || typeof option.apply !== "function") {
+      throw new Error("Expected a directory completion with a custom apply callback");
+    }
+    view.dispatch({ changes: { from: pos, insert: "/../.." }, selection: { anchor: pos } });
+    option.apply(view, option, "![](".length, pos);
+    expect(view.state.doc.toString()).toBe("![](pr/../../picture.JPEG)");
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
+
 it.each(["~~", "==", "**"])(
   "preserves the closing %s delimiter after an unfinished destination",
   async (mark) => {
@@ -412,6 +522,20 @@ it.each(["~~", "==", "**"])(
     }
   }
 );
+
+it("preserves adjacent strong emphasis after an unfinished destination", async () => {
+  const completion = setup();
+  const view = mount("[x](pre**bold**", completion);
+  try {
+    view.dispatch({ selection: { anchor: "[x](pr".length } });
+    await open(view, completion, [textFile]);
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+    expect(view.state.doc.toString()).toBe("[x](prose.md**bold**");
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
 
 it("refuses a cached choice after a read-only switch", async () => {
   const completion = setup();

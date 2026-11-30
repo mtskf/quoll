@@ -358,11 +358,11 @@ export type ImageWriteResultMessage = Envelope & {
 
 export type DirectoryEntry = { name: string; kind: "file" | "directory" };
 
-/** An empty listing also represents a refused or failed lookup. */
+/** A refused lookup returns an empty listing. A failed lookup returns null. */
 export type DirectoryListingMessage = Envelope & {
   type: "directory-listing";
   requestId: string;
-  entries: DirectoryEntry[];
+  entries: DirectoryEntry[] | null;
 };
 
 /** The inline-formatting action set — the SINGLE SOURCE OF TRUTH for it.
@@ -805,9 +805,10 @@ export function isHostToWebview(value: unknown): value is HostToWebview {
       return (
         typeof v.requestId === "string" &&
         v.requestId.length <= MAX_REQUEST_ID_LENGTH &&
-        Array.isArray(v.entries) &&
-        v.entries.length <= MAX_DIRECTORY_ENTRIES &&
-        Array.from(v.entries).every(isDirectoryEntry)
+        (v.entries === null ||
+          (Array.isArray(v.entries) &&
+            v.entries.length <= MAX_DIRECTORY_ENTRIES &&
+            Array.from(v.entries).every(isDirectoryEntry)))
       );
     case "editor-config":
       return (

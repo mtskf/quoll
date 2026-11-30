@@ -98,9 +98,14 @@ describe("directory completion messages", () => {
     expect(isHostToWebview({ ...listing, entries: [...entries, entries[0]] })).toBe(false);
   });
 
+  it("accepts null for a failed directory reply", () => {
+    expect(isHostToWebview({ ...listing, entries: null })).toBe(true);
+  });
+
   it.each([
     { requestId: undefined },
     { requestId: `${requestId}a` },
+    { entries: undefined },
     { entries: {} },
     { entries: Array(1) },
     { entries: [null] },

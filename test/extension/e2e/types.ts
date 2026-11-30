@@ -140,7 +140,7 @@ export type ImageWriteMessageShape = EnvelopeShape & {
 export type DirectoryListingMessageShape = EnvelopeShape & {
   type: "directory-listing";
   requestId: string;
-  entries: { name: string; kind: "file" | "directory" }[];
+  entries: { name: string; kind: "file" | "directory" }[] | null;
 };
 
 export type ListDirectoryMessageShape = EnvelopeShape & {

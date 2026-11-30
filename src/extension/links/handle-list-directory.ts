@@ -15,7 +15,7 @@ export type HandleListDirectoryDeps = {
   realContainment: (targetPath: string, rootPath: string) => Promise<RealContainment>;
   readDirectory: (uri: Uri) => Thenable<[string, FileType][]>;
   isDisposed: () => boolean;
-  post: (requestId: string, entries: DirectoryEntry[]) => void;
+  post: (requestId: string, entries: DirectoryEntry[] | null) => void;
 };
 
 function isRelativePath(path: string): boolean {
@@ -94,11 +94,11 @@ export async function handleListDirectory(
   if (deps.isDisposed()) {
     return;
   }
-  let entries: DirectoryEntry[];
+  let entries: DirectoryEntry[] | null;
   try {
     entries = await listDirectory(dir, deps);
   } catch {
-    entries = [];
+    entries = null;
   }
   if (!deps.isDisposed()) {
     deps.post(requestId, entries);

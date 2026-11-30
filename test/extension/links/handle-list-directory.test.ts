@@ -96,12 +96,12 @@ it("omits names refused by the click path and caps the sorted reply", async () =
   expect(entries?.at(-1)).toEqual({ name: "0999", kind: "file" });
 });
 
-it("returns empty on read failure and drops a response after disposal", async () => {
+it("returns null on read failure and drops a response after disposal", async () => {
   let disposed = false;
   const { deps, post, readDirectory } = setup({ isDisposed: () => disposed });
   readDirectory.mockRejectedValueOnce(new Error("permission denied"));
   await handleListDirectory("1", "", deps);
-  expect(post).toHaveBeenCalledExactlyOnceWith("1", []);
+  expect(post).toHaveBeenCalledExactlyOnceWith("1", null);
 
   readDirectory.mockImplementationOnce(async () => {
     disposed = true;

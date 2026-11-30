@@ -70,13 +70,34 @@ function pathAt(state: EditorState, pos: number) {
     return null;
   }
 
+  const lineTail = state.sliceDoc(pos, line.to);
+  let destinationEnd =
+    destination?.to ?? pos + (lineTail.match(/^[^ \t\r\n<>()]*/)?.[0].length ?? 0);
+  // In an unfinished link, formatting delimiters can follow the destination.
+  tree.iterate({
+    from: pos,
+    to: destinationEnd,
+    enter(node) {
+      if (node.from >= destinationEnd) {
+        return false;
+      }
+      if (node.from >= pos && node.name.endsWith("Mark")) {
+        destinationEnd = node.from;
+        return false;
+      }
+    },
+  });
+
+  const rawPath = state.sliceDoc(start, destinationEnd);
+  const decodedPath = decodeMarkdownDestination(rawPath);
   const prefix = decodeMarkdownDestination(match[1]);
-  const path = destination ? state.sliceDoc(start, destination.to) : match[1];
+  const path = destination ? decodedPath : prefix;
   // Use the click gate on a nonempty prefix. A fragment is owned by PR1.
   if (
-    /^[<#/]/.test(path) ||
+    /^[<#/]/.test(rawPath) ||
     prefix.includes("#") ||
-    (path !== "" && classifyLinkTarget(decodeMarkdownDestination(path)).kind !== "workspace")
+    /%2f/i.test(rawPath) ||
+    (path !== "" && classifyLinkTarget(path).kind !== "workspace")
   ) {
     return null;
   }
@@ -88,25 +109,20 @@ function pathAt(state: EditorState, pos: number) {
     return null;
   }
   const imageBase = link.name === "Image" ? state.facet(quollResourceBaseUri) : null;
-  if (imageBase !== null && !canResolveImagePath(encodedDir || "./", imageBase)) {
+  if (
+    imageBase !== null &&
+    (decodedPath.includes("?") || !canResolveImagePath(encodedDir || "./", imageBase))
+  ) {
     return null;
   }
 
-  const to = destination?.to ?? line.to;
-  const tail = state.sliceDoc(pos, to);
-  const segment = destination ? /^[^/#]*/ : /^[^/ \t\r\n#<>()]*/;
-  let end = pos + (tail.match(segment)?.[0].length ?? 0);
-  if (!destination) {
-    // Lezer gives enclosing inline formatting a closing *Mark as its last child.
-    for (let parent = link.parent; parent; parent = parent.parent) {
-      const mark = parent.lastChild;
-      if (mark?.name.endsWith("Mark") && mark.from >= pos) {
-        end = Math.min(end, mark.from);
-      }
-    }
-  }
-  const hasPathSuffix = end < to && state.sliceDoc(end, end + 1) === "/";
-  return { start, from, end, hasPathSuffix, encodedDir, dir, imageBase };
+  const tail = state.sliceDoc(pos, destinationEnd);
+  const end = pos + (tail.match(/^[^/#]*/)?.[0].length ?? 0);
+  const rawSuffix = state.sliceDoc(end, destinationEnd);
+  const hasPathSuffix = rawSuffix.startsWith("/");
+  // A directory insertion supplies its own slash before the remaining path.
+  const suffix = decodeMarkdownDestination(rawSuffix).slice(hasPathSuffix ? 1 : 0);
+  return { start, from, end, hasPathSuffix, suffix, encodedDir, dir, imageBase };
 }
 
 type Path = NonNullable<ReturnType<typeof pathAt>>;
@@ -176,7 +192,7 @@ function canInsert(path: Path, entry: DirectoryEntry, encodedName: string): bool
   return (
     percentDecode(href) === expected &&
     classifyLinkTarget(href).kind === "workspace" &&
-    (path.imageBase === null || canResolveImagePath(href, path.imageBase))
+    (path.imageBase === null || canResolveImagePath(href + path.suffix, path.imageBase))
   );
 }
 

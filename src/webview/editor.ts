@@ -228,7 +228,7 @@ export type EditorHandle = {
    *  and a still-pending requestId on a writable doc, insert `![](relativePath)`
    *  as a standalone block at the mapped anchor through the normal edit pipeline. */
   resolveImageWrite(requestId: string, relativePath: string | null): void;
-  resolveDirectoryListing(requestId: string, entries: DirectoryEntry[]): void;
+  resolveDirectoryListing(requestId: string, entries: DirectoryEntry[] | null): void;
   /** Toggle the opt-in advisory-lint gutter. Reconfigures a Compartment so the
    *  gutter extension is wholly present (on) or absent (off); off restores the
    *  pixel-identical no-gutter layout. Driven by the host's editor-config push. */
