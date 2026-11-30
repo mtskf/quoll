@@ -462,6 +462,24 @@ describe("table link activation in EditorView", () => {
     }
   });
 
+  it("opens an at-cap https URL behind an entity space with one trimmed post", () => {
+    const atCap = `https://example.com/${"a".repeat(MAX_HREF_LENGTH - "https://example.com/".length)}`;
+    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const { view } = mountLink(`&#32;${atCap}`, quollTableLinkOpener({ postMessage }), "site");
+    try {
+      const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
+      expect(anchor.title).toMatch(/^(Cmd|Ctrl)\+click to open$/);
+      clickLink(anchor, { metaKey: true });
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+        protocol: PROTOCOL_VERSION,
+        type: "open-external",
+        href: atCap,
+      });
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("posts the same decoded destination with leading space as prose", () => {
     const href = "&#32;notes.md";
     const postMessage = vi.fn<LinkOpenHost["postMessage"]>();

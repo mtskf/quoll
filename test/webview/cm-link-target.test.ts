@@ -53,6 +53,18 @@ describe("classifyLinkTarget", () => {
     expect(classifyLinkTarget(" notes.md")).toEqual({ kind: "workspace", href: " notes.md" });
   });
 
+  it("caps an external URL on the trimmed href it posts, not the padded input", () => {
+    // The host validator caps what is POSTED, so the webview cap must judge the
+    // same string: an at-cap URL behind a decoded space still opens.
+    const atCap = `https://example.com/${"a".repeat(MAX_HREF_LENGTH - "https://example.com/".length)}`;
+    expect(atCap).toHaveLength(MAX_HREF_LENGTH);
+    expect(classifyLinkTarget(` ${atCap}`)).toEqual({ kind: "external", href: atCap });
+    expect(classifyLinkTarget(` ${atCap}a`)).toEqual({
+      kind: "oversize",
+      length: MAX_HREF_LENGTH + 1,
+    });
+  });
+
   it("classifies http / https / mailto as external", () => {
     expect(classifyLinkTarget("https://example.com")).toEqual({
       kind: "external",
