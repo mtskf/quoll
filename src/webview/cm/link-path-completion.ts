@@ -102,9 +102,6 @@ function pathAt(state: EditorState, pos: number) {
     // Encoded separators and empty segments resolve differently in the
     // renderer, the click path and Uri.joinPath, so offer nothing for them.
     /%2f|\/\//i.test(href.split("#", 1)[0]) ||
-    // The click path decodes the whole path at once and keeps it raw on a
-    // malformed escape, so one bad escape anywhere would retarget every name.
-    !decodesCleanly(href.split("#", 1)[0]) ||
     (path !== "" && classifyLinkTarget(path).kind !== "workspace")
   ) {
     return null;
@@ -123,6 +120,12 @@ function pathAt(state: EditorState, pos: number) {
   }
 
   const suffix = state.sliceDoc(pos, destinationEnd).match(/[/#].*$/)?.[0] ?? "";
+  // The click path decodes the whole path at once and keeps it raw on a
+  // malformed escape, so one bad escape in the text that survives the edit
+  // would retarget every name. The typed basename is replaced, so it may hold one.
+  if (!decodesCleanly(encodedDir + suffix.split("#", 1)[0])) {
+    return null;
+  }
   return { start, from, end: destinationEnd - suffix.length, suffix, encodedDir, dir, imageBase };
 }
 

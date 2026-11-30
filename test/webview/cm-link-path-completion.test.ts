@@ -192,6 +192,13 @@ it.each([
   expect((await pending)?.options.map(({ label }) => label)).toEqual(["prose.md", "literal #.md"]);
 });
 
+it("filters by a typed basename that holds a literal percent", async () => {
+  const completion = setup();
+  const pending = completion.query("[x](50%");
+  completion.reply([textFile, { name: "50%off.md", kind: "file" }]);
+  expect((await pending)?.options.map(({ label }) => label)).toEqual(["50%off.md"]);
+});
+
 // The click path decodes the whole path at once and falls back to raw text on
 // a malformed escape, so a bad escape anywhere in the path (typed prefix or
 // preserved suffix) would retarget the inserted name.
