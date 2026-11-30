@@ -76,6 +76,14 @@ export const ColorThemeKind = {
   HighContrastLight: 4,
 } as const;
 
+// default-editor.ts checks the File bit on workspace filesystem results.
+export const FileType = {
+  Unknown: 0,
+  File: 1,
+  Directory: 2,
+  SymbolicLink: 64,
+} as const;
+
 export const commands = {
   registerCommand: (_id: string, _cb: (...args: unknown[]) => unknown) => ({
     dispose: (): void => undefined,

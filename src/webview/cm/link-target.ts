@@ -157,16 +157,14 @@ export type LinkTarget =
   | { readonly kind: "unopenable-scheme"; readonly scheme: string }
   | { readonly kind: "no-action" };
 
-/** True when `decoded` is a schemeless, NON-ABSOLUTE destination whose path
- *  (after stripping a trailing #fragment AND percent-decoding) ends in `.md`
- *  (case-insensitive) — i.e. a relative in-workspace Markdown link eligible for
- *  the `open-link` page-to-page path. Caller has already confirmed
- *  `schemeOf(decoded) === null`.
+/** True when `decoded` has a nonempty, schemeless relative path after stripping
+ *  the fragment and percent-decoding. The host checks containment and chooses
+ *  the editor. Caller has already confirmed `schemeOf(decoded) === null`.
  *
  *  MUST mirror `handleOpenLink`'s structural gate, and specifically must apply
  *  it to the PERCENT-DECODED path, because that is the form the host judges.
  *  Checking only the raw form makes `[x](%2Fetc.md)` look like an ordinary
- *  relative `.md` link here while the host decodes it to `/etc.md` and drops it
+ *  relative link here while the host decodes it to `/etc.md` and drops it
  *  as absolute — and since this side already posted, `preventDefault` has fired,
  *  so that click loses its caret move too. That is the exact dead click this
  *  module exists to stop the cursor from promising, so the two sides have to
@@ -177,7 +175,7 @@ export type LinkTarget =
  *  (which would swallow the caret move) even though the host would drop it. The
  *  host re-derives + re-validates all of this — this is the webview-side half of
  *  the defense-in-depth gate, not a substitute for it. */
-function relativeMarkdownTarget(decoded: string): boolean {
+function relativeWorkspaceTarget(decoded: string): boolean {
   // Split the fragment on the ENCODED form: a literal `#` in a filename is
   // `%23`, so URL-structural splitting must precede percent-decoding. Mirrors
   // handleOpenLink.
@@ -214,7 +212,7 @@ function relativeMarkdownTarget(decoded: string): boolean {
   if (pathPart.startsWith("/") || pathPart.includes("\\")) {
     return false;
   }
-  return /\.md$/i.test(pathPart);
+  return true;
 }
 
 /** Normalise a raw `#…` fragment (the bytes AFTER the `#`) into the slug form
@@ -232,7 +230,7 @@ function relativeMarkdownTarget(decoded: string): boolean {
  *  decodeURIComponent is the one throwing primitive in this file's reach and
  *  this module must never throw (see the header's totality contract), so a
  *  malformed escape falls back to the raw form — the same fallback
- *  relativeMarkdownTarget and the host use, so a `50%off` heading stays
+ *  relativeWorkspaceTarget and the host use, so a `50%off` heading stays
  *  reachable rather than becoming a dead link. */
 function fragmentSlug(rawFragment: string): string {
   let decodedFragment: string;
@@ -248,7 +246,7 @@ function fragmentSlug(rawFragment: string): string {
  *  mirrors the cascade tryOpenLinkAt used before the extraction: length cap
  *  first (so an oversize href is rejected without running the allowlist over
  *  it), then isAllowedUrl, then scheme launchability, then the schemeless
- *  relative-`.md` arm. Reordering changes which reason a rejected href reports
+ *  relative workspace arm. Reordering changes which reason a rejected href reports
  *  and would desync the two warn matrices. Total by contract — see the header. */
 export function classifyLinkTarget(decoded: string): LinkTarget {
   // MAX_HREF_LENGTH mirrors the host's protocol validator: without it an
@@ -284,7 +282,7 @@ export function classifyLinkTarget(decoded: string): LinkTarget {
   }
   // Schemeless. A leading `#` is a same-document fragment — resolved in the
   // webview against the document's own headings, so it needs no host round
-  // trip. Ordered BEFORE relativeMarkdownTarget for readability only: that
+  // trip. Ordered BEFORE relativeWorkspaceTarget for readability only: that
   // helper already rejects a leading `#` (its path part is empty), so the two
   // arms cannot both match.
   if (decoded.startsWith("#")) {
@@ -293,10 +291,8 @@ export function classifyLinkTarget(decoded: string): LinkTarget {
     // through to no-action so the click stays a caret move.
     return slug === "" ? { kind: "no-action" } : { kind: "fragment", slug };
   }
-  // Everything else schemeless: a relative `.md` link opens IN-EDITOR via the
-  // host (phase-1 page-to-page); absolute paths and non-.md relatives are
-  // ordinary Markdown Quoll does not route.
-  if (relativeMarkdownTarget(decoded)) {
+  // The host resolves relative workspace targets and routes them to an editor.
+  if (relativeWorkspaceTarget(decoded)) {
     return { kind: "workspace", href: decoded };
   }
   return { kind: "no-action" };

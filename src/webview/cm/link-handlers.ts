@@ -2,17 +2,19 @@
 //   - tryOpenLinkAt(state, pos, host, scrollTo): resolves a position to a Link
 //     node and, when the destination is actionable, either posts the matching
 //     message to the host — `open-external` for a launchable http/https/mailto
-//     URL, `open-link` for a relative `.md` target — or, for a same-document
+//     URL, `open-link` for a relative workspace target — or, for a same-document
 //     `#slug` whose heading exists, calls the injected scroll sink with that
 //     heading's offset. The fragment arm is the one actionable class that needs
 //     no host: the document is right here.
 //   - handleLinkMouseDown(event, view, host) + quollLinkClickHandler():
 //     extracted mousedown helper + the Extension factory that wires it.
+//   - openLinkAtCaretCommand() + quollLinkKeymap(): the keyboard trigger —
+//     Mod-Enter (shared with code references, CODE_REF_OPEN_KEY) activates the
+//     Link at the caret through the same tryOpenLinkAt.
 //
-// Why a single file: the three exports form one call chain —
-// quollLinkClickHandler wires handleLinkMouseDown into CodeMirror, which
-// exists only to feed tryOpenLinkAt — so splitting them would thread a
-// one-line delegation through a fourth module for no gain. (They do NOT share
+// Why a single file: the exports form one call chain — the mouse and keyboard
+// wrappers exist only to feed tryOpenLinkAt — so splitting them would thread a
+// one-line delegation through another module for no gain. (They do NOT share
 // helpers: selectionIntersects, warnLinkNotOpened and postToHost each have
 // exactly one caller, tryOpenLinkAt.)
 //
@@ -25,27 +27,28 @@
 // RESOLVED verdict and keeps only the LOGGING policy on top.
 
 import { syntaxTree } from "@codemirror/language";
-import { EditorSelection, type EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorSelection, type EditorState, type Extension, Prec } from "@codemirror/state";
+import { type Command, EditorView, keymap } from "@codemirror/view";
 
 import { decodeMarkdownDestination } from "../../markdown/url-decode.js";
 import { MAX_HREF_LENGTH, PROTOCOL_VERSION, type WebviewToHost } from "../../shared/protocol.js";
 import { type PostMessageHost, safePostMessage } from "../safe-post-message.js";
+import { CODE_REF_OPEN_KEY } from "./code-ref/code-ref-handlers.js";
 import { linkDestination, resolveLinkTarget } from "./link-resolve.js";
 import { classifyLinkTarget } from "./link-target.js";
 
-/** Forced-parse budget for resolving a `#slug` on CLICK. Same value and same
+/** Forced-parse budget for activating a `#slug`. Same value and same
  *  reasoning as outline-panel.ts's PARSE_BUDGET_MS: a user-initiated, one-shot
  *  action may spend real time completing the parse, because the alternative is
  *  silently failing to find a heading that exists (syntaxTree only guarantees
  *  the viewport +~100 KB). Keystroke-adjacent paths in this codebase use a much
- *  smaller budget (url-link-paste.ts's 50 ms) — a click is not one of those. */
+ *  smaller budget (url-link-paste.ts's 50 ms). */
 const FRAGMENT_PARSE_BUDGET_MS = 500;
 
 // --- Click-to-open helper ---
 //
 // DRIFT WARNING: the classification cascade (OPENABLE_SCHEMES, schemeOf, the
-// relative-.md arm) lives in ./link-target.js now — see that module's header
+// relative workspace arm) lives in ./link-target.js now — see that module's header
 // for the drift contract against src/extension/links/handle-open-external.ts
 // (host arm).
 
@@ -56,8 +59,7 @@ export type LinkOpenHost = PostMessageHost;
 /** Where the fragment arm sends its resolved document offset. Injected for the
  *  same reason `host` is: it keeps tryOpenLinkAt a function of `state` alone, so
  *  the 20-odd classification tests stay state-only instead of having to build an
- *  EditorView under happy-dom (which has no layout). handleLinkMouseDown owns
- *  the one place a view is dispatched on. */
+ *  EditorView under happy-dom (which has no layout). */
 export type InDocumentScrollSink = (pos: number) => void;
 
 /** Post a webview→host message, swallowing a transport throw (panel dispose
@@ -103,28 +105,26 @@ function selectionIntersects(state: EditorState, from: number, to: number): bool
   return false;
 }
 
-/** Try to open the Link at `pos`. Returns true when the click was ACTED on —
+/** Try to open the Link at `pos`. Returns true when activation succeeded —
  *  a host message was posted (`open-external` / `open-link`) OR a
  *  same-document fragment resolved and `scrollTo` was called. The caller
  *  should preventDefault on the originating event. Returns false when:
  *    - the position is not inside a Link node, or
  *    - the Link has no URL child (reference-form), or
- *    - the CURRENT selection already intersects the Link (review fix #4:
- *      caret-in-link → REVEALED state → the click is a caret reposition,
- *      not an open), or
+ *    - selection deferral is enabled and the current selection intersects
+ *      the Link (a mouse click repositions the caret in the revealed link), or
  *    - the URL exceeds MAX_HREF_LENGTH (review fix #5: webview-side cap
  *      mirrors the host validator so an oversize URL falls through
  *      instead of posting + getting silently rejected at the host shape
  *      check), or
  *    - the URL is non-allowlisted (post-decode), or
- *    - the URL is allowlisted but not launchable AND not a relative `.md`
- *      target (an unknown scheme, an absolute path, or a schemeless non-.md
- *      relative → falls through to a caret move), or
+ *    - the allowlisted URL uses an unopenable scheme or fails the relative
+ *      workspace path checks, or
  *    - the destination is a `#slug` that no heading in this document produces
  *      (falls through to a caret move — `decorations/link-reveal.ts`
  *      withheld the pointer cursor for it too, via the same resolution).
  *  The security invariant is "post-only-when-safe-and-launchable-or-a-
- *  relative-.md-target" — the return value is a caller-convenience signal
+ *  relative-workspace-target" — the return value is a caller-convenience signal
  *  for preventDefault. The gate-reject bails (oversize href, allowlist
  *  reject, non-openable scheme) additionally log a console.warn via
  *  `warnLinkNotOpened` for triage, as does the `unresolved-fragment` arm — a
@@ -139,7 +139,8 @@ export function tryOpenLinkAt(
   state: EditorState,
   pos: number,
   host: LinkOpenHost,
-  scrollTo: InDocumentScrollSink
+  scrollTo: InDocumentScrollSink,
+  opts?: { deferWhenSelectionIntersects?: boolean }
 ): boolean {
   const tree = syntaxTree(state);
   let node = tree.resolveInner(pos, 0);
@@ -151,7 +152,10 @@ export function tryOpenLinkAt(
   }
   // Revealed-link guard (review fix #4): when the caret is already inside
   // the Link, the click should land as a caret reposition, NOT an open.
-  if (selectionIntersects(state, node.from, node.to)) {
+  if (
+    (opts?.deferWhenSelectionIntersects ?? true) &&
+    selectionIntersects(state, node.from, node.to)
+  ) {
     return false;
   }
   // Reference-form Link has no destination.
@@ -214,7 +218,7 @@ export function tryOpenLinkAt(
       });
       return false;
     case "no-action":
-      // Absolute paths, non-.md relatives, fragments that slug to nothing,
+      // Absolute paths, fragments that slug to nothing,
       // and fragments naming no heading in this document: ordinary Markdown
       // Quoll does not route. Silent BY DESIGN — a warn here would fire on
       // every table-of-contents click and drown the three real signals
@@ -270,7 +274,7 @@ function scrollToDocumentPos(view: EditorView, pos: number): void {
 
 /** Pure mousedown handler. Returns true when the click was consumed — either a
  *  host message was posted (`open-external` for a launchable URL, `open-link`
- *  for a relative `.md` target) OR a same-document `#slug` resolved and the
+ *  for a relative workspace target) OR a same-document `#slug` resolved and the
  *  caret was moved to its heading, which posts nothing — AND
  *  event.preventDefault was called.
  *  Extracted from quollLinkClickHandler so the branches (button !== 0,
@@ -289,7 +293,7 @@ export function handleLinkMouseDown(
   }
   // Modifier-click is left to the user: for an external URL, Ctrl/Cmd + click
   // is the platform "open in new tab" convention, which env.openExternal honours
-  // via the system browser; for a relative `.md` target it routes in-editor
+  // via the system browser; for a relative workspace target it routes in-editor
   // through the host `open-link` path either way. Plain click and modifier click
   // both reach this handler; the only meaningful difference is browser-side (for
   // external URLs) and out of scope (documented in Risks).
@@ -322,4 +326,26 @@ export function quollLinkClickHandler(host: LinkOpenHost) {
       return handleLinkMouseDown(event, view, host);
     },
   });
+}
+
+/** Activate the link at the main selection head, including a revealed link. */
+export function openLinkAtCaretCommand(
+  host: LinkOpenHost,
+  scrollTo: InDocumentScrollSink
+): Command {
+  return (view) =>
+    tryOpenLinkAt(view.state, view.state.selection.main.head, host, scrollTo, {
+      deferWhenSelectionIntersects: false,
+    });
+}
+
+export function quollLinkKeymap(host: LinkOpenHost): Extension {
+  return Prec.high(
+    keymap.of([
+      {
+        key: CODE_REF_OPEN_KEY,
+        run: (view) => openLinkAtCaretCommand(host, (pos) => scrollToDocumentPos(view, pos))(view),
+      },
+    ])
+  );
 }

@@ -58,7 +58,7 @@ import { frontmatterBlockField, frontmatterRevealKeymap } from "./cm/frontmatter
 import { hostDocumentReseed } from "./cm/host-reseed.js";
 import { imageBlockField, quollResourceBaseUri } from "./cm/image/index.js";
 import { runFormatCommand as runInlineFormat } from "./cm/inline/inline-formatting-commands.js";
-import { quollLinkClickHandler } from "./cm/link-handlers.js";
+import { quollLinkClickHandler, quollLinkKeymap } from "./cm/link-handlers.js";
 import { quollLintFixKeymap } from "./cm/lint/apply-fix.js";
 import { quollLintGutter } from "./cm/lint/gutter.js";
 import { proseLintEnabled, quollLint } from "./cm/lint/index.js";
@@ -936,6 +936,8 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // reads syntaxTree to resolve the position to a Link node and
         // benefits from any decorations the reveal already arbitrated.
         quollLinkClickHandler(getHost()),
+        // Give links first refusal on Mod-Enter, matching mouse activation.
+        quollLinkKeymap(getHost()),
         // Pointer + AT activation handlers for the workspace-relative code-
         // reference affordance (`src/foo.ts:42` inside inline code). One
         // domEventHandlers registration serves two of the three triggers: a

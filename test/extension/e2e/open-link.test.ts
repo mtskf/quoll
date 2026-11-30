@@ -1,4 +1,5 @@
 import * as assert from "node:assert";
+import * as vscode from "vscode";
 import { PROTOCOL_VERSION } from "./constants";
 import {
   cleanupBetweenTests,
@@ -46,6 +47,31 @@ describe("open-link", function () {
     assert.ok(
       opened[0].endsWith("/link-target.md"),
       `expected the resolved target to end with /link-target.md, got ${opened[0]}`
+    );
+  });
+
+  it("opens a non-.md link target in VS Code's default editor", async () => {
+    const harness = await getHarness();
+    await openFixtureWithQuoll("link-source.md");
+    await harness.waitForEvent(isDocumentEvent, 8000);
+
+    const panel = harness.activePanel;
+    assert.ok(panel, "no active panel after openFixtureWithQuoll");
+    panel.simulateInbound({
+      protocol: PROTOCOL_VERSION,
+      type: "open-link",
+      href: "./code-ref-target.ts",
+    });
+
+    await pollUntil(
+      () => {
+        const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+        return (
+          input instanceof vscode.TabInputText && input.uri.path.endsWith("/code-ref-target.ts")
+        );
+      },
+      "code-ref-target.ts to open as the active text tab",
+      5000
     );
   });
 

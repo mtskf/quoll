@@ -175,10 +175,14 @@ const CHOKE_POINTS: readonly ChokePoint[] = [
     allow: new Set(["src/extension/links/open-external-url.ts"]),
   },
   {
-    // The string form opens any http(s) URL externally.
+    // External URLs use the string form. The default-editor adapter receives
+    // a Uri after handleOpenLink checks containment and file availability.
     name: '"vscode.open" command',
     pattern: /["'`]vscode\.open["'`]/,
-    allow: new Set(["src/extension/links/open-external-url.ts"]),
+    allow: new Set([
+      "src/extension/links/open-external-url.ts",
+      "src/extension/links/default-editor.ts",
+    ]),
   },
   {
     // Only the host gate may import the launcher.

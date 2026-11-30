@@ -26,6 +26,9 @@ const makeUri = (path: string, scheme = "file") => ({ path, fsPath: path, scheme
 function makeDeps(overrides: Partial<HandleOpenLinkDeps> = {}) {
   const opened: string[] = [];
   const errors: string[] = [];
+  const recordOpen = async (uri: Uri) => {
+    opened.push(uri.path);
+  };
   const deps: HandleOpenLinkDeps = {
     documentUri: makeUri(OPEN_LINK_DOC_LAYOUT.documentPath),
     joinPath: (base, ...segments) => Uri.joinPath(base, ...segments),
@@ -35,10 +38,9 @@ function makeDeps(overrides: Partial<HandleOpenLinkDeps> = {}) {
         : undefined,
     realContainment: async () => "inside",
     isDisposed: () => false,
-    openWith: (uri) => {
-      opened.push(uri.path);
-      return Promise.resolve(undefined);
-    },
+    openWith: vi.fn(recordOpen),
+    isRegularFile: vi.fn(async () => true),
+    openDefault: vi.fn(recordOpen),
     showError: (m) => {
       errors.push(m);
     },
@@ -50,7 +52,7 @@ function makeDeps(overrides: Partial<HandleOpenLinkDeps> = {}) {
 // The cross-boundary half of this suite. Every row below is asserted by the
 // webview suite too (test/webview/cm-link-target.test.ts) off the SAME fixture,
 // so `handleOpenLink`'s cascade cannot drift from the webview's
-// `relativeMarkdownTarget` copy without reddening both files. Read the fixture
+// `relativeWorkspaceTarget` copy without reddening both files. Read the fixture
 // header for what the matrix does and does not claim.
 describe("handleOpenLink — shared open-link structural matrix", () => {
   for (const { destination, hostRoutes, why } of OPEN_LINK_STRUCTURAL_MATRIX) {
@@ -72,8 +74,8 @@ describe("handleOpenLink — shared open-link structural matrix", () => {
   }
 });
 
-// The one place the two sides legitimately disagree. These pass every
-// structural gate — the webview classifies them as `workspace` and posts them —
+// These pass every structural gate. The webview classifies them as `workspace`
+// and posts them,
 // and are dropped here, on containment, because only the host owns document.uri
 // and can resolve them. Pinned so it stays a documented split of responsibility
 // rather than looking like the drift the matrix above exists to catch.
@@ -85,12 +87,8 @@ describe("handleOpenLink — containment rejects what the structural gates let t
       expect(opened).toEqual([]);
     });
 
-    // The flip side of that asymmetry, and the reason this arm alone speaks:
-    // the webview already promised the click (pointer cursor) and consumed it
-    // (preventDefault, which eats the caret move), because containment is the
-    // one gate it cannot run. Dropping silently here spends a real click on
-    // nothing observable. Pinned per-destination so the signal cannot be lost
-    // for the decoded form while surviving for the plain one.
+    // The webview already consumed the click. Only the host can explain why
+    // containment refused the decoded or plain destination.
     it(`tells the user it refused, without naming the target — ${why}`, async () => {
       const { deps, errors } = makeDeps();
       await handleOpenLink(destination, deps);
@@ -105,10 +103,113 @@ describe("handleOpenLink — containment rejects what the structural gates let t
 });
 
 describe("handleOpenLink", () => {
-  it("opens a same-directory .md link", async () => {
+  it("opens a normalised .md spelling (./other.md/.) in Quoll after the file check", async () => {
     const { deps, opened } = makeDeps();
-    await handleOpenLink("./other.md", deps);
+    await handleOpenLink("./other.md/.", deps);
+    expect(deps.isRegularFile).toHaveBeenCalledTimes(1);
     expect(opened).toEqual(["/ws/notes/other.md"]);
+    expect(deps.openWith).toHaveBeenCalledTimes(1);
+    expect(deps.openDefault).not.toHaveBeenCalled();
+  });
+
+  it("opens neither editor for a normalised .md spelling that is not a regular file", async () => {
+    // e.g. a directory named `folder.md`, or a target that does not exist.
+    const { deps, opened, errors } = makeDeps({ isRegularFile: async () => false });
+    await handleOpenLink("./folder.md/.", deps);
+    expect(opened).toEqual([]);
+    expect(errors).toEqual(["Quoll couldn't find an accessible file for this link."]);
+  });
+
+  it.each(["other.md", "other.MD"])("routes %s to Quoll without stat", async (name) => {
+    const { deps, opened, errors } = makeDeps();
+    await handleOpenLink(`./${name}`, deps);
+    expect(opened).toEqual([`/ws/notes/${name}`]);
+    expect(deps.openWith).toHaveBeenCalledTimes(1);
+    expect(deps.isRegularFile).not.toHaveBeenCalled();
+    expect(deps.openDefault).not.toHaveBeenCalled();
+    expect(errors).toEqual([]);
+  });
+
+  it.each([
+    ["foo.ts", "foo.ts"],
+    ["foo.ts#L10", "foo.ts"],
+    ["other.md.txt", "other.md.txt"],
+  ])("routes %s to the default editor at %s", async (href, name) => {
+    const { deps, errors } = makeDeps();
+    const target = expect.objectContaining({ path: `/ws/notes/${name}` });
+    await handleOpenLink(href, deps);
+    expect(deps.isRegularFile).toHaveBeenCalledExactlyOnceWith(target);
+    expect(deps.openDefault).toHaveBeenCalledExactlyOnceWith(target);
+    expect(deps.openWith).not.toHaveBeenCalled();
+    expect(errors).toEqual([]);
+  });
+
+  it.each(["missing.ts", "sub/", "sub"])("shows the unavailable toast for %s", async (href) => {
+    const { deps, opened, errors } = makeDeps({ isRegularFile: async () => false });
+    await handleOpenLink(href, deps);
+    expect(opened).toEqual([]);
+    expect(errors).toEqual(["Quoll couldn't find an accessible file for this link."]);
+    expect(errors[0]).not.toContain(href);
+  });
+
+  it("never opens a non-.md target whose real path was only vouched for via an ancestor", async () => {
+    // `missing` = the target did not exist at the realpath check. Even if a
+    // later stat would succeed (the file appeared in between), its referent was
+    // never containment-checked, so the default editor must not open it.
+    const { deps, opened, errors } = makeDeps({ realContainment: async () => "missing" });
+    await handleOpenLink("late.ts", deps);
+    expect(deps.isRegularFile).not.toHaveBeenCalled();
+    expect(deps.openDefault).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
+    expect(errors).toEqual(["Quoll couldn't find an accessible file for this link."]);
+  });
+
+  it("refuses an escaping non-.md target before stat", async () => {
+    const { deps, opened, errors } = makeDeps();
+    await handleOpenLink("../../etc/passwd", deps);
+    expect(deps.isRegularFile).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
+    expect(errors).toEqual([expect.stringContaining("points outside")]);
+  });
+
+  it.each([true, false])("stays quiet when stat returns %s after disposal", async (available) => {
+    let disposed = false;
+    let finishStat!: (available: boolean) => void;
+    let startStat!: () => void;
+    const pending = new Promise<boolean>((resolve) => {
+      finishStat = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      startStat = resolve;
+    });
+    const { deps, opened, errors } = makeDeps({
+      isRegularFile: () => {
+        startStat();
+        return pending;
+      },
+      isDisposed: () => disposed,
+    });
+
+    const handling = handleOpenLink("foo.ts", deps);
+    await started;
+    disposed = true;
+    finishStat(available);
+    await handling;
+
+    expect(opened).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it("shows the failure toast when openDefault rejects", async () => {
+    const { deps, errors } = makeDeps({
+      openDefault: async () => {
+        throw new Error("open failed");
+      },
+    });
+    await handleOpenLink("foo.ts", deps);
+    expect(errors).toEqual([
+      "Quoll: couldn't open the linked file. See the extension host log for details.",
+    ]);
   });
 
   it("opens a parent-relative .md link that stays in the workspace", async () => {
@@ -303,15 +404,18 @@ describe("handleOpenLink — symlink containment", () => {
     expect(errors).toEqual([expect.stringContaining("points outside this workspace")]);
   });
 
-  it.each(["./linked-dir/secret.md", "./linked-dir/absent.md", "./old.md"])(
-    "refuses %s with the out-of-scope toast",
-    async (href) => {
-      const { deps, opened, errors } = makeFileDeps();
-      await handleOpenLink(href, deps);
-      expect(opened).toEqual([]);
-      expect(errors).toEqual([expect.stringContaining("points outside this workspace")]);
-    }
-  );
+  it.each([
+    "./linked-dir/secret.md",
+    "./linked-dir/absent.md",
+    "./linked-dir/absent.png",
+    "./old.md",
+  ])("refuses %s with the out-of-scope toast", async (href) => {
+    const { deps, opened, errors } = makeFileDeps();
+    await handleOpenLink(href, deps);
+    expect(deps.isRegularFile).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
+    expect(errors).toEqual([expect.stringContaining("points outside this workspace")]);
+  });
 
   it.each(["other.md", "..notes.md", "new.md"])(
     "dispatches an in-scope link to %s",

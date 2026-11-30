@@ -171,14 +171,9 @@ interface TestOverrides {
    *  post-records-accepted-only.test to pin that `recordEvent` only
    *  fires on `ok === true`. */
   webviewPostMessage: ((message: HostToWebview) => Thenable<boolean>) | null;
-  /** When non-null, the panel's `case "open-link"` arm routes
-   *  `handleOpenLink`'s injected `openWith` dep through this instead of
-   *  `(uri) => openInQuollEditor(uri, QuollEditorPanel.viewType)`. The
-   *  override sees the host-resolved, containment-gated target Uri and is
-   *  used by the open-link E2E test to assert the resolved target
-   *  deterministically (and to confirm the containment gate drops
-   *  out-of-scope targets) without depending on the real `vscode.openWith`
-   *  command. */
+  /** When non-null, overrides `handleOpenLink`'s `openWith` dependency for
+   *  `.md` targets. The E2E tests use it to observe host-resolved targets
+   *  after containment. Other file types use the real `vscode.open` path. */
   openLink: ((uri: Uri) => Thenable<unknown>) | null;
   /** When non-null, the `open-code-reference` arm routes revealCodeReference
    *  through this — the E2E asserts the resolved target + parsed line/col. */

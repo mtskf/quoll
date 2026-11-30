@@ -167,7 +167,8 @@ describe("resolveLinkTarget", () => {
       href: "https://example.com",
     });
     expect(resolve(doc, "notes.md")).toEqual({ kind: "workspace", href: "notes.md" });
-    expect(resolve(doc, "./photo.png")).toEqual({ kind: "no-action" });
+    expect(resolve(doc, "./photo.png")).toEqual({ kind: "workspace", href: "./photo.png" });
+    expect(resolve(doc, "/abs.png")).toEqual({ kind: "no-action" });
   });
 
   it("resolves a matching fragment to a scroll target", () => {

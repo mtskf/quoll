@@ -10,7 +10,7 @@ import {
 
 // The cross-boundary half of this suite. Every row below is asserted by the
 // host suite too (test/extension/links/handle-open-link.test.ts) off the SAME
-// fixture, so the webview's `relativeMarkdownTarget` copy of the cascade cannot
+// fixture, so the webview's `relativeWorkspaceTarget` copy of the cascade cannot
 // drift from `handleOpenLink`'s without reddening both files. Read the fixture
 // header for what the matrix does and does not claim.
 describe("classifyLinkTarget — shared open-link structural matrix", () => {
@@ -72,6 +72,10 @@ describe("classifyLinkTarget", () => {
     expect(classifyLinkTarget("50%off.md")).toEqual({ kind: "workspace", href: "50%off.md" });
   });
 
+  it("classifies a relative non-.md destination as a workspace target", () => {
+    expect(classifyLinkTarget("./photo.png")).toEqual({ kind: "workspace", href: "./photo.png" });
+  });
+
   it("classifies the schemeless fall-through as no-action", () => {
     // Arm-exactness for the non-routing classes — webview-only information the
     // shared matrix cannot carry (it only knows "the host does not route it",
@@ -82,7 +86,6 @@ describe("classifyLinkTarget", () => {
     // pointer cursor for exactly this arm. A leading `#` is no longer part of
     // this class — it is the `fragment` arm now, pinned separately in
     // "classifyLinkTarget — fragments" below.
-    expect(classifyLinkTarget("./photo.png")).toEqual({ kind: "no-action" });
     expect(classifyLinkTarget("/abs.md")).toEqual({ kind: "no-action" });
     expect(classifyLinkTarget("sub\\notes.md")).toEqual({ kind: "no-action" });
     // The decoded-form class (PR #340): rejected on the percent-DECODED path,
