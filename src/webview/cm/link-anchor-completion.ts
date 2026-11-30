@@ -50,19 +50,21 @@ function fragmentEnd(state: EditorState, tree: Tree, link: SyntaxNode, to: numbe
   return end;
 }
 
-function resolvableSlugs(state: EditorState, link: SyntaxNode, end: number): string[] {
+function resolvableSlugs(state: EditorState, tree: Tree, link: SyntaxNode, end: number): string[] {
   // An unfinished destination counts as heading text until the closing paren
   // is present, which can change the heading's slug and later duplicate suffixes.
   const probe =
     linkDestination(link, state.doc) === null
       ? state.update({ changes: { from: end, insert: ")" } }).state
       : state;
-  const tree =
-    ensureSyntaxTree(probe, probe.doc.length, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(probe);
+  // Keep the caret-line parse when its offsets still belong to the probe.
+  const full =
+    ensureSyntaxTree(probe, probe.doc.length, COMPLETION_PARSE_BUDGET_MS) ??
+    (probe === state ? tree : syntaxTree(probe));
   // Slugs contain only letters, numbers, marks, underscores and hyphens,
   // so the destination needs no decoding before classification.
-  return headingSlugs(probe, tree).flatMap((slug) => {
-    const target = resolveLinkTarget(probe, tree, classifyLinkTarget(`#${slug}`), "viewport-only");
+  return headingSlugs(probe, full).flatMap((slug) => {
+    const target = resolveLinkTarget(probe, full, classifyLinkTarget(`#${slug}`), "viewport-only");
     return target.kind === "scroll" ? [slug] : [];
   });
 }
@@ -117,7 +119,7 @@ export const linkAnchorCompletionSource: CompletionSource = (context) => {
     return null;
   }
   const end = fragmentEnd(state, tree, link, pos);
-  const slugs = resolvableSlugs(state, link, end);
+  const slugs = resolvableSlugs(state, tree, link, end);
   if (slugs.length === 0) {
     return null;
   }

@@ -9,7 +9,7 @@ import {
   startCompletion,
 } from "@codemirror/autocomplete";
 import { history, undo } from "@codemirror/commands";
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
@@ -27,6 +27,11 @@ import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import { fullTree } from "./helpers/full-tree.js";
 import { settledState } from "./helpers/settled-state.js";
 import { settledView } from "./helpers/settled-view.js";
+
+vi.mock("@codemirror/language", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@codemirror/language")>();
+  return { ...actual, ensureSyntaxTree: vi.fn(actual.ensureSyntaxTree) };
+});
 
 function stateOf(doc: string, readOnly = false): EditorState {
   return settledState(
@@ -69,6 +74,31 @@ describe("linkAnchorCompletionSource", () => {
     const result = await linkAnchorCompletionSource(new CompletionContext(state, pos, false));
     expect(result?.from).toBe(pos);
     expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
+  });
+
+  it("keeps headings from the caret-line parse when the full parse returns null", async () => {
+    const paragraphs = "Ordinary paragraph.\n\n".repeat(1000);
+    const state = EditorState.create({
+      doc: `${paragraphs}# Notes\n\nsee [x](#no)\n\n${paragraphs}`,
+      extensions: [quollMarkdownLanguage()],
+    });
+    const pos = paragraphs.length + "# Notes\n\nsee [x](#no".length;
+    expect(syntaxTree(state).length).toBeLessThan(paragraphs.length);
+
+    const parse = vi.mocked(ensureSyntaxTree);
+    const actual =
+      await vi.importActual<typeof import("@codemirror/language")>("@codemirror/language");
+    parse.mockClear().mockImplementationOnce(actual.ensureSyntaxTree).mockReturnValueOnce(null);
+    try {
+      const result = await linkAnchorCompletionSource(new CompletionContext(state, pos, false));
+      expect(parse).toHaveBeenNthCalledWith(1, state, state.doc.lineAt(pos).to, expect.any(Number));
+      expect(parse.mock.results[0]?.value?.length).toBeGreaterThan(pos);
+      expect(parse).toHaveBeenNthCalledWith(2, state, state.doc.length, expect.any(Number));
+      expect(parse.mock.results[1]?.value).toBeNull();
+      expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
+    } finally {
+      parse.mockReset();
+    }
   });
 
   it("offers the document's heading slugs at the end of an open destination", async () => {
