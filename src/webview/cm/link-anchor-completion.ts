@@ -1,6 +1,6 @@
-// Complete same-document anchors with the slugs the link resolver uses.
-// The closing label mark identifies links even before the destination has
-// a closing parenthesis and the parser can assign it a URL node.
+// Offer same-document slugs that a click on the closed link would resolve.
+// The closing label mark identifies unfinished links so completion can check
+// them against a provisionally closed document without editing the view.
 
 import {
   autocompletion,
@@ -9,9 +9,11 @@ import {
   pickedCompletion,
 } from "@codemirror/autocomplete";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import { EditorSelection, type Extension } from "@codemirror/state";
+import { EditorSelection, type EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { findHeadingBySlug, headingSlugs, linkDestination } from "./link-resolve.js";
+import type { SyntaxNode } from "@lezer/common";
+import { headingSlugs, linkDestination, resolveLinkTarget } from "./link-resolve.js";
+import { classifyLinkTarget } from "./link-target.js";
 
 // User-initiated like the click path, with a smaller budget for typing.
 // A partial tree still gives a correct prefix of the slug list.
@@ -23,6 +25,34 @@ function linkAt(tree: ReturnType<typeof syntaxTree>, hashPos: number) {
   return mark.name === "LinkMark" && mark.from === hashPos - 2 && link?.name === "Link"
     ? link
     : null;
+}
+
+function fragmentEnd(state: EditorState, link: SyntaxNode, to: number): number {
+  const destination = linkDestination(link, state.doc);
+  if (destination !== null) {
+    return destination.from <= to && to <= destination.to ? destination.to : to;
+  }
+  // Match the output alphabet of slugifyHeadingText in headings.ts.
+  const tail = state.sliceDoc(to, state.doc.lineAt(to).to);
+  return to + (tail.match(/^[\p{L}\p{N}\p{M}_-]*/u)?.[0].length ?? 0);
+}
+
+function resolvableSlugs(state: EditorState, link: SyntaxNode, end: number): string[] {
+  // An unfinished destination counts as heading text until the closing paren
+  // is present, which can change the heading's slug and later duplicate suffixes.
+  const probe =
+    linkDestination(link, state.doc) === null
+      ? state.update({ changes: { from: end, insert: ")" } }).state
+      : state;
+  const tree =
+    ensureSyntaxTree(probe, probe.doc.length, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(probe);
+  // Slugs contain only letters, numbers, marks, underscores and hyphens,
+  // so the destination needs no decoding before classification.
+  return headingSlugs(probe, tree).filter(
+    (slug) =>
+      resolveLinkTarget(probe, tree, classifyLinkTarget(`#${slug}`), "viewport-only").kind ===
+      "scroll"
+  );
 }
 
 function applyHeadingCompletion(
@@ -38,21 +68,15 @@ function applyHeadingCompletion(
     return;
   }
 
-  const tree =
-    ensureSyntaxTree(state, state.doc.length, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(state);
-  const link = linkAt(tree, from - 1);
-  const { label } = completion;
-  if (link === null || findHeadingBySlug(state, tree, label) === null) {
+  const link = linkAt(syntaxTree(state), from - 1);
+  if (link === null) {
     return;
   }
 
-  const destination = linkDestination(link, state.doc);
-  let end = to;
-  if (destination === null) {
-    const tail = state.sliceDoc(to, state.doc.lineAt(to).to);
-    end += tail.match(/^[\p{L}\p{M}\p{N}-]*/u)?.[0].length ?? 0;
-  } else if (destination.from <= to && to <= destination.to) {
-    end = destination.to;
+  const end = fragmentEnd(state, link, to);
+  const { label } = completion;
+  if (!resolvableSlugs(state, link, end).includes(label)) {
+    return;
   }
   const changes = state.changes({ from, to: end, insert: label });
   const { ranges, mainIndex } = state.selection;
@@ -84,22 +108,8 @@ export const linkAnchorCompletionSource: CompletionSource = (context) => {
   if (link === null) {
     return null;
   }
-  const tree =
-    ensureSyntaxTree(state, state.doc.length, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(state);
-  let slugs = headingSlugs(state, tree);
-  // Closing an unfinished link can change its ATX heading's slug and later
-  // suffix assignments. Simulating the closed parse would duplicate the slug
-  // pipeline, so only offer earlier headings until the link closes.
-  for (let node = link.parent; node !== null; node = node.parent) {
-    if (/^ATXHeading\d$/.test(node.name) && linkDestination(link, state.doc) === null) {
-      // The resolver returns line starts, including for indented headings.
-      const headingStart = state.doc.lineAt(node.from).from;
-      slugs = slugs.filter(
-        (slug) => (findHeadingBySlug(state, tree, slug) ?? Infinity) < headingStart
-      );
-      break;
-    }
-  }
+  const end = fragmentEnd(state, link, context.pos);
+  const slugs = resolvableSlugs(state, link, end);
   if (slugs.length === 0) {
     return null;
   }
