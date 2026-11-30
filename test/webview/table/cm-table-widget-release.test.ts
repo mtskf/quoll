@@ -15,7 +15,7 @@
 // The click-seam contract is cm-table-widget-drag.test.ts.
 import { describe, expect, it, vi } from "vitest";
 
-import { quollOpenExternalSink } from "../../../src/webview/cm/open-external.js";
+import { quollTableLinkOpen } from "../../../src/webview/cm/link-handlers.js";
 import { IMG_CELL, makeWidget, press, SRC, stubViewWithCaret } from "./helpers/widget-fixtures.js";
 
 /** A document position in the prose BELOW the table, as `view.posAtCoords`
@@ -67,7 +67,12 @@ describe("TableBlockWidget release outside the widget", () => {
     const { mount } = stubViewWithCaret(
       dispatched,
       [{ text: "x", offset: 0 }],
-      [quollOpenExternalSink.of((href: string) => opened.push(href))]
+      [
+        quollTableLinkOpen.of((_view, href) => {
+          opened.push(href);
+          return true;
+        }),
+      ]
     );
     const dom = mount(makeWidget(src));
     const a = dom.querySelector("a") as HTMLElement;

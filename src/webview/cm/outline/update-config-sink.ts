@@ -1,4 +1,4 @@
-// Injected webview→host sink for update-config, mirroring quollOpenExternalSink.
+// Injected webview→host sink for update-config, following the table link opener pattern.
 // The settings popover lives inside a ViewPlugin and cannot be dependency-
 // injected at construction, so it reads this facet at click time. The editor
 // provides updateConfigSinkFor(getHost()); tests provide a spy. Posts go through
@@ -15,9 +15,7 @@ import { type PostMessageHost, safePostMessage } from "../../safe-post-message.j
 export type UpdateConfigSink = (key: EditorPrefKey, value: string) => void;
 
 /** Facet carrying the update-config poster. combine returns the LAST provider
- *  (single provider in production), defaulting to a no-op — byte-identical to
- *  quollOpenExternalSink's combine (open-external.ts) so "mirrors
- *  open-external" is literally true. */
+ *  (single provider in production), defaulting to a no-op. */
 export const quollUpdateConfigSink = Facet.define<UpdateConfigSink, UpdateConfigSink>({
   combine: (values) => (values.length > 0 ? values[values.length - 1] : () => {}),
 });

@@ -19,7 +19,7 @@ import { afterEach } from "vitest";
 
 import { parseTable } from "../../../../src/markdown/table/index.js";
 import { quollResourceBaseUri } from "../../../../src/webview/cm/image/resource-base.js";
-import { quollOpenExternalSink } from "../../../../src/webview/cm/open-external.js";
+import { quollTableLinkOpen } from "../../../../src/webview/cm/link-handlers.js";
 import {
   type CaretResolver,
   quollTableCaretResolver,
@@ -155,7 +155,7 @@ export function makeWidget(src: string, nodeOffset = 0): TableBlockWidget {
 /** Minimal view stub — display-only toDOM reads `view.dispatch` and
  *  `view.state.facet(quollResourceBaseUri)` (a real EditorState so facet
  *  reads work; the doc is empty and the only extensions are the two optional
- *  ones below: the resource base, and the `quollOpenExternalSink` that
+ *  ones below: the resource base, and the `quollTableLinkOpen` that
  *  `opened` installs to capture what a widget-internal link would open).
  *
  *  `dispatched` is REQUIRED, not optional. Left optional, a call site that
@@ -182,7 +182,12 @@ export function stubView(
     extensions.push(quollResourceBaseUri.of(resourceBase));
   }
   if (opened !== undefined) {
-    extensions.push(quollOpenExternalSink.of((href: string) => opened.push(href)));
+    extensions.push(
+      quollTableLinkOpen.of((_view, href) => {
+        opened.push(href);
+        return true;
+      })
+    );
   }
   return {
     state: EditorState.create({ extensions }),

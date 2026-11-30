@@ -256,7 +256,7 @@ export abstract class QuollWidget extends WidgetType {
       // everything the element's listeners are bound to. `TableBlockWidget.patchDOM`
       // re-renders the cells but keeps the root, whose `mousedown` / `click`
       // listeners (bound in `render`, on this scope) own the caret dispatch and the
-      // modifier-link `open-external` routing — a per-patch abort would kill them
+      // modifier-link routing — a per-patch abort would kill them
       // on an element the user can still click.
       return this.patchDOM(dom, view, prev, scopeOf(dom).signal);
     } catch (err) {

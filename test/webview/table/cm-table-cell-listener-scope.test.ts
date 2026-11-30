@@ -19,7 +19,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { renderCellInto } from "../../../src/webview/cm/table/cell-render.js";
 
-/** The one gesture the guard answers unconditionally: `auxclick` is
+/** Use `auxclick` to probe whether the anchor still has its guard. It is
  *  preventDefault'd for every button, because middle-click activation would
  *  otherwise open the href natively and bypass the host's `open-external`
  *  re-validation. `defaultPrevented` therefore reads as "is this anchor's guard
@@ -120,16 +120,8 @@ describe("renderCellInto listener scope", () => {
     // `attachLinkClickGuard` removed. Blocked navigation is the safe failure; an
     // unguarded `<a>` is not.
     //
-    // ⚠️ "Blocked navigation" covers TWO gestures, not three — the same
-    // qualification cell-render.ts carries beside the missing branch, kept here so
-    // the pair cannot drift. The cell guard preventDefaults plain click and every
-    // `auxclick` itself, but Cmd/Ctrl+click on an absolute href is deliberately
-    // left un-preventDefault'd for the widget-root listener
-    // (table-widget.ts:754) to route through `quollOpenExternalSink` — and that
-    // listener rides the render signal, i.e. the very `outer` this case has
-    // already aborted. Not reachable from production (nothing hands
-    // `renderCellInto` an aborted signal), which is why it is documented on both
-    // sides instead of closed here.
+    // Click and auxclick guards cancel native navigation even when the root
+    // listener is gone, including Cmd/Ctrl-click on this external link.
     //
     // ⚠️ TWO assertions, because only the second can tell the two
     // implementations apart in this environment. happy-dom does not implement
@@ -148,6 +140,11 @@ describe("renderCellInto listener scope", () => {
     renderCellInto(cell, "[one](https://example.com/1)", "", outer.signal);
     const first = anchorIn(cell);
     expect(guardArmed(first)).toBe(true);
+    for (const keys of [{}, { metaKey: true }, { ctrlKey: true }]) {
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true, ...keys });
+      first.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+    }
 
     renderCellInto(cell, "[two](https://example.com/2)", "", outer.signal);
 

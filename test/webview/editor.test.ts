@@ -17,9 +17,9 @@ import {
   fencedCodePanel,
 } from "../../src/webview/cm/decorations/block-style.js";
 import { editorPrefsField } from "../../src/webview/cm/editor-prefs.js";
+import { quollTableLinkOpen } from "../../src/webview/cm/link-handlers.js";
 import { buildListHangIndent, listHangIndent } from "../../src/webview/cm/list/list-hang-indent.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
-import { quollOpenExternalSink } from "../../src/webview/cm/open-external.js";
 import { quollDocumentEol, serializeDocument } from "../../src/webview/cm/seed.js";
 import { type EditorHandle, mountEditor } from "../../src/webview/editor.js";
 import { type Action, initialState, reducer, type WebviewState } from "../../src/webview/state.js";
@@ -2443,19 +2443,18 @@ describe("editor — native spellcheck toggle", () => {
   });
 });
 
-describe("editor — quollOpenExternalSink wiring", () => {
-  it("wires quollOpenExternalSink to the host — table-cell link opens route through open-external", () => {
+describe("editor — table link opener wiring", () => {
+  it.each([
+    ["other.md", "open-link"],
+    ["https://example.com", "open-external"],
+  ] as const)("routes %s to the host as %s", (href, type) => {
     const { view } = mount();
     postMessage.mockClear();
-    // Invoke the wired facet directly: pins that editor.ts provided the real
-    // openExternalSinkFor(getHost()), not the facet's no-op default. (The widget
-    // block-DOM does not render reliably under happy-dom, so exercise the facet
-    // value rather than a synthesized widget click.)
-    view.state.facet(quollOpenExternalSink)("https://example.com");
-    expect(postMessage).toHaveBeenCalledWith({
+    expect(view.state.facet(quollTableLinkOpen)(view, href)).toBe(true);
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({
       protocol: PROTOCOL_VERSION,
-      type: "open-external",
-      href: "https://example.com",
+      type,
+      href,
     });
   });
 });

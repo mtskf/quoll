@@ -39,6 +39,32 @@ describe("classifyLinkTarget — containment is the host's call, not the webview
 });
 
 describe("classifyLinkTarget", () => {
+  it("classifies an external URL behind leading/trailing whitespace as external, trimmed", () => {
+    // A `&#32;` prefix decodes to a real space. The allowlist checks the trimmed
+    // value, so the scheme must be read from it too — otherwise the URL slipped
+    // into the schemeless workspace arm and opened as a file lookup.
+    expect(classifyLinkTarget(" https://x ")).toEqual({ kind: "external", href: "https://x" });
+    expect(classifyLinkTarget(" mailto:a@b.test")).toEqual({
+      kind: "external",
+      href: "mailto:a@b.test",
+    });
+    // Schemeless arms keep the exact decoded bytes (a leading-space filename is
+    // a different file).
+    expect(classifyLinkTarget(" notes.md")).toEqual({ kind: "workspace", href: " notes.md" });
+  });
+
+  it("caps an external URL on the trimmed href it posts, not the padded input", () => {
+    // The host validator caps what is POSTED, so the webview cap must judge the
+    // same string: an at-cap URL behind a decoded space still opens.
+    const atCap = `https://example.com/${"a".repeat(MAX_HREF_LENGTH - "https://example.com/".length)}`;
+    expect(atCap).toHaveLength(MAX_HREF_LENGTH);
+    expect(classifyLinkTarget(` ${atCap}`)).toEqual({ kind: "external", href: atCap });
+    expect(classifyLinkTarget(` ${atCap}a`)).toEqual({
+      kind: "oversize",
+      length: MAX_HREF_LENGTH + 1,
+    });
+  });
+
   it("classifies http / https / mailto as external", () => {
     expect(classifyLinkTarget("https://example.com")).toEqual({
       kind: "external",

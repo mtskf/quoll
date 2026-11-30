@@ -249,16 +249,25 @@ function fragmentSlug(rawFragment: string): string {
  *  relative workspace arm. Reordering changes which reason a rejected href reports
  *  and would desync the two warn matrices. Total by contract — see the header. */
 export function classifyLinkTarget(decoded: string): LinkTarget {
+  // The scheme is read from the TRIMMED value, because that is what
+  // isAllowedUrl validates: a `&#32;` prefix decodes to a real space, and an
+  // untrimmed read found no scheme, so `" https://x"` fell into the schemeless
+  // workspace arm and posted a file lookup. Computed BEFORE the allowlist gate
+  // so the blocked arm can carry a triage token — `trimmed` is unvalidated here,
+  // which is precisely why the token is classified before it leaves.
+  const trimmed = decoded.trim();
+  const scheme = schemeOf(trimmed);
+  // `subject` is the string this verdict would POST: the trimmed URL for a
+  // scheme arm, the exact decoded bytes for a schemeless one (a leading-space
+  // filename names a different file). Every gate below judges that one string,
+  // so the cap and the payload cannot disagree.
+  const subject = scheme === null ? decoded : trimmed;
   // MAX_HREF_LENGTH mirrors the host's protocol validator: without it an
   // oversize href would post and the host would silently reject on shape,
   // leaving a no-op click AND a suppressed caret move.
-  if (decoded.length > MAX_HREF_LENGTH) {
-    return { kind: "oversize", length: decoded.length };
+  if (subject.length > MAX_HREF_LENGTH) {
+    return { kind: "oversize", length: subject.length };
   }
-  // Computed BEFORE the allowlist gate so the blocked arm can carry a triage
-  // token. `decoded` is unvalidated here — only the length cap has run — which
-  // is precisely why the token is classified before it leaves this function.
-  const scheme = schemeOf(decoded);
   // Defense layer 1 (webview-side). Layer 2 (host-side handler) re-applies
   // isAllowedUrl on its end. Both must pass — defense in depth. Both sides
   // import isAllowedUrl from the same module so the gate cannot drift.
@@ -278,7 +287,7 @@ export function classifyLinkTarget(decoded: string): LinkTarget {
       // reporting.
       return { kind: "unopenable-scheme", scheme };
     }
-    return { kind: "external", href: decoded };
+    return { kind: "external", href: subject };
   }
   // Schemeless. A leading `#` is a same-document fragment — resolved in the
   // webview against the document's own headings, so it needs no host round
