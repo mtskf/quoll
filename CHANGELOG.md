@@ -2,7 +2,7 @@
 
 All notable changes to Quoll are documented here.
 
-## Unreleased
+## 0.1.89 — 2026-11-30
 
 ### Changed
 
