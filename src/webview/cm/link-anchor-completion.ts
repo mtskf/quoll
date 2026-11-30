@@ -20,12 +20,19 @@ import { classifyLinkTarget } from "./link-target.js";
 // A partial tree still gives a correct prefix of the slug list.
 const COMPLETION_PARSE_BUDGET_MS = 100;
 
-function linkAt(tree: Tree, hashPos: number) {
-  const mark = tree.resolveInner(hashPos - 1, -1);
+export function linkAtDestination(tree: Tree, destinationFrom: number) {
+  const mark = tree.resolveInner(destinationFrom - 1, -1);
   const link = mark.parent;
-  return mark.name === "LinkMark" && mark.from === hashPos - 2 && link?.name === "Link"
+  return mark.name === "LinkMark" &&
+    mark.from === destinationFrom - 2 &&
+    (link?.name === "Link" || link?.name === "Image")
     ? link
     : null;
+}
+
+export function linkCompletionTree(state: EditorState, lineEnd: number): Tree {
+  // The published tree may stop short of the caret. Parse through its line first.
+  return ensureSyntaxTree(state, lineEnd, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(state);
 }
 
 function fragmentEnd(state: EditorState, tree: Tree, link: SyntaxNode, to: number): number {
@@ -112,10 +119,9 @@ export const linkAnchorCompletionSource: CompletionSource = (context) => {
     return null;
   }
   const from = line.from + match.index + 3;
-  // The published tree may stop short of the caret. Parse through its line first.
-  const tree = ensureSyntaxTree(state, line.to, COMPLETION_PARSE_BUDGET_MS) ?? syntaxTree(state);
-  const link = linkAt(tree, from - 1);
-  if (link === null) {
+  const tree = linkCompletionTree(state, line.to);
+  const link = linkAtDestination(tree, from - 1);
+  if (link?.name !== "Link") {
     return null;
   }
   const end = fragmentEnd(state, tree, link, pos);
@@ -156,6 +162,9 @@ const theme = EditorView.theme({
   },
 });
 
-export function quollLinkAnchorCompletion(): Extension {
-  return [autocompletion({ override: [linkAnchorCompletionSource], icons: false }), theme];
+export function quollLinkCompletion(pathSource?: CompletionSource): Extension {
+  const sources = pathSource
+    ? [linkAnchorCompletionSource, pathSource]
+    : [linkAnchorCompletionSource];
+  return [autocompletion({ override: sources, icons: false }), theme];
 }

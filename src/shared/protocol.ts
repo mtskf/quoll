@@ -125,9 +125,11 @@ const IMAGE_TRANSFER_CEILING_BYTES = MAX_IMAGE_BYTES + 4 * 1024 * 1024;
  *  receives the 10–14 MiB band and emits the too-large toast. */
 export const MAX_IMAGE_DATA_LENGTH = Math.ceil(IMAGE_TRANSFER_CEILING_BYTES / 3) * 4 + 3;
 
-/** Hard cap on the inbound `image-write` requestId length. The webview mints a
- *  short monotonic counter string; 64 bounds a malformed/abusive value. */
+/** Hard cap on side-channel request IDs, which contain a nonce and a counter. */
 export const MAX_REQUEST_ID_LENGTH = 64;
+
+/** Bound the reply size and the work CodeMirror does to filter a listing. */
+export const MAX_DIRECTORY_ENTRIES = 1000;
 
 type Envelope = { protocol: typeof PROTOCOL_VERSION };
 
@@ -354,6 +356,15 @@ export type ImageWriteResultMessage = Envelope & {
   requestId: string;
 } & ({ ok: true; relativePath: string } | { ok: false; relativePath?: undefined });
 
+export type DirectoryEntry = { name: string; kind: "file" | "directory" };
+
+/** A refused lookup returns an empty listing. A failed lookup returns null. */
+export type DirectoryListingMessage = Envelope & {
+  type: "directory-listing";
+  requestId: string;
+  entries: DirectoryEntry[] | null;
+};
+
 /** The inline-formatting action set — the SINGLE SOURCE OF TRUTH for it.
  *  Everything downstream derives from this array rather than restating it:
  *  `FormatAction` below, the wire validator's `FORMAT_ACTION_SET`, the host
@@ -420,6 +431,7 @@ export type HostToWebview =
   | DocumentMessage
   | ThemeMessage
   | ImageWriteResultMessage
+  | DirectoryListingMessage
   | EditorConfigMessage
   | CaretApplyMessage
   | FormatCommandMessage
@@ -517,6 +529,13 @@ export type ImageWriteMessage = Envelope & {
   type: "image-write";
   requestId: string;
   data: string;
+};
+
+/** Decoded directory relative to the active document. Empty means its folder. */
+export type ListDirectoryMessage = Envelope & {
+  type: "list-directory";
+  requestId: string;
+  dir: string;
 };
 
 /** Webview→host request to hand the current selection to Claude Code as an
@@ -652,6 +671,7 @@ export type WebviewToHost =
   | OpenLinkMessage
   | OpenCodeReferenceMessage
   | ImageWriteMessage
+  | ListDirectoryMessage
   | ContextHandoffMessage
   | CodexContextHandoffMessage
   | SwitchToTextMessage
@@ -667,6 +687,19 @@ function isEnvelopeWithType(value: unknown): value is { protocol: unknown; type:
 
 function isProtocolMatch(value: { protocol: unknown }): boolean {
   return value.protocol === PROTOCOL_VERSION;
+}
+
+function isDirectoryEntry(value: unknown): value is DirectoryEntry {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "name" in value &&
+    typeof value.name === "string" &&
+    value.name.length > 0 &&
+    value.name.length <= MAX_HREF_LENGTH &&
+    "kind" in value &&
+    (value.kind === "file" || value.kind === "directory")
+  );
 }
 
 function isValidDocVersion(value: unknown): value is number {
@@ -768,6 +801,15 @@ export function isHostToWebview(value: unknown): value is HostToWebview {
         return false;
       }
       return v.ok ? typeof v.relativePath === "string" : v.relativePath === undefined;
+    case "directory-listing":
+      return (
+        typeof v.requestId === "string" &&
+        v.requestId.length <= MAX_REQUEST_ID_LENGTH &&
+        (v.entries === null ||
+          (Array.isArray(v.entries) &&
+            v.entries.length <= MAX_DIRECTORY_ENTRIES &&
+            Array.from(v.entries).every(isDirectoryEntry)))
+      );
     case "editor-config":
       return (
         typeof v.lintGutter === "boolean" &&
@@ -867,6 +909,13 @@ export function isWebviewToHost(value: unknown): value is WebviewToHost {
         v.requestId.length <= MAX_REQUEST_ID_LENGTH &&
         typeof v.data === "string" &&
         v.data.length <= MAX_IMAGE_DATA_LENGTH
+      );
+    case "list-directory":
+      return (
+        typeof v.requestId === "string" &&
+        v.requestId.length <= MAX_REQUEST_ID_LENGTH &&
+        typeof v.dir === "string" &&
+        v.dir.length <= MAX_HREF_LENGTH
       );
     case "context-handoff":
       return (

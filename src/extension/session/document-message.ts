@@ -11,6 +11,8 @@
 import {
   type CaretApplyMessage,
   type ContentWidthPref,
+  type DirectoryEntry,
+  type DirectoryListingMessage,
   type DocumentEol,
   type DocumentMessage,
   type EditorConfigMessage,
@@ -87,6 +89,13 @@ export function buildImageWriteResultMessage(
   return relativePath === null
     ? { protocol: PROTOCOL_VERSION, type: "image-write-result", requestId, ok: false }
     : { protocol: PROTOCOL_VERSION, type: "image-write-result", requestId, ok: true, relativePath };
+}
+
+export function buildDirectoryListingMessage(
+  requestId: string,
+  entries: DirectoryEntry[] | null
+): DirectoryListingMessage {
+  return { protocol: PROTOCOL_VERSION, type: "directory-listing", requestId, entries };
 }
 
 /** Construct an EditorConfig message carrying the current editor-surface

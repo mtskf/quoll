@@ -15,7 +15,7 @@ import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 import {
   linkAnchorCompletionSource,
-  quollLinkAnchorCompletion,
+  quollLinkCompletion,
 } from "../../src/webview/cm/link-anchor-completion.js";
 import {
   findHeadingBySlug,
@@ -46,7 +46,7 @@ function mountCompletion(doc: string, selection: EditorSelection, extensions: Ex
   return new EditorView({
     doc,
     selection,
-    extensions: [quollMarkdownLanguage(), history(), quollLinkAnchorCompletion(), ...extensions],
+    extensions: [quollMarkdownLanguage(), history(), quollLinkCompletion(), ...extensions],
     parent: document.body,
   });
 }

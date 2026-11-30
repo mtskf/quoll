@@ -11,6 +11,7 @@ import {
   isHostToWebview,
   isWebviewToHost,
   MAX_CONTENT_LENGTH,
+  MAX_DIRECTORY_ENTRIES,
   MAX_HREF_LENGTH,
   MAX_IMAGE_DATA_LENGTH,
   MAX_LINE_NUMBER,
@@ -18,6 +19,7 @@ import {
   MAX_LINT_COORDINATE,
   MAX_LINT_DIAGNOSTICS,
   MAX_LINT_MESSAGE_LENGTH,
+  MAX_REQUEST_ID_LENGTH,
   PROTOCOL_VERSION,
 } from "../../src/shared/protocol.js";
 
@@ -66,6 +68,54 @@ const validEdit = () =>
 // String of exactly `len` UTF-16 code units (matches the validator's
 // String.prototype.length semantics).
 const stringOfLength = (len: number): string => "a".repeat(len);
+
+describe("directory completion messages", () => {
+  const requestId = stringOfLength(MAX_REQUEST_ID_LENGTH);
+  const request = { protocol: PROTOCOL_VERSION, type: "list-directory", requestId, dir: "" };
+  const listing = { protocol: PROTOCOL_VERSION, type: "directory-listing", requestId, entries: [] };
+
+  it("accepts empty and maximum-length directory requests", () => {
+    expect(isWebviewToHost(request)).toBe(true);
+    expect(isWebviewToHost({ ...request, dir: stringOfLength(MAX_HREF_LENGTH) })).toBe(true);
+  });
+
+  it.each([
+    { requestId: undefined },
+    { requestId: `${requestId}a` },
+    { dir: 1 },
+    { dir: stringOfLength(MAX_HREF_LENGTH + 1) },
+  ])("rejects malformed directory requests", (override) => {
+    expect(isWebviewToHost({ ...request, ...override })).toBe(false);
+  });
+
+  it("accepts empty and maximum-count directory replies", () => {
+    const entries = Array.from({ length: MAX_DIRECTORY_ENTRIES }, (_, index) => ({
+      name: index === 0 ? stringOfLength(MAX_HREF_LENGTH) : String(index),
+      kind: index % 2 ? "file" : "directory",
+    }));
+    expect(isHostToWebview(listing)).toBe(true);
+    expect(isHostToWebview({ ...listing, entries })).toBe(true);
+    expect(isHostToWebview({ ...listing, entries: [...entries, entries[0]] })).toBe(false);
+  });
+
+  it("accepts null for a failed directory reply", () => {
+    expect(isHostToWebview({ ...listing, entries: null })).toBe(true);
+  });
+
+  it.each([
+    { requestId: undefined },
+    { requestId: `${requestId}a` },
+    { entries: undefined },
+    { entries: {} },
+    { entries: Array(1) },
+    { entries: [null] },
+    { entries: [{ name: "a", kind: "symlink" }] },
+    { entries: [{ name: "", kind: "file" }] },
+    { entries: [{ name: stringOfLength(MAX_HREF_LENGTH + 1), kind: "file" }] },
+  ])("rejects malformed directory replies", (override) => {
+    expect(isHostToWebview({ ...listing, ...override })).toBe(false);
+  });
+});
 
 // ---------- envelope-level rejections (shared by both directions) ----------
 

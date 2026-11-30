@@ -137,6 +137,18 @@ export type ImageWriteMessageShape = EnvelopeShape & {
   data: string;
 };
 
+export type DirectoryListingMessageShape = EnvelopeShape & {
+  type: "directory-listing";
+  requestId: string;
+  entries: { name: string; kind: "file" | "directory" }[] | null;
+};
+
+export type ListDirectoryMessageShape = EnvelopeShape & {
+  type: "list-directory";
+  requestId: string;
+  dir: string;
+};
+
 export type ContextHandoffMessageShape = EnvelopeShape & {
   type: "context-handoff";
   hasSelection: boolean;
@@ -179,6 +191,7 @@ export type HostToWebviewShape =
   | DocumentMessageShape
   | ThemeMessageShape
   | ImageWriteResultMessageShape
+  | DirectoryListingMessageShape
   | EditorConfigMessageShape
   | CaretApplyMessageShape
   | FormatCommandMessageShape
@@ -194,6 +207,7 @@ export type WebviewToHostShape =
   | OpenLinkMessageShape
   | OpenCodeReferenceMessageShape
   | ImageWriteMessageShape
+  | ListDirectoryMessageShape
   | ContextHandoffMessageShape
   | CodexContextHandoffMessageShape
   | LintDiagnosticsMessageShape

@@ -66,6 +66,7 @@ import { takeSwitchCaret } from "../handoff/editor-switch-caret.js";
 import { createRevealCaretSuppression } from "../handoff/reveal-caret-suppression.js";
 import { createImageWriteWiring } from "../image/image-write-wiring.js";
 import { isRegularFile, openInDefaultEditor } from "../links/default-editor.js";
+import { handleListDirectory } from "../links/handle-list-directory.js";
 import { handleOpenCodeReference } from "../links/handle-open-code-reference.js";
 import { handleOpenExternal } from "../links/handle-open-external.js";
 import { handleOpenLink } from "../links/handle-open-link.js";
@@ -100,6 +101,7 @@ import { canHostWrite } from "./can-host-write.js";
 import { buildDocumentMessageFromDocument, canonicalDocumentText } from "./document-canonical.js";
 import {
   buildCaretApplyMessage,
+  buildDirectoryListingMessage,
   buildEditorConfigMessage,
   buildThemeMessage,
 } from "./document-message.js";
@@ -871,6 +873,17 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
             isRegularFile,
             openDefault: openInDefaultEditor,
             showError,
+          });
+          return;
+        case "list-directory":
+          void handleListDirectory(raw.requestId, raw.dir, {
+            documentUri: document.uri,
+            joinPath: (base, ...segments) => Uri.joinPath(base, ...segments),
+            workspaceFolderOf: (uri) => workspace.getWorkspaceFolder(uri)?.uri,
+            realContainment: resolveRealContainment,
+            readDirectory: (uri) => workspace.fs.readDirectory(uri),
+            isDisposed: () => disposed,
+            post: (requestId, entries) => post(buildDirectoryListingMessage(requestId, entries)),
           });
           return;
         case "open-code-reference":
