@@ -501,6 +501,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
       case "image-write-result":
         editor?.resolveImageWrite(message.requestId, message.ok ? message.relativePath : null);
         return;
+      case "directory-listing":
+        editor?.resolveDirectoryListing(message.requestId, message.entries);
+        return;
       case "editor-config":
         editor?.setLintGutter(message.lintGutter);
         editor?.setProseLint(message.proseLint);

@@ -1,0 +1,312 @@
+// @vitest-environment happy-dom
+import {
+  acceptCompletion,
+  CompletionContext,
+  completionStatus,
+  currentCompletions,
+  pickedCompletion,
+  selectedCompletion,
+  startCompletion,
+} from "@codemirror/autocomplete";
+import { history, undo } from "@codemirror/commands";
+import { Compartment, EditorState, StateEffect } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { expect, it, vi } from "vitest";
+import { decodeMarkdownDestination } from "../../src/markdown/url-decode.js";
+import type { DirectoryEntry, ListDirectoryMessage } from "../../src/shared/protocol.js";
+import { quollLinkCompletion } from "../../src/webview/cm/link-anchor-completion.js";
+import { createLinkPathCompletion } from "../../src/webview/cm/link-path-completion.js";
+import { classifyLinkTarget } from "../../src/webview/cm/link-target.js";
+import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
+import { settledView } from "./helpers/settled-view.js";
+
+function setup() {
+  const requests: ListDirectoryMessage[] = [];
+  const transport = createLinkPathCompletion((message) => {
+    if (message.type === "list-directory") {
+      requests.push(message);
+    }
+  });
+  return {
+    ...transport,
+    requests,
+    query(doc: string, readOnly = false, pos = doc.length) {
+      const state = EditorState.create({
+        doc,
+        extensions: [quollMarkdownLanguage(), EditorState.readOnly.of(readOnly)],
+      });
+      return transport.source(new CompletionContext(state, pos, false));
+    },
+    reply(entries: DirectoryEntry[]) {
+      const latest = requests.at(-1);
+      expect(latest).toBeDefined();
+      if (latest) {
+        expect(transport.resolve(latest.requestId, entries)).toBe(true);
+      }
+    },
+  };
+}
+
+const directory: DirectoryEntry = { name: "assets", kind: "directory" };
+const image: DirectoryEntry = { name: "picture.JPEG", kind: "file" };
+const textFile: DirectoryEntry = { name: "prose.md", kind: "file" };
+
+it.each([
+  ["[x](", ["assets/", "picture.JPEG", "prose.md"]],
+  ["![](", ["assets/", "picture.JPEG"]],
+])("completes the unfinished destination %j", async (doc, labels) => {
+  const completion = setup();
+  const pending = completion.query(doc);
+  expect(completion.requests.map(({ dir }) => dir)).toEqual([""]);
+  completion.reply([directory, image, textFile]);
+  const result = await pending;
+  expect(result?.from).toBe(doc.length);
+  expect(result?.options.map(({ label }) => label)).toEqual(labels);
+});
+
+it.each([
+  "see [x] (#",
+  "see [x](#",
+  "see [x](x:",
+  "see [x](https://foo",
+  "see [x](/a",
+  "see [x](<a",
+  "see [x](%2Fetc",
+  "```md\n[x](",
+])("makes no request for %j", async (doc) => {
+  const completion = setup();
+  expect(await completion.query(doc)).toBeNull();
+  expect(completion.requests).toHaveLength(0);
+});
+
+it("makes no request inside a code span", async () => {
+  const completion = setup();
+  const text = "see `[x](`";
+  expect(await completion.query(text, false, text.length - 1)).toBeNull();
+  expect(completion.requests).toHaveLength(0);
+});
+
+it("makes no request in a read-only document", async () => {
+  const completion = setup();
+  expect(await completion.query("[x](", true)).toBeNull();
+  expect(completion.requests).toHaveLength(0);
+});
+
+it.each([
+  ["sub%20dir/", "sub dir/"],
+  ["literal%2523/", "literal%23/"],
+  ["50%off/", "50%off/"],
+])("decodes the typed directory %j once", async (raw, dir) => {
+  const completion = setup();
+  const pending = completion.query(`[x](${raw}`);
+  expect(completion.requests.map((request) => request.dir)).toEqual([dir]);
+  completion.reply([textFile, { name: "literal #.md", kind: "file" }]);
+  expect((await pending)?.options.map(({ label }) => label)).toEqual(
+    raw === "50%off/" ? ["prose.md"] : ["prose.md", "literal #.md"]
+  );
+});
+
+it("drops unknown, superseded, and timed-out replies", async () => {
+  vi.useFakeTimers();
+  try {
+    const completion = setup();
+    const first = completion.query("[x](");
+    const second = completion.query("[x](assets/");
+    expect(await first).toBeNull();
+    expect(completion.resolve(completion.requests[0].requestId, [textFile])).toBe(false);
+    expect(completion.resolve("unknown", [textFile])).toBe(false);
+    await vi.runAllTimersAsync();
+    expect((await second)?.options).toEqual([]);
+    expect(completion.resolve(completion.requests[1].requestId, [textFile])).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+function mount(doc: string, completion: ReturnType<typeof setup>, readOnly = new Compartment()) {
+  const view = new EditorView({
+    doc,
+    selection: { anchor: doc.length },
+    extensions: [
+      quollMarkdownLanguage(),
+      history(),
+      readOnly.of(EditorState.readOnly.of(false)),
+      quollLinkCompletion(completion.source),
+      completion.onUpdate,
+    ],
+    parent: document.body,
+  });
+  settledView(view);
+  return view;
+}
+
+function type(view: EditorView, char: string) {
+  const from = view.state.selection.main.head;
+  view.dispatch({
+    changes: { from, insert: char },
+    selection: { anchor: from + char.length },
+    userEvent: "input.type",
+  });
+}
+
+async function open(
+  view: EditorView,
+  completion: ReturnType<typeof setup>,
+  entries: DirectoryEntry[]
+) {
+  expect(startCompletion(view)).toBe(true);
+  await vi.waitFor(() => expect(completion.requests).toHaveLength(1));
+  completion.reply(entries);
+  await vi.waitFor(() => expect(completionStatus(view.state)).toBe("active"));
+}
+
+it("filters each basename locally and requests each directory after a slash", async () => {
+  const completion = setup();
+  const view = mount("[x]", completion);
+  const labels = () => currentCompletions(view.state).map(({ label }) => label);
+  try {
+    type(view, "(");
+    await vi.waitFor(() => expect(completion.requests).toHaveLength(1));
+    // Typing while the listing is in flight also reuses it.
+    type(view, "a");
+    completion.reply([directory, image, textFile]);
+    await vi.waitFor(() => expect(labels()).toEqual(["assets/"]));
+    for (const char of "ssets") {
+      type(view, char);
+    }
+    await vi.waitFor(() => expect(labels()).toEqual(["assets/"]));
+    expect(completion.requests.map(({ dir }) => dir)).toEqual([""]);
+
+    type(view, "/");
+    await vi.waitFor(() =>
+      expect(completion.requests.map(({ dir }) => dir)).toEqual(["", "assets/"])
+    );
+    completion.reply([image, textFile]);
+    await vi.waitFor(() => expect(labels()).toEqual(["picture.JPEG", "prose.md"]));
+    type(view, "p");
+    type(view, "i");
+    await vi.waitFor(() => expect(labels()).toEqual(["picture.JPEG"]));
+    type(view, "x");
+    await vi.waitFor(() => expect(completionStatus(view.state)).toBeNull());
+    type(view, "x");
+    await vi.waitFor(() => expect(completionStatus(view.state)).toBeNull());
+    expect(completion.requests).toHaveLength(2);
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
+
+it("drops an in-flight reply when slash typing moves to the next directory", async () => {
+  const completion = setup();
+  const view = mount("[x](assets", completion);
+  try {
+    expect(startCompletion(view)).toBe(true);
+    await vi.waitFor(() => expect(completion.requests).toHaveLength(1));
+    const oldId = completion.requests[0].requestId;
+    type(view, "/");
+    expect(completion.resolve(oldId, [textFile])).toBe(false);
+    await vi.waitFor(() =>
+      expect(completion.requests.map(({ dir }) => dir)).toEqual(["", "assets/"])
+    );
+    completion.reply([image]);
+    await vi.waitFor(() => expect(selectedCompletion(view.state)?.label).toBe(image.name));
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
+
+it("inserts the encoded basename in one annotated, undoable transaction", async () => {
+  const name = "Plan (é) #1 &amp;.md";
+  const completion = setup();
+  const view = mount("[see](", completion);
+  const accepted = vi.fn();
+  try {
+    type(view, "P");
+    await vi.waitFor(() => expect(completion.requests).toHaveLength(1));
+    completion.reply([{ name, kind: "file" }]);
+    await vi.waitFor(() => expect(selectedCompletion(view.state)?.label).toBe(name));
+    const update = EditorView.updateListener.of((event) => {
+      for (const transaction of event.transactions) {
+        if (transaction.docChanged) {
+          accepted(
+            transaction.isUserEvent("input.complete"),
+            transaction.annotation(pickedCompletion)
+          );
+        }
+      }
+    });
+    // Add the listener after typing the prefix so it sees just completion.
+    view.dispatch({ effects: StateEffect.appendConfig.of(update) });
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+    const encoded = "Plan%20%28é%29%20%231%20%26amp;.md";
+    expect(view.state.doc.toString()).toBe(`[see](${encoded}`);
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(
+      true,
+      expect.objectContaining({ label: name })
+    );
+    const href = decodeMarkdownDestination(encoded);
+    expect(classifyLinkTarget(href)).toEqual({ kind: "workspace", href: encoded });
+    expect(decodeURIComponent(href)).toBe(name);
+    expect(undo(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe("[see](P");
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
+
+it.each(["assets", "assets\u00a0é"])(
+  "accepts directory %j and opens the next listing",
+  async (name) => {
+    const completion = setup();
+    const view = mount("[x](as", completion);
+    try {
+      await open(view, completion, [{ name, kind: "directory" }]);
+      await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+      expect(view.state.doc.toString()).toBe(`[x](${name}/`);
+      await vi.waitFor(() =>
+        expect(completion.requests.map(({ dir }) => dir)).toEqual(["", `${name}/`])
+      );
+      completion.reply([image]);
+      await vi.waitFor(() => expect(selectedCompletion(view.state)?.label).toBe(image.name));
+    } finally {
+      view.destroy();
+      completion.dispose();
+    }
+  }
+);
+
+it("replaces the whole basename while preserving the directory, fragment, and title", async () => {
+  const completion = setup();
+  const doc = 'See [x](assets/pro(se)#anchor "title").';
+  const view = mount(doc, completion);
+  try {
+    view.dispatch({ selection: { anchor: doc.indexOf("pro") + 2 } });
+    await open(view, completion, [textFile]);
+    await vi.waitFor(() => expect(acceptCompletion(view)).toBe(true));
+    expect(view.state.doc.toString()).toBe('See [x](assets/prose.md#anchor "title").');
+    expect(completion.requests.map(({ dir }) => dir)).toEqual(["assets/"]);
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});
+
+it("refuses a cached choice after a read-only switch", async () => {
+  const completion = setup();
+  const readOnly = new Compartment();
+  const view = mount("[x](", completion, readOnly);
+  try {
+    await open(view, completion, [textFile]);
+    view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(true)) });
+    const option = view.dom.querySelector(".cm-tooltip-autocomplete li[aria-selected]");
+    expect(option?.textContent).toBe(textFile.name);
+    option?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(view.state.doc.toString()).toBe("[x](");
+  } finally {
+    view.destroy();
+    completion.dispose();
+  }
+});

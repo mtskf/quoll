@@ -14,16 +14,10 @@
 
 import { createHash } from "node:crypto";
 
+import { IMAGE_EXTENSIONS_BY_KIND } from "../../shared/image-extensions.js";
 import { MAX_IMAGE_BYTES } from "../../shared/protocol.js";
 
-export type ImageKind = "png" | "jpeg" | "gif" | "webp";
-
-const EXTENSION_BY_KIND: Record<ImageKind, string> = {
-  png: "png",
-  jpeg: "jpg",
-  gif: "gif",
-  webp: "webp",
-};
+export type ImageKind = keyof typeof IMAGE_EXTENSIONS_BY_KIND;
 
 function startsWith(bytes: Uint8Array, sig: readonly number[], offset = 0): boolean {
   if (bytes.length < offset + sig.length) {
@@ -102,5 +96,5 @@ export function decideImageWrite(canWrite: boolean, bytes: Uint8Array): ImageWri
     return { kind: "reject", reason: "unsupported-type" };
   }
   const hash = createHash("sha256").update(bytes).digest("hex");
-  return { kind: "write", filename: `${hash}.${EXTENSION_BY_KIND[kind]}`, bytes };
+  return { kind: "write", filename: `${hash}.${IMAGE_EXTENSIONS_BY_KIND[kind][0]}`, bytes };
 }

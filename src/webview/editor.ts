@@ -21,6 +21,7 @@ import { EditorView, keymap, ViewPlugin } from "@codemirror/view";
 import { perfNow, perfRecord } from "../shared/perf.js";
 import {
   buildSwitchToTextMessage,
+  type DirectoryEntry,
   type DocumentMessage,
   type FormatAction,
   type LintDiagnosticWire,
@@ -58,12 +59,13 @@ import { frontmatterBlockField, frontmatterRevealKeymap } from "./cm/frontmatter
 import { hostDocumentReseed } from "./cm/host-reseed.js";
 import { imageBlockField, quollResourceBaseUri } from "./cm/image/index.js";
 import { runFormatCommand as runInlineFormat } from "./cm/inline/inline-formatting-commands.js";
-import { quollLinkAnchorCompletion } from "./cm/link-anchor-completion.js";
+import { quollLinkCompletion } from "./cm/link-anchor-completion.js";
 import {
   quollLinkClickHandler,
   quollLinkKeymap,
   quollTableLinkOpener,
 } from "./cm/link-handlers.js";
+import { createLinkPathCompletion } from "./cm/link-path-completion.js";
 import { quollLintFixKeymap } from "./cm/lint/apply-fix.js";
 import { quollLintGutter } from "./cm/lint/gutter.js";
 import { proseLintEnabled, quollLint } from "./cm/lint/index.js";
@@ -226,6 +228,7 @@ export type EditorHandle = {
    *  and a still-pending requestId on a writable doc, insert `![](relativePath)`
    *  as a standalone block at the mapped anchor through the normal edit pipeline. */
   resolveImageWrite(requestId: string, relativePath: string | null): void;
+  resolveDirectoryListing(requestId: string, entries: DirectoryEntry[]): void;
   /** Toggle the opt-in advisory-lint gutter. Reconfigures a Compartment so the
    *  gutter extension is wholly present (on) or absent (off); off restores the
    *  pixel-identical no-gutter layout. Driven by the host's editor-config push. */
@@ -429,6 +432,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     post: (message) => getHost().postMessage(message),
     onFailure: () => opts.onPasteFailure?.(),
   });
+  const pathCompletion = createLinkPathCompletion((message) => getHost().postMessage(message));
 
   // Mirror the editor's advisory lint set to the host so it appears in the
   // Problems panel. Display-only side channel: it never blocks a write and
@@ -688,9 +692,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         highlightSelectionMatches(),
         quollSearchPanelTheme,
         quollMarkdownLanguage(),
-        // Webview-only completion for anchors in this document.
-        // The host strips cross-file fragments in extension/links/handle-open-link.ts.
-        quollLinkAnchorCompletion(),
+        // Heading anchors resolve locally and relative paths use host listings.
+        quollLinkCompletion(pathCompletion.source),
+        pathCompletion.onUpdate,
         quollTheme,
         // Quoll owns the `.cm-line` start padding via --quoll-column-inset-left
         // (cm/theme.ts). An EditorView.theme so the single-class `.cm-line` rule
@@ -1424,6 +1428,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     resolveImageWrite(requestId, relativePath) {
       clipboardPaste.resolve(requestId, relativePath);
     },
+    resolveDirectoryListing(requestId, entries) {
+      pathCompletion.resolve(requestId, entries);
+    },
     setLintGutter(enabled) {
       // Same-value no-op guard. The host posts editor-config at BOTH eager-seed
       // and `ready` (so delivery survives whichever handshake wins), and again
@@ -1542,6 +1549,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     },
     dispose() {
       disposed = true;
+      pathCompletion.dispose();
       // Cancel the pending debounced flush BEFORE tearing the view down.
       // A timer that fires after destroy would call getDoc() through a
       // destroyed view; the empty-string Edit it would post must never
