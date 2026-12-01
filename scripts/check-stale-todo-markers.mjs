@@ -36,7 +36,7 @@
 //      or head SHA) recorded on the 🚧 marker and verified here — but the
 //      marker is written by next-todo's claim BEFORE any PR exists, so that
 //      identity would have to be back-filled by a new step in the *global*
-//      /ship or /merge-pr flow and kept in lockstep across four skills, all to
+//      /ship-merge or /merge-pr flow and kept in lockstep across four skills, all to
 //      serve this LOCAL-only advisory backstop. The false-positive window is
 //      narrow (reused branch + old merged PR + no new PR opened yet + the check
 //      run in exactly that window), and the merged-no-open path is ALSO this
