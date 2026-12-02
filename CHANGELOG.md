@@ -2,6 +2,12 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.92 — 2026-12-02
+
+### Changed
+
+- The Marketplace page now opens with a short demo of the editor in use, and the feature list describes the hand-off to Claude Code (`⌘⌥K` / `Ctrl+Alt+K`) and Codex (`⌘J`). No editor behaviour changes in this release.
+
 ## 0.1.91 — 2026-11-30
 
 ### Added
