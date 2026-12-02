@@ -13,6 +13,10 @@
 [![License: MIT](https://img.shields.io/github/license/mtskf/quoll)](LICENSE)
 
 <p align="center">
+  <img src="images/quoll-demo.gif" alt="A Markdown file in the VS Code text editor switches to Quoll in the same tab; clicking a heading and a bold phrase reveals their markers, two task checkboxes are ticked, and a table cell is edited in place" width="900">
+</p>
+
+<p align="center">
   <img src="images/editor-overview.png" alt="Quoll editing a Markdown file in VS Code: live-rendered headings, a frontmatter panel, a callout, a task list, an editable GFM table, and a fenced code block" width="900">
 </p>
 
