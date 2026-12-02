@@ -59,6 +59,13 @@ pnpm test           # unit (vitest) + e2e (@vscode/test-electron)
 `pnpm check` applies Biome auto-fixes in place. `pnpm test:unit` and
 `pnpm test:e2e` run the two suites individually.
 
+The automated suites cover the editing logic (round-trips, edit
+synchronisation, the message protocol, render/open security boundaries, host
+E2E flows) plus a handful of layout checks in real Chromium. They don't assert
+how the editor looks overall, so check visual changes by hand on a
+representative `.md` file (`pnpm preview` serves the real webview in a
+browser).
+
 ## Architecture (where things live)
 
 Quoll is a **two-process** extension:
