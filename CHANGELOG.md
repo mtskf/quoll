@@ -2,6 +2,12 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.93 — 2026-12-03
+
+### Changed
+
+- The Marketplace page now has a quick start, and its known-limitations section has been rewritten with users in mind. No editor behaviour changes in this release.
+
 ## 0.1.92 — 2026-12-02
 
 ### Changed
