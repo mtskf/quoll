@@ -13,7 +13,7 @@
 [![License: MIT](https://img.shields.io/github/license/mtskf/quoll)](LICENSE)
 
 <p align="center">
-  <img src="images/quoll-demo.gif" alt="A Markdown file in the VS Code text editor switches to Quoll in the same tab; clicking a heading and a bold phrase reveals their markers, two task checkboxes are ticked, and a table cell is edited in place" width="900">
+  <img src="images/quoll-demo.gif" alt="A Markdown file in the VS Code text editor switches to Quoll in the same tab; clicking a heading and a bold phrase reveals their markers, two task checkboxes are ticked, and clicking a table turns it into its Markdown source for an edit" width="900">
 </p>
 
 <p align="center">
@@ -71,6 +71,7 @@ A toggle-able overlay lists the document's headings — click one to jump straig
 - **Image paste & drop** — pasted or dropped images save under `./assets/` and insert a relative link.
 - **Plain paste** — `⌘⇧V` (`Ctrl+Shift+V`) pastes the clipboard as plain text, with no link wrapping, list re-indent or rich conversion. If another app (such as a clipboard manager) takes that shortcut, rebind `quoll.pastePlain` in Keyboard Shortcuts.
 - **Switch between rich and text** — flip between Quoll and the built-in text editor with `⌘⌥E` (`Ctrl+Alt+E`), carrying your caret across.
+- **Hand off to a coding agent** — `⌘⌥K` (`Ctrl+Alt+K`) puts an `@file#L10-20` reference to the current file or selection into Claude Code, and `⌘J` adds the file to the current Codex thread (always the whole file; checked on macOS only). Unsaved edits are saved first, so the agent reads what you see; if that save can't be confirmed, nothing is sent.
 - **Markdown lint & spellcheck** — advisory findings as inline underlines, with an optional gutter dot, an optional **Problems**-panel mirror, opt-in prose-style hints, and native spellcheck.
 - **Tune the reading surface** — font family, size, line height, and column width, from the outline sidebar's Settings popover or `settings.json`.
 - **Theme-aware** — follows your light/dark/high-contrast theme.
