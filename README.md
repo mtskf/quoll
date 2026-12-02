@@ -75,7 +75,8 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 - **Familiar formatting shortcuts** — `⌘B` bold, `⌘I` italic, `⌘E` code, `⌘K` link, `⌘⇧X` strikethrough (Ctrl on Windows/Linux), plus a whole-document formatter.
 - **Rich blocks, rendered in place** — headings, lists, blockquotes, callouts (`[!TIP]`, `[!NOTE]`, …), images, and fenced code.
 - **Frontmatter panel** — YAML frontmatter renders as a metadata block.
-- **Long blocks collapse** — long code blocks and blockquotes collapse behind a "Show more" bar, and code blocks get one-click copy. From the keyboard, `⌘⌥]` / `⌘⌥[` (`Ctrl+Shift+]` / `Ctrl+Shift+[`) expands or collapses the block at the caret. In read-only mode, press Tab to focus the document, Page Down to the block, then Tab to the bar and press Enter; to collapse a long block again, read down to its end, Tab to "Show less" and press Enter.
+- **Long blocks collapse** — long code blocks and blockquotes collapse behind a "Show more" bar, and code blocks get one-click copy. `⌘⌥]` / `⌘⌥[` (`Ctrl+Shift+]` / `Ctrl+Shift+[`) expands or collapses the block at the caret.
+  - In a read-only document those keys don't reach the editor, so use Tab instead: Tab to focus the document, Page Down to the block, Tab again to reach the bar, then Enter. To collapse it again, read down to the end of the block, Tab to "Show less" and press Enter.
 - **Heading-link suggestions** — type `#` inside a link destination, as in `[see](#`, to pick one of this document's headings; the suggested anchor is the one a click on the link jumps to.
 - **Workspace path suggestions** — type `](` to browse files relative to the document, or `![](` to browse images. Choose a folder to continue inside it.
 - **Image paste & drop** — pasted or dropped images save under `./assets/` and insert a relative link.
@@ -149,21 +150,20 @@ Reading surface:
 
 ## Known limitations
 
-Quoll is early software. Be aware of the following before relying on it:
+Quoll is young, and a few things work differently from the built-in text editor or aren't there yet:
 
 <!-- Write relative image examples as bare paths (`./img.png`), never as Markdown image
      syntax: vsce rewrites `![](./x.png)` to an absolute GitHub URL when it publishes this
      README — even inside a code span — which turns a "relative path" example into an
      absolute one on the Marketplace page. Bare paths are left alone. -->
 
-- **Raw HTML is shown as inert source** — displayed as-is, never rendered as live HTML, and preserved byte-for-byte on save.
-- **Images have partial support.** Relative image paths (`./img.png`) render for **file-scheme** documents only. Paste/drop saves a content-hashed PNG/JPEG/GIF/WebP under `./assets/` (10 MB cap, type sniffed host-side). Images outside the document folder (`../sibling/img.png`) are not loaded — the resolved path must stay inside the document's own folder (`localResourceRoots`) — and remote (`https://…`) images are blocked by the content security policy; a remote-image opt-in is tracked for a follow-up.
-- **Markdown storage and execution security** follow the policy in [Security Scope](SECURITY.md#scope).
-- **Edits made just before closing:** if a later edit is waiting behind an in-flight save and either the save fails or cannot be confirmed, or the later edit is refused (the file is not writable) after the editor closes, Quoll opens that unsaved draft in a new untitled document. If the later edit is accepted but its write then fails or cannot be verified, Quoll shows an error instead (reopen the file to check its contents).
-- **Line endings:** a file that mixes CRLF/LF is shown with one normalized separator (VS Code normalizes on load); opening and saving it without edits leaves the on-disk bytes unchanged.
-- **MDX (`.mdx`) is not supported** — only `.md` files open with the rich editor.
-- **Not implemented:** slash/block-insert menu, column resizing for tables, diff/git views, and collaborative editing. Single file, single editor only.
-- **Visual rendering is verified by manual smoke.** Automated tests cover the editing logic (round-trips, edit synchronization, message protocol, render/open security boundaries, host E2E flows); in-webview visual rendering is not asserted by CI.
+- **Raw HTML shows as source.** Quoll displays it as plain text rather than rendering it, and saves it exactly as written.
+- **Images are partly supported.** Relative paths such as `./img.png` display only for local files, and only when the image sits inside the document's own folder, so `../sibling/img.png` won't load. Remote (`https://…`) images are blocked. Pasted or dropped images must be PNG, JPEG, GIF or WebP, up to 10 MB, and are saved under `./assets/`.
+- **Security:** what Quoll will save, open or load from your Markdown is set out in [Security Scope](SECURITY.md#scope).
+- **Closing right after an edit:** if Quoll can't save your last edit as the tab closes, it opens that text in a new untitled document so you don't lose it. Occasionally it can only show an error; if you see one, reopen the file to check what was saved.
+- **Mixed line endings:** a file that mixes CRLF and LF is shown with a single kind of line ending. Opening and saving it without edits leaves the file on disk unchanged.
+- **No MDX:** only `.md` files open in Quoll; `.mdx` isn't supported.
+- **Not there yet:** a slash/block-insert menu, table column resizing, diff/git views and collaborative editing. Single file, single editor only.
 
 ## Contributing
 
