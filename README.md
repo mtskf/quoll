@@ -16,9 +16,9 @@
   <img src="images/quoll-demo.gif" alt="A Markdown file in the VS Code text editor switches to Quoll in the same tab; clicking a heading and a bold phrase reveals their markers, two task checkboxes are ticked, and clicking a table turns it into its Markdown source for an edit" width="900">
 </p>
 
-<p align="center">
-  <img src="images/editor-overview.png" alt="Quoll editing a Markdown file in VS Code: live-rendered headings, a frontmatter panel, a callout, a task list, an editable GFM table, and a fenced code block" width="900">
-</p>
+## Quick start
+
+Quoll is opt-in: installing it changes nothing until you ask for it. Install it, open a Markdown file, and click the **cat** icon in the editor title bar (**Edit with Quoll**) — or right-click the file → **Open With…** → **Markdown (Quoll)**. See [Install](#install) and [Usage](#usage) for the details.
 
 ## Why Quoll?
 
@@ -27,6 +27,10 @@
 - **A good neighbour.** Quoll registers as an opt-in editor, so it never hijacks `.md` from your other extensions. Open it per file, or make it your default when you're ready.
 
 ## Features
+
+<p align="center">
+  <img src="images/editor-overview.png" alt="Quoll editing a Markdown file in VS Code: live-rendered headings, a frontmatter panel, a callout, a task list, an editable GFM table, and a fenced code block" width="900">
+</p>
 
 ### Live editing, raw Markdown underneath
 
@@ -60,6 +64,12 @@ A toggle-able overlay lists the document's headings — click one to jump straig
   <img src="images/outline.gif" alt="Opening the document outline and clicking a heading jumps to that section" width="900">
 </p>
 
+### Hand off to a coding agent
+
+`⌘⌥K` (`Ctrl+Alt+K`) puts an `@file#L10-20` reference to the current file or selection into Claude Code, and `⌘J` adds the file to the current Codex thread (always the whole file; checked on macOS only).
+
+Unsaved edits are saved first, so the agent reads what you see; if that save can't be confirmed, nothing is sent.
+
 ### And the rest
 
 - **Familiar formatting shortcuts** — `⌘B` bold, `⌘I` italic, `⌘E` code, `⌘K` link, `⌘⇧X` strikethrough (Ctrl on Windows/Linux), plus a whole-document formatter.
@@ -71,7 +81,6 @@ A toggle-able overlay lists the document's headings — click one to jump straig
 - **Image paste & drop** — pasted or dropped images save under `./assets/` and insert a relative link.
 - **Plain paste** — `⌘⇧V` (`Ctrl+Shift+V`) pastes the clipboard as plain text, with no link wrapping, list re-indent or rich conversion. If another app (such as a clipboard manager) takes that shortcut, rebind `quoll.pastePlain` in Keyboard Shortcuts.
 - **Switch between rich and text** — flip between Quoll and the built-in text editor with `⌘⌥E` (`Ctrl+Alt+E`), carrying your caret across.
-- **Hand off to a coding agent** — `⌘⌥K` (`Ctrl+Alt+K`) puts an `@file#L10-20` reference to the current file or selection into Claude Code, and `⌘J` adds the file to the current Codex thread (always the whole file; checked on macOS only). Unsaved edits are saved first, so the agent reads what you see; if that save can't be confirmed, nothing is sent.
 - **Markdown lint & spellcheck** — advisory findings as inline underlines, with an optional gutter dot, an optional **Problems**-panel mirror, opt-in prose-style hints, and native spellcheck.
 - **Tune the reading surface** — font family, size, line height, and column width, from the outline sidebar's Settings popover or `settings.json`.
 - **Theme-aware** — follows your light/dark/high-contrast theme.
@@ -99,7 +108,7 @@ pnpm package        # builds, then produces quoll-<version>.vsix
 code --install-extension quoll-*.vsix
 ```
 
-Reload the VS Code window after installing.
+Reload the VS Code window after installing the `.vsix`.
 
 ## Usage
 
@@ -118,8 +127,9 @@ Reload the VS Code window after installing.
 | `quoll.reopenInTextEditor` | Quoll: Reopen in Text Editor         | —                | Reopens the current document in the built-in text editor; also the **file-code**-icon title-bar button on Quoll. |
 | `quoll.format`       | Quoll: Format Selection (bold / italic / code / strike / link) | `⌘B` / `⌘I` / `⌘E` / `⌘⇧X` / `⌘K` (Ctrl on Windows/Linux) | Wraps the selection with the chosen inline format inside Quoll. |
 | `quoll.formatDocument` | Quoll: Format Document                   | —                | Normalizes Markdown formatting across the whole document. |
+| `quoll.pastePlain`   | Quoll: Paste as Plain Text                 | `⌘⇧V` / `Ctrl+Shift+V` | Pastes the clipboard as plain text inside Quoll. Not listed in the Command Palette; rebind it in Keyboard Shortcuts if another app takes the chord. |
 
-Two more overlay buttons sit in the editor's top-right corner: toggle the **document outline** (`Ctrl/Cmd+Alt+O`) and **switch to the text editor** (`⌘⌥E`). The outline toggle and the caret live-reveal are editor-internal behaviour rather than VS Code commands, so they do not appear in the keybindings UI.
+Two more overlay buttons sit at the top of the editor: the top-left one toggles the **document outline** (`Ctrl/Cmd+Alt+O`), and the top-right one **switches to the text editor** (`⌘⌥E`). The outline toggle and the caret live-reveal are editor-internal behaviour rather than VS Code commands, so they do not appear in the keybindings UI.
 
 ## Settings
 
@@ -141,12 +151,12 @@ Reading surface:
 
 Quoll is early software. Be aware of the following before relying on it:
 
-- **Raw HTML is shown as inert source** — displayed as-is, never rendered as live HTML, and preserved byte-for-byte on save.
 <!-- Write relative image examples as bare paths (`./img.png`), never as Markdown image
      syntax: vsce rewrites `![](./x.png)` to an absolute GitHub URL when it publishes this
      README — even inside a code span — which turns a "relative path" example into an
      absolute one on the Marketplace page. Bare paths are left alone. -->
 
+- **Raw HTML is shown as inert source** — displayed as-is, never rendered as live HTML, and preserved byte-for-byte on save.
 - **Images have partial support.** Relative image paths (`./img.png`) render for **file-scheme** documents only. Paste/drop saves a content-hashed PNG/JPEG/GIF/WebP under `./assets/` (10 MB cap, type sniffed host-side). Images outside the document folder (`../sibling/img.png`) are not loaded — the resolved path must stay inside the document's own folder (`localResourceRoots`) — and remote (`https://…`) images are blocked by the content security policy; a remote-image opt-in is tracked for a follow-up.
 - **Markdown storage and execution security** follow the policy in [Security Scope](SECURITY.md#scope).
 - **Edits made just before closing:** if a later edit is waiting behind an in-flight save and either the save fails or cannot be confirmed, or the later edit is refused (the file is not writable) after the editor closes, Quoll opens that unsaved draft in a new untitled document. If the later edit is accepted but its write then fails or cannot be verified, Quoll shows an error instead (reopen the file to check its contents).
@@ -163,7 +173,7 @@ Contributions are welcome. The project is a single-root pnpm package (extension 
 pnpm install        # install all deps
 pnpm build          # full build (tsc + esbuild → dist/)
 pnpm package        # build + produce a .vsix via vsce
-pnpm test           # run the vitest unit suite
+pnpm test           # run the unit, browser and E2E suites
 ```
 
 Press `F5` in VS Code to launch an Extension Development Host with Quoll loaded. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor guide.
