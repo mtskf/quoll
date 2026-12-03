@@ -5,9 +5,11 @@
 //     collapsed; revealed shows the raw source (no decoration).
 //   - atomicRanges: the same span ONLY when collapsed (caret skips the opaque
 //     block); revealed source is freely navigable.
-//   - transactionFilter: read-only (veto any change touching the CLOSED interval
-//     [0, span.to]) ONLY when collapsed — EXCEPT a whole-block-covering bulk
-//     replace (select-all → type/Delete; see the `transactionFilterFor` JSDoc).
+//   - transactionFilter: read-only (veto a transaction touching the CLOSED
+//     interval [0, span.to]; a Replace All drops only its span-side matches)
+//     ONLY when collapsed — EXCEPT a
+//     whole-block-covering bulk replace (select-all → type/Delete; see the
+//     `transactionFilterFor` JSDoc).
 //     A `changeFilter` range-array is NOT
 //     enough — its boundaries are OPEN, so a zero-width insertion at 0 or at
 //     span.to is admitted, and atomicRanges' caret-skip only fires on the strict
@@ -24,7 +26,15 @@
 // click handler). Block widgets MUST come from a StateField (CM forbids a
 // ViewPlugin `block: true` replace).
 
-import { EditorState, StateField, type Transaction } from "@codemirror/state";
+import {
+  ChangeSet,
+  type ChangeSpec,
+  EditorState,
+  StateEffect,
+  StateField,
+  Transaction,
+  type TransactionSpec,
+} from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 
 import { quollSyntaxExclusionZones } from "../decorations/orchestrator.js";
@@ -67,13 +77,16 @@ function collapsedWidgetSet(rs: RevealState, canWrite: boolean): DecorationSet {
 }
 
 /** Read-only guard. Host reseeds (hostDocumentReseed) rewrite the whole doc and
- *  must pass untouched in every state. Otherwise: when collapsed, VETO the whole
- *  transaction (return `[]`) if any of its changes touch the CLOSED interval
- *  [0, span.to] — a body change has fromA > span.to so it passes, while a
- *  boundary insertion at 0 or at span.to (which a `changeFilter` range-array
- *  would admit through its OPEN boundaries) is dropped. The reveal dispatch
- *  (effect + selection, no doc change) has empty changes → passes. When
- *  revealed/absent, allow.
+ *  must pass untouched in every state. Otherwise: when collapsed, DROP every
+ *  change that touches the CLOSED interval [0, span.to] — a body change has
+ *  fromA > span.to so it is kept, while a boundary insertion at 0 or at span.to
+ *  (which a `changeFilter` range-array would admit through its OPEN boundaries)
+ *  is dropped. For a Replace All (`input.replace.all`) only the span-side
+ *  changes go, so its body matches still apply instead of a silent no-op
+ *  (`withoutSpanChanges`); every other mixed transaction is vetoed whole,
+ *  because its changes may be coupled (moveLine, drag-move). The
+ *  reveal dispatch (effect + selection, no doc change) has empty changes →
+ *  passes. When revealed/absent, allow.
  *
  *  EXCEPTION — bulk replace (select-all → type/Delete): when a NON-EMPTY
  *  selection that spans the WHOLE document (or the whole frontmatter block AND on
@@ -92,7 +105,9 @@ function collapsedWidgetSet(rs: RevealState, canWrite: boolean): DecorationSet {
  *    - a frontmatter-only doc (span.to === doc length) IS the whole document, so
  *      a whole-doc selection is allowed even though it ends AT span.to.
  *  Hence the selection must reach past span.to into the body OR reach doc end. */
-function transactionFilterFor(rs: RevealState): (tr: Transaction) => Transaction | readonly [] {
+function transactionFilterFor(
+  rs: RevealState
+): (tr: Transaction) => Transaction | TransactionSpec | readonly [] {
   return (tr) => {
     if (tr.annotation(hostDocumentReseed) === true) {
       return tr;
@@ -106,20 +121,58 @@ function transactionFilterFor(rs: RevealState): (tr: Transaction) => Transaction
       (r) => !r.empty && r.from <= span.from && (r.to > span.to || r.to >= docLength)
     );
 
-    let touchesSpan = false;
+    const kept: ChangeSpec[] = [];
+    const dropped: ChangeSpec[] = [];
     let changeCoversSpan = false;
-    tr.changes.iterChanges((fromA, toA) => {
-      if (fromA <= span.to) {
-        touchesSpan = true;
-      }
+    tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+      (fromA <= span.to ? dropped : kept).push({ from: fromA, to: toA, insert: inserted });
       if (fromA <= span.from && toA >= span.to) {
         changeCoversSpan = true;
       }
     });
-    if (selectionCoversSpan && changeCoversSpan) {
+    if (dropped.length === 0 || (selectionCoversSpan && changeCoversSpan)) {
       return tr;
     }
-    return touchesSpan ? [] : tr;
+    // Partial-drop only Replace All: its changes are independent matches. Any
+    // other mixed transaction may be two halves of one operation (moveLine's
+    // delete + insert, a drag-move's delete + drop) — applying half corrupts or
+    // loses text, so it keeps the whole-transaction veto.
+    if (kept.length === 0 || !tr.isUserEvent("input.replace.all")) {
+      return [];
+    }
+    return withoutSpanChanges(tr, kept, dropped);
+  };
+}
+
+/** Rebuild `tr` with only its `kept` changes. The selection and effects were
+ *  resolved against the FULL change set, so map them back out of the dropped
+ *  part: full = kept ∘ droppedAfterKept, hence the kept-only document is
+ *  reached from the full one by `droppedAfterKept.invertedDesc`. Annotations are
+ *  not enumerable on a Transaction, so the standard ones that steer history and
+ *  input handling are carried over by name (Replace All is `input.replace.all`). */
+function withoutSpanChanges(
+  tr: Transaction,
+  kept: ChangeSpec[],
+  dropped: ChangeSpec[]
+): TransactionSpec {
+  const length = tr.startState.doc.length;
+  const keptSet = ChangeSet.of(kept, length);
+  const back = ChangeSet.of(dropped, length).map(keptSet).invertedDesc;
+  const annotations = [];
+  const userEvent = tr.annotation(Transaction.userEvent);
+  if (userEvent !== undefined) {
+    annotations.push(Transaction.userEvent.of(userEvent));
+  }
+  const addToHistory = tr.annotation(Transaction.addToHistory);
+  if (addToHistory !== undefined) {
+    annotations.push(Transaction.addToHistory.of(addToHistory));
+  }
+  return {
+    changes: keptSet,
+    selection: tr.newSelection.map(back),
+    effects: StateEffect.mapEffects(tr.effects, back),
+    annotations,
+    scrollIntoView: tr.scrollIntoView,
   };
 }
 

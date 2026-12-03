@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
+
+import { moveLineUp } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { replaceAll, SearchQuery, search, setSearchQuery } from "@codemirror/search";
 import {
   Compartment,
   EditorSelection,
@@ -353,6 +356,80 @@ describe("frontmatterBlockField — read-only (mutation guard, not just atomic)"
       if (v.kind === "collapsed") {
         expect(v.span.body).toBe("title: y");
       }
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("Replace All with matches in BOTH the collapsed frontmatter and the body applies the body side", () => {
+    // A Replace All must not be vetoed whole: the frontmatter-side match is
+    // dropped, the body-side ones still land — never a silent no-op. The
+    // replacement is longer than the match and the caret sits at doc end, so a
+    // selection left mapped through the FULL change set would overshoot the doc.
+    const doc = "---\ntitle: foo\n---\n\nfoo and foo\n";
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        selection: EditorSelection.cursor(doc.length),
+        extensions: [markdown({ base: markdownLanguage }), frontmatterBlockField, search()],
+      }),
+      parent,
+    });
+    try {
+      view.dispatch({
+        effects: setSearchQuery.of(new SearchQuery({ search: "foo", replace: "quux" })),
+      });
+      expect(replaceAll(view)).toBe(true);
+      const next = "---\ntitle: foo\n---\n\nquux and quux\n";
+      expect(view.state.sliceDoc()).toBe(next);
+      expect(view.state.selection.main.head).toBe(next.length); // caret mapped by kept changes only
+      expect(view.state.field(frontmatterBlockField).kind).toBe("collapsed");
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("a coupled move (moveLineUp from the first body line) is still vetoed whole, not half-applied", () => {
+    // moveLine emits delete-above + insert-below. Dropping only the span-side
+    // delete would duplicate the closer into the body.
+    const doc = "---\ntitle: x\n---\n# Body\nmore";
+    const view = mount(doc, EditorSelection.cursor(SPAN_TO + 3));
+    try {
+      expect(view.state.field(frontmatterBlockField).kind).toBe("collapsed");
+      moveLineUp(view);
+      expect(view.state.sliceDoc()).toBe(doc);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("a drag-move dropped onto the collapsed block is still vetoed whole (dragged text not lost)", () => {
+    const view = mount(FM);
+    try {
+      const from = FM.indexOf("Body");
+      view.dispatch({
+        changes: [
+          { from: SPAN_TO, insert: "Body" },
+          { from, to: from + 4 },
+        ],
+        userEvent: "move.drop",
+      });
+      expect(view.state.sliceDoc()).toBe(FM);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("a multi-cursor edit with one cursor at the block boundary is still vetoed whole", () => {
+    const view = mount(
+      FM,
+      EditorSelection.create([EditorSelection.cursor(0), EditorSelection.cursor(FM.length)], 1)
+    );
+    try {
+      view.dispatch(view.state.replaceSelection("X"));
+      expect(view.state.sliceDoc()).toBe(FM);
     } finally {
       view.destroy();
     }
