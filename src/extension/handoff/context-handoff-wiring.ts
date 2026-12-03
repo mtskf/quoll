@@ -224,9 +224,9 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
       if (decision.kind === "enforce") {
         // openWith on decision.viewColumn (a group that already holds a
         // Quoll tab for this document) re-reveals that EXISTING custom
-        // editor rather than opening another in the group, and the user's
-        // background text tab survives in place — both pinned by the
-        // context-handoff-reveal-cleanup e2e.
+        // editor rather than opening another in the group. The
+        // context-handoff-reveal-cleanup e2e pins only the outcome: a Quoll
+        // tab for the document ends active and the user's text tab survives.
         console.warn(
           "[quoll] context-handoff cleanup: custom tab not active after cleanup; enforcing via vscode.openWith",
           { viewColumn: decision.viewColumn }
