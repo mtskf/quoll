@@ -178,8 +178,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
   // ONE provider-owned mirror for the whole custom editor, keyed per
   // document.uri. Advisory lint mirror only. The underlying
   // DiagnosticCollection is registered for disposal on extension deactivate;
-  // each panel clears only ITS uri on dispose (below), so multiple open
-  // documents never interfere.
+  // closing the LAST Quoll panel for a uri clears only that uri's Problems
+  // entry + cached set (below; a Split Editor sibling keeps them), so multiple
+  // open documents never interfere.
   private readonly lintMirror: LintMirror;
 
   constructor(
