@@ -6,7 +6,7 @@
 // are the parser's Table nodes (filtered against protected ranges), NOT the
 // line-based parseAllTables (which absorbs interrupters / includes list
 // markers — see Decision Log).
-import type { SyntaxNode } from "@lezer/common";
+import type { SyntaxNode, Tree } from "@lezer/common";
 import { FENCE_LINE } from "../frontmatter.js";
 import { gfmParser } from "../gfm-parser.js";
 
@@ -94,19 +94,29 @@ function frontmatterRange(source: string): Range | null {
   return null; // no closing fence -> not frontmatter
 }
 
-export function classifyDocument(source: string): DocClassification {
+// Options for a caller that classifies a slice it has already parsed — the lint
+// engine's frontmatter-free body. `tree` (a complete parse of `source`) skips a
+// second full parse; `detectFrontmatter: false` stops a body that merely opens
+// with a `---` line from reading as frontmatter. @lezer/markdown splits lines on
+// "\n" only, so a lone-CR source parses as one line (see the no-trailing-spaces
+// lint rule for the normalise-and-map-back pattern).
+export type ClassifyOptions = { tree?: Tree; detectFrontmatter?: boolean };
+
+export function classifyDocument(
+  source: string,
+  { tree = gfmParser.parse(source), detectFrontmatter = true }: ClassifyOptions = {}
+): DocClassification {
   const protectedRanges: Range[] = [];
   const tableRanges: Range[] = [];
   const literalSpans: Range[] = [];
   const orderedLists: OrderedList[] = [];
   const bulletLists: BulletList[] = [];
 
-  const fm = frontmatterRange(source);
+  const fm = detectFrontmatter ? frontmatterRange(source) : null;
   if (fm) {
     protectedRanges.push(fm);
   }
 
-  const tree = gfmParser.parse(source);
   tree.iterate({
     enter: (node) => {
       if (PROTECTED_NODES.has(node.name)) {
