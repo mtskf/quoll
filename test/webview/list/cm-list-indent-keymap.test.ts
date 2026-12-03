@@ -777,6 +777,69 @@ describe("indent / outdent across tab-indented lines", () => {
     }
   });
 
+  // The node at line `n`'s first non-whitespace char, after a re-parse.
+  function nodeAtText(view: EditorView, n: number): string {
+    settledView(view);
+    const line = view.state.doc.line(n);
+    const ws = line.text.length - line.text.trimStart().length;
+    return syntaxTree(view.state).resolveInner(line.from + ws, 1).name;
+  }
+
+  it("Tab keeps a quoted fence's code tab as a literal byte (CommonMark keeps code tabs)", () => {
+    const view = mount("- A\n- B\n\n  > ~~~\n  > \tx\n  > ~~~", EditorSelection.cursor(0), {
+      tabSize: 4,
+    });
+    view.dispatch({ selection: at(view, 2, 2) });
+    try {
+      expect(indentListItem(view)).toBe(true);
+      // The tab sits past the quote's padding space and the fence has no
+      // indent, so it is code content: the literal stays "\tx".
+      expect(view.state.doc.toString()).toBe("- A\n  - B\n\n    > ~~~\n    > \tx\n    > ~~~");
+      settledView(view);
+      const code = syntaxTree(view.state).resolveInner(view.state.doc.line(5).to, -1);
+      expect(code.name).toBe("CodeText");
+      expect(view.state.doc.sliceString(code.from, code.to)).toBe("\tx");
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("Shift-Tab keeps a fence-like code line of an unclosed fence as code", () => {
+    const view = mount("- A\n  - I1\n\t~~~\n\t\t~~~\n\t\t- I4", EditorSelection.cursor(0), {
+      tabSize: 4,
+    });
+    view.dispatch({ selection: at(view, 2, 4) });
+    try {
+      expect(nodeAtText(view, 4)).toBe("CodeText");
+      expect(outdentListItem(view)).toBe(true);
+      // Kept as a byte, the line's tab would narrow from 4 columns to 2 and
+      // close the fence. Its width is kept instead: still 4 columns past the
+      // fence, so the fence stays open and both lines stay code.
+      expect(view.state.doc.toString()).toBe("- A\n- I1\n  ~~~\n      ~~~\n  \t- I4");
+      expect(nodeAtText(view, 4)).toBe("CodeText");
+      expect(nodeAtText(view, 5)).toBe("CodeText");
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("Tab keeps a short fence-char run's fence indent (not a closing run)", () => {
+    const view = mount("- A\n- B\n\n\t ~~~~\n\t\t~~~\n\t ~~~~", EditorSelection.cursor(0), {
+      tabSize: 4,
+    });
+    view.dispatch({ selection: at(view, 2, 2) });
+    try {
+      expect(indentListItem(view)).toBe(true);
+      // `~~~` is shorter than the `~~~~` fence, so it is plain code: its tabs
+      // follow the fence-indent rule and it stays 3 columns right of the fence.
+      expect(view.state.doc.toString()).toBe(
+        "- A\n  - B\n\n       ~~~~\n          ~~~\n       ~~~~"
+      );
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("Shift-Tab de-dents a tab-started body line by columns, not whole characters", () => {
     const view = mount("- a\n  - B\n\t body", EditorSelection.cursor(0), { tabSize: 4 });
     view.dispatch({ selection: at(view, 2, 4) });
