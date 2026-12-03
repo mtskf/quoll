@@ -222,8 +222,9 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
         decision = decideRevealInvariant(takeTabInventory());
       }
       if (decision.kind === "enforce") {
-        // supportsMultipleEditorsPerDocument:false → openWith re-reveals
-        // the EXISTING custom editor (no second instance), and the user's
+        // openWith on decision.viewColumn (a group that already holds a
+        // Quoll tab for this document) re-reveals that EXISTING custom
+        // editor rather than opening another in the group, and the user's
         // background text tab survives in place — both pinned by the
         // context-handoff-reveal-cleanup e2e.
         console.warn(

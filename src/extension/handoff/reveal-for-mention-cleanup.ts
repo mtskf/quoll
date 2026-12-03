@@ -42,9 +42,10 @@ export type RevealCleanupGroup<T> = {
   docTextTabs: readonly T[];
   /** The Quoll custom tab (TabInputCustom, quoll.editMarkdown) for THIS
    *  document in this group with its in-group activation state, or null when
-   *  the group has none. At most one exists host-wide
-   *  (supportsMultipleEditorsPerDocument: false), but the planner stays
-   *  defensive about duplicates. */
+   *  the group has none. A document CAN have Quoll tabs in several groups
+   *  (VS Code 1.94 ignores supportsMultipleEditorsPerDocument: false for a
+   *  CustomTextEditorProvider, so Split Editor opens a second one); each
+   *  group reports its own. */
   docCustomTab: { readonly isActive: boolean } | null;
 };
 
@@ -83,10 +84,10 @@ export type RevealInvariantDecision =
  *  BOTH that the custom tab is active WITHIN its group AND that its group is
  *  the ACTIVE group — an in-group-active custom tab whose group does NOT hold
  *  focus (the reveal landed on a same-doc text editor in another group) leaves
- *  the user in the raw text editor, so it must enforce. Defensive about a
- *  duplicate custom tab (should be impossible): ANY custom tab satisfying both
- *  conditions is ok; otherwise the first custom tab found is the enforcement
- *  target (re-revealing it re-focuses Quoll's group). */
+ *  the user in the raw text editor, so it must enforce. With Quoll tabs in
+ *  several groups (Split Editor), ANY custom tab satisfying both conditions is
+ *  ok; otherwise the first custom tab found is the enforcement target
+ *  (re-revealing it in its group re-focuses that group). */
 export function decideRevealInvariant(
   groups: readonly RevealCleanupGroup<unknown>[]
 ): RevealInvariantDecision {
