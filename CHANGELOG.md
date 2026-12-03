@@ -12,6 +12,7 @@ All notable changes to Quoll are documented here.
 - Cmd+B, Cmd+I, Cmd+E, Cmd+K and Cmd+Shift+X no longer fire Quoll's formatting while focus is in the sidebar, the panel or another part of the window, so VS Code's own shortcuts there work again.
 - With the frontmatter folded, Replace All now replaces the matches in the body instead of doing nothing.
 - After switching a text editor to Quoll, reopening the file later no longer jumps to an old caret position.
+- Inline code that only happens to contain a slash, such as `application/json` or `and/or`, is no longer shown as a link to a file. Clicking it places the caret as usual.
 - The Getting Started walkthrough now points to Quoll's outline panel (`Cmd/Ctrl+Alt+O`). VS Code's Outline view does not list headings for a Quoll tab.
 
 ## 0.1.93 — 2026-12-03
