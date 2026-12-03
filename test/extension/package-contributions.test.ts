@@ -26,6 +26,34 @@ describe("package.json contributions — quoll.toggleEditor", () => {
   });
 });
 
+describe("package.json contributions — quoll.format keybindings", () => {
+  // The five chords (Cmd+B/I/E/K, Cmd+Shift+X) collide with workbench
+  // shortcuts (toggle sidebar, Explorer/Search actions, chord prefix). The
+  // custom-editor key alone stays true while focus sits in the sidebar, panel,
+  // auxiliary bar or a workbench input, so each binding must yield there.
+  // Keys verified present in the pinned VS Code 1.94.0 workbench bundle.
+  const FOCUS_GATE =
+    "activeCustomEditorId == 'quoll.editMarkdown' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus";
+
+  it("binds exactly the five format actions, each gated off non-editor focus", () => {
+    const kbs = pkg.contributes.keybindings
+      .filter((k: { command: string }) => k.command === "quoll.format")
+      .map((k: { args: string; key: string; mac: string; when: string }) => ({
+        args: k.args,
+        key: k.key,
+        mac: k.mac,
+        when: k.when,
+      }));
+    expect(kbs).toEqual([
+      { args: "bold", key: "ctrl+b", mac: "cmd+b", when: FOCUS_GATE },
+      { args: "italic", key: "ctrl+i", mac: "cmd+i", when: FOCUS_GATE },
+      { args: "code", key: "ctrl+e", mac: "cmd+e", when: FOCUS_GATE },
+      { args: "strike", key: "ctrl+shift+x", mac: "cmd+shift+x", when: FOCUS_GATE },
+      { args: "link", key: "ctrl+k", mac: "cmd+k", when: FOCUS_GATE },
+    ]);
+  });
+});
+
 describe("package.json contributions — Command Palette visibility", () => {
   const paletteMenus = (pkg.contributes.menus.commandPalette ?? []) as Array<{
     command: string;

@@ -230,35 +230,35 @@
         "args": "bold",
         "key": "ctrl+b",
         "mac": "cmd+b",
-        "when": "activeCustomEditorId == 'quoll.editMarkdown'"
+        "when": "activeCustomEditorId == 'quoll.editMarkdown' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus"
       },
       {
         "command": "quoll.format",
         "args": "italic",
         "key": "ctrl+i",
         "mac": "cmd+i",
-        "when": "activeCustomEditorId == 'quoll.editMarkdown'"
+        "when": "activeCustomEditorId == 'quoll.editMarkdown' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus"
       },
       {
         "command": "quoll.format",
         "args": "code",
         "key": "ctrl+e",
         "mac": "cmd+e",
-        "when": "activeCustomEditorId == 'quoll.editMarkdown'"
+        "when": "activeCustomEditorId == 'quoll.editMarkdown' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus"
       },
       {
         "command": "quoll.format",
         "args": "strike",
         "key": "ctrl+shift+x",
         "mac": "cmd+shift+x",
-        "when": "activeCustomEditorId == 'quoll.editMarkdown'"
+        "when": "activeCustomEditorId == 'quoll.editMarkdown' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus"
       },
       {
         "command": "quoll.format",
         "args": "link",
         "key": "ctrl+k",
         "mac": "cmd+k",
-        "when": "activeCustomEditorId == 'quoll.editMarkdown'"
+        "when": "activeCustomEditorId == 'quoll.editMarkdown' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus"
       }
     ],
     "walkthroughs": [
