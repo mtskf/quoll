@@ -339,7 +339,7 @@
     "test:e2e:run": "node test/extension/build.mjs && node ./out/test-e2e/launch.js",
     "test": "pnpm test:unit && pnpm test:browser && pnpm test:e2e",
     "test:watch": "vitest",
-    "package": "pnpm build && pnpm vsce package --no-dependencies && node scripts/audit-vsix.mjs quoll-$(node -p \"require('./package.json').version\").vsix"
+    "package": "pnpm build && pnpm vsce package --no-dependencies -o quoll.vsix && node scripts/audit-vsix.mjs quoll.vsix"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

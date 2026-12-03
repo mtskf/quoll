@@ -105,8 +105,8 @@ Prefer to build from source? Clone the repo and package the `.vsix` yourself:
 git clone https://github.com/mtskf/quoll.git
 cd quoll
 pnpm install
-pnpm package        # builds, then produces quoll-<version>.vsix
-code --install-extension quoll-*.vsix
+pnpm package        # builds, then produces quoll.vsix
+code --install-extension quoll.vsix
 ```
 
 Reload the VS Code window after installing the `.vsix`.
