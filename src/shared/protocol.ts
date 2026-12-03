@@ -893,6 +893,9 @@ function isLintDiagnosticWire(value: unknown): value is LintDiagnosticWire {
     typeof d.code === "string" &&
     d.code.length <= MAX_LINT_CODE_LENGTH &&
     typeof d.message === "string" &&
+    // vscode.Diagnostic throws on an empty message, which would abort the
+    // whole Problems update in the host (conversion runs before the mirror).
+    d.message.length > 0 &&
     d.message.length <= MAX_LINT_MESSAGE_LENGTH
   );
 }
