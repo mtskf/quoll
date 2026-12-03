@@ -4,7 +4,7 @@
 
 # Quoll
 
-> Edit Markdown in VS Code with an Obsidian-style WYSIWYG editor, right inside your editor tabs.
+> An Obsidian-style WYSIWYG Markdown editor that opens in your VS Code tabs.
 
 [![VS Marketplace version](https://badgen.net/vs-marketplace/v/mtskf.quoll)](https://marketplace.visualstudio.com/items?itemName=mtskf.quoll)
 [![Marketplace installs](https://badgen.net/vs-marketplace/i/mtskf.quoll)](https://marketplace.visualstudio.com/items?itemName=mtskf.quoll)
@@ -18,23 +18,21 @@
 
 ## Quick start
 
-Quoll is opt-in: installing it changes nothing until you ask for it. Install it, open a Markdown file, and click the **cat** icon in the editor title bar (**Edit with Quoll**) — or right-click the file → **Open With…** → **Markdown (Quoll)**. See [Install](#install) and [Usage](#usage) for the details.
+1. **Install.** Search for **Quoll** in the Extensions view, or press `Ctrl/Cmd+P` and run `ext install mtskf.quoll`. It's on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=mtskf.quoll) and [Open VSX](https://open-vsx.org/extension/mtskf/quoll).
+2. **Open a file.** With a Markdown file open, click the **cat** icon in the editor title bar (**Edit with Quoll**), or right-click the file → **Open With…** → **Markdown (Quoll)**.
+3. **Make it the default (optional).** Right-click a Markdown file → **Open With…** → **Configure default editor…** → **Markdown (Quoll)**.
 
 ## Why Quoll?
 
-- **Your Markdown stays yours.** The raw text is the only source of truth — every construct round-trips byte-for-byte, with no hidden transforms and no lock-in. What you edit is exactly what lands on disk.
-- **Private by design.** No telemetry, no background network requests. A default-deny content security policy keeps the editor fully local (local images only).
-- **A good neighbour.** Quoll registers as an opt-in editor, so it never hijacks `.md` from your other extensions. Open it per file, or make it your default when you're ready.
+- **Plain Markdown on disk.** The file is the only source of truth. Quoll renders it but doesn't rewrite it behind your back: what you didn't edit is saved byte-for-byte.
+- **Nothing leaves your machine.** No telemetry and no background network requests. Remote images are blocked rather than fetched. Details in [Security Scope](SECURITY.md#scope).
+- **Opt-in.** `.md` files keep opening in your usual editor until you choose Quoll, per file or as the default.
 
 ## Features
 
-<p align="center">
-  <img src="images/editor-overview.png" alt="Quoll editing a Markdown file in VS Code: live-rendered headings, a frontmatter panel, a callout, a task list, an editable GFM table, and a fenced code block" width="900">
-</p>
-
 ### Live editing, raw Markdown underneath
 
-Move the caret into any construct to reveal its source; move away and it re-renders. Type plain Markdown — `**bold**`, `*italic*`, `` `code` `` — and watch it render as you go. Edits sync to the document as you type; VS Code owns the file and saves as usual.
+Move the caret into any construct to reveal its source; move away and it re-renders. Type plain Markdown such as `**bold**`, `*italic*` or `` `code` `` and it renders straight away. Edits sync to the document as you type; VS Code owns the file and saves as usual.
 
 <p align="center">
   <img src="images/live-reveal.gif" alt="Caret moving into a heading and a bold span reveals their Markdown markers; typing **snacks** renders live" width="900">
@@ -50,7 +48,7 @@ Toggle `- [ ]` / `- [x]` checkboxes directly in the rendered view — by click, 
 
 ### Editable GFM tables
 
-Tables render from plain GFM pipes. Click a cell to drop into the source, edit it, and click away to re-render.
+Tables render from plain GFM pipes. Click a cell to edit the table's source; click away to re-render.
 
 <p align="center">
   <img src="images/table.gif" alt="Clicking a table cell reveals the GFM pipe source; editing a cell and clicking away re-renders the table" width="900">
@@ -58,7 +56,7 @@ Tables render from plain GFM pipes. Click a cell to drop into the source, edit i
 
 ### Document outline
 
-A toggle-able overlay lists the document's headings — click one to jump straight to it, or collapse a chevron to fold its sub-headings. Open it with the top-left button or `Ctrl/Cmd+Alt+O`.
+The outline panel lists the document's headings. Click one to jump to it, collapse a chevron to fold its sub-headings, or pin the panel open. Open it with the top-left button or `Ctrl/Cmd+Alt+O`.
 
 <p align="center">
   <img src="images/outline.gif" alt="Opening the document outline and clicking a heading jumps to that section" width="900">
@@ -66,75 +64,58 @@ A toggle-able overlay lists the document's headings — click one to jump straig
 
 ### Hand off to a coding agent
 
-`⌘⌥K` (`Ctrl+Alt+K`) puts an `@file#L10-20` reference to the current file or selection into Claude Code, and `⌘J` adds the file to the current Codex thread (always the whole file; checked on macOS only).
+`Ctrl/Cmd+Alt+K` puts an `@file#L10-20` reference to the current file or selection into Claude Code. `Ctrl/Cmd+J` adds the whole file to the current Codex thread (tested on macOS only).
 
 Unsaved edits are saved first, so the agent reads what you see; if that save can't be confirmed, nothing is sent.
 
 ### And the rest
 
-- **Familiar formatting shortcuts** — `⌘B` bold, `⌘I` italic, `⌘E` code, `⌘K` link, `⌘⇧X` strikethrough (Ctrl on Windows/Linux), plus a whole-document formatter.
+- **Formatting shortcuts** — bold, italic, code, link and strikethrough on the usual keys (see [Keyboard shortcuts](#keyboard-shortcuts)), plus a whole-document formatter.
+- **Find and replace** — `Ctrl/Cmd+F` opens the search panel, with replace and Replace All.
+- **Links that open** — click a link, or press `Ctrl/Cmd+Enter` with the caret in it, to open a workspace file, jump to a `#heading`, or open a code reference such as `src/foo.ts:42`.
 - **Rich blocks, rendered in place** — headings, lists, blockquotes, callouts (`[!TIP]`, `[!NOTE]`, …), images, and fenced code.
 - **Frontmatter panel** — YAML frontmatter renders as a metadata block.
-- **Long blocks collapse** — long code blocks and blockquotes collapse behind a "Show more" bar, and code blocks get one-click copy. `⌘⌥]` / `⌘⌥[` (`Ctrl+Shift+]` / `Ctrl+Shift+[`) expands or collapses the block at the caret.
-  - In a read-only document those keys don't reach the editor, so use Tab instead: Tab to focus the document, Page Down to the block, Tab again to reach the bar, then Enter. To collapse it again, read down to the end of the block, Tab to "Show less" and press Enter.
+- **Folding** — fold a heading's section, a list item or a table from the chevron in the gutter.
+- **Long blocks collapse** — long code blocks and blockquotes collapse behind a "Show more" bar, and code blocks get one-click copy. The fold keys expand or collapse the block at the caret; in a read-only document, Tab to the bar and press Enter.
 - **Heading-link suggestions** — type `#` inside a link destination, as in `[see](#`, to pick one of this document's headings; the suggested anchor is the one a click on the link jumps to.
 - **Workspace path suggestions** — type `](` to browse files relative to the document, or `![](` to browse images. Choose a folder to continue inside it.
 - **Image paste & drop** — pasted or dropped images save under `./assets/` and insert a relative link.
-- **Plain paste** — `⌘⇧V` (`Ctrl+Shift+V`) pastes the clipboard as plain text, with no link wrapping, list re-indent or rich conversion. If another app (such as a clipboard manager) takes that shortcut, rebind `quoll.pastePlain` in Keyboard Shortcuts.
-- **Switch between rich and text** — flip between Quoll and the built-in text editor with `⌘⌥E` (`Ctrl+Alt+E`), carrying your caret across.
-- **Markdown lint & spellcheck** — advisory findings as inline underlines, with an optional gutter dot, an optional **Problems**-panel mirror, opt-in prose-style hints, and native spellcheck.
-- **Tune the reading surface** — font family, size, line height, and column width, from the outline sidebar's Settings popover or `settings.json`.
+- **Plain paste** — `Ctrl/Cmd+Shift+V` pastes the clipboard as plain text, with no link wrapping, list re-indent or rich conversion.
+- **Switch between rich and text** — flip between Quoll and the built-in text editor with `Ctrl/Cmd+Alt+E`, carrying your caret across.
+- **Markdown lint & spellcheck** — lint findings show as inline underlines and in the **Problems** panel, and native spellcheck is on. A gutter dot and prose-style hints are opt-in. `Ctrl/Cmd+.` applies the suggested fix at the caret.
+- **Tune the reading surface** — font family, size, line height, and column width, from the outline panel's Settings popover or `settings.json`.
 - **Theme-aware** — follows your light/dark/high-contrast theme.
+
+## Keyboard shortcuts
+
+| Action | macOS | Windows/Linux | Rebindable |
+| ------ | ----- | ------------- | ---------- |
+| Bold / italic / code | `Cmd+B` / `Cmd+I` / `Cmd+E` | `Ctrl+B` / `Ctrl+I` / `Ctrl+E` | yes |
+| Link / strikethrough | `Cmd+K` / `Cmd+Shift+X` | `Ctrl+K` / `Ctrl+Shift+X` | yes |
+| Paste as plain text | `Cmd+Shift+V` | `Ctrl+Shift+V` | yes |
+| Switch between Quoll and the text editor | `Cmd+Option+E` | `Ctrl+Alt+E` | from the text editor only |
+| Toggle the task on the caret's line | `Cmd+L` | `Ctrl+L` | no |
+| Toggle the outline panel | `Cmd+Option+O` | `Ctrl+Alt+O` | no |
+| Find / next match | `Cmd+F` / `Cmd+G` or `F3` | `Ctrl+F` / `Ctrl+G` or `F3` | no |
+| Open the link at the caret | `Cmd+Enter` | `Ctrl+Enter` | no |
+| Apply the lint fix at the caret | `Cmd+.` | `Ctrl+.` | no |
+| Fold / unfold, collapse / expand the block at the caret | `Cmd+Option+[` / `Cmd+Option+]` | `Ctrl+Shift+[` / `Ctrl+Shift+]` | no |
+| Fold / unfold every section | `Ctrl+Option+[` / `Ctrl+Option+]` | `Ctrl+Alt+[` / `Ctrl+Alt+]` | no |
+| Send a reference to Claude Code | `Cmd+Option+K` | `Ctrl+Alt+K` | no |
+| Add the file to Codex | `Cmd+J` | `Ctrl+J` | no |
+
+Shortcuts marked "no" are handled inside the editor, so they don't appear in Keyboard Shortcuts and can't be rebound. The rebindable ones are `quoll.format`, `quoll.pastePlain` and `quoll.toggleEditor`; if another app (such as a clipboard manager) takes `Cmd+Shift+V`, rebind `quoll.pastePlain`.
+
+The Command Palette also has **Edit with Quoll**, **Quoll: Reopen in Text Editor** and **Quoll: Format Document**.
 
 ## Requirements
 
 - VS Code `1.94.0` or newer.
-- A trusted, local workspace. Quoll writes files via `WorkspaceEdit` and does not support untrusted or virtual workspaces.
-
-## Install
-
-Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=mtskf.quoll) or [Open VSX](https://open-vsx.org/extension/mtskf/quoll):
-
-- **Extensions view:** open the Extensions view (`Ctrl/Cmd+Shift+X`), search for **Quoll**, and click **Install**.
-- **Quick Open:** press `Ctrl/Cmd+P` and run `ext install mtskf.quoll`.
-- **Command line:** `code --install-extension mtskf.quoll`.
-
-Prefer to build from source? Clone the repo and package the `.vsix` yourself:
-
-```bash
-git clone https://github.com/mtskf/quoll.git
-cd quoll
-pnpm install
-pnpm package        # builds, then produces quoll.vsix
-code --install-extension quoll.vsix
-```
-
-Reload the VS Code window after installing the `.vsix`.
-
-## Usage
-
-`.md` files keep opening in your usual editor by default. Open one in Quoll explicitly:
-
-- **Per file:** right-click a Markdown file → **Open With…** → **Markdown (Quoll)**.
-- **As the default:** right-click → **Open With…** → **Configure default editor…** → pick **Markdown (Quoll)**.
-- **From the palette:** run **Edit with Quoll** (`Ctrl/Cmd+Shift+P`) to open the active file in Quoll.
-
-### Commands and keybindings
-
-| Command              | Title                                      | Keybinding       | Notes                                      |
-| -------------------- | ------------------------------------------ | ---------------- | ------------------------------------------ |
-| `quoll.editWith`     | Edit with Quoll                            | —                | Opens the active file in Quoll; also the **cat**-icon title-bar button on a Markdown text editor. |
-| `quoll.toggleEditor` | Quoll: Toggle Between Rich and Text Editor | `⌘⌥E` / `Ctrl+Alt+E` | Swaps between Quoll and the text editor, carrying your caret position across. |
-| `quoll.reopenInTextEditor` | Quoll: Reopen in Text Editor         | —                | Reopens the current document in the built-in text editor; also the **file-code**-icon title-bar button on Quoll. |
-| `quoll.format`       | Quoll: Format Selection (bold / italic / code / strike / link) | `⌘B` / `⌘I` / `⌘E` / `⌘⇧X` / `⌘K` (Ctrl on Windows/Linux) | Wraps the selection with the chosen inline format inside Quoll. |
-| `quoll.formatDocument` | Quoll: Format Document                   | —                | Normalizes Markdown formatting across the whole document. |
-| `quoll.pastePlain`   | Quoll: Paste as Plain Text                 | `⌘⇧V` / `Ctrl+Shift+V` | Pastes the clipboard as plain text inside Quoll. Not listed in the Command Palette; rebind it in Keyboard Shortcuts if another app takes the chord. |
-
-Two more overlay buttons sit at the top of the editor: the top-left one toggles the **document outline** (`Ctrl/Cmd+Alt+O`), and the top-right one **switches to the text editor** (`⌘⌥E`). The outline toggle and the caret live-reveal are editor-internal behaviour rather than VS Code commands, so they do not appear in the keybindings UI.
+- A trusted, local workspace. Quoll doesn't run in Restricted Mode or in virtual workspaces such as github.dev.
 
 ## Settings
 
-Settings UI → search "Quoll", or `settings.json`. The editor-surface settings are also reachable from the outline sidebar's Settings popover.
+Settings UI → search "Quoll", or `settings.json`. The editor-surface settings are also reachable from the outline panel's Settings popover.
 
 Lint & spellcheck:
 
@@ -150,7 +131,7 @@ Reading surface:
 
 ## Known limitations
 
-Quoll is young, and a few things work differently from the built-in text editor or aren't there yet:
+A few things work differently from the built-in text editor, or aren't supported yet:
 
 <!-- Write relative image examples as bare paths (`./img.png`), never as Markdown image
      syntax: vsce rewrites `![](./x.png)` to an absolute GitHub URL when it publishes this
@@ -158,8 +139,7 @@ Quoll is young, and a few things work differently from the built-in text editor 
      absolute one on the Marketplace page. Bare paths are left alone. -->
 
 - **Raw HTML shows as source.** Quoll displays it as plain text rather than rendering it, and saves it exactly as written.
-- **Images are partly supported.** Relative paths such as `./img.png` display only for local files, and only when the image sits inside the document's own folder, so `../sibling/img.png` won't load. Remote (`https://…`) images are blocked. Pasted or dropped images must be PNG, JPEG, GIF or WebP, up to 10 MB, and are saved under `./assets/`.
-- **Security:** what Quoll will save, open or load from your Markdown is set out in [Security Scope](SECURITY.md#scope).
+- **Images must be local and next to the document.** Relative paths such as `./img.png` display only for local files, and only when the image sits inside the document's own folder, so `../sibling/img.png` won't load. Remote (`https://…`) images are blocked. Pasted or dropped images must be PNG, JPEG, GIF or WebP, up to 10 MB.
 - **Closing right after an edit:** if Quoll can't save your last edit as the tab closes, it opens that text in a new untitled document so you don't lose it. Occasionally it can only show an error; if you see one, reopen the file to check what was saved.
 - **Mixed line endings:** a file that mixes CRLF and LF is shown with a single kind of line ending. Opening and saving it without edits leaves the file on disk unchanged.
 - **No MDX:** only `.md` files open in Quoll; `.mdx` isn't supported.
@@ -170,10 +150,13 @@ Quoll is young, and a few things work differently from the built-in text editor 
 Contributions are welcome. The project is a single-root pnpm package (extension host + webview bundled together via esbuild).
 
 ```bash
+git clone https://github.com/mtskf/quoll.git
+cd quoll
 pnpm install        # install all deps
 pnpm build          # full build (tsc + esbuild → dist/)
-pnpm package        # build + produce a .vsix via vsce
 pnpm test           # run the unit, browser and E2E suites
+pnpm package        # build, then produce quoll.vsix
+code --install-extension quoll.vsix   # then reload the window
 ```
 
 Press `F5` in VS Code to launch an Extension Development Host with Quoll loaded. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contributor guide.
