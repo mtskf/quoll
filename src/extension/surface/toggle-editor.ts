@@ -6,8 +6,8 @@
 //     canEditWith, stash its caret, then open Quoll IN PLACE via the shared
 //     `reopenTextEditorAsQuoll` helper (findSourceTab + finalizeSurfaceSwap —
 //     the same helper the title-bar cat button `quoll.editWith` drives, so both
-//     directions share ONE swap path; the helper owns the catch that clears the
-//     stash so a swallowed rejection cannot orphan it).
+//     directions share ONE swap path; the helper clears the stash once the open
+//     settles, so neither a failed open nor a revealed existing tab orphans it).
 //   - Anything else (diff editor, non-markdown, non-text tab) → a friendly no-op
 //     notification (do NOT blindly open Quoll).
 //
@@ -84,8 +84,9 @@ export async function reopenActiveQuollTabAsText(): Promise<void> {
  *  Order is load-bearing (do NOT reorder): validate → findSourceTab (captured
  *  BEFORE openWith per surface-swap.ts:findSourceTab) → stash caret (AFTER
  *  validate, so a rejected validate cannot orphan a stash) → openWith →
- *  noteSurface → finalizeSurfaceSwap. On open failure the caret stash is cleared
- *  so it cannot mis-apply on a later normal open. `editor` must be a markdown
+ *  noteSurface → finalizeSurfaceSwap, then clear the caret stash on every path
+ *  (success, failure, or an existing Quoll tab that was only revealed) so it
+ *  cannot mis-apply on a later normal open. `editor` must be a markdown
  *  text editor; canEditWith re-checks scheme/readonly and warns + no-ops if not. */
 export async function reopenTextEditorAsQuoll(editor: TextEditor): Promise<void> {
   const decision = canEditWith(editor.document, (scheme) =>
@@ -114,8 +115,13 @@ export async function reopenTextEditorAsQuoll(editor: TextEditor): Promise<void>
     noteSurface(key, "quoll");
     await finalizeSurfaceSwap(editor.document.uri, sourceTab);
   } catch (err) {
-    takeSwitchCaret(key); // clear the stash so it does not apply on a later open
     surfaceError("could not open the rich editor", err);
+  } finally {
+    // Clear on EVERY path. A fresh panel already took the stash inside
+    // resolveCustomTextEditor (which openWith awaits); an existing Quoll tab is
+    // only revealed — no resolve, no take — and a failed open never resolves.
+    // Either leftover would jump a later ordinary open to this stale caret.
+    takeSwitchCaret(key);
   }
 }
 

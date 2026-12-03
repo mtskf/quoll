@@ -11,9 +11,10 @@
 //
 // Module-level Map (not per-panel) precisely because the source panel does not
 // exist yet when the destination panel reads. `take` removes the entry so a
-// later webview reload does not re-apply a stale switch caret. Bounded: at most
-// one entry per uri, cleared on read; a switch that never lands (user cancels)
-// leaves one small stale entry that the next real switch overwrites.
+// later webview reload does not re-apply a stale switch caret. The stashing
+// command also takes it once `vscode.openWith` settles, so an open that never
+// creates a panel (failure, or an existing Quoll tab merely revealed) cannot
+// leave an entry for a later ordinary open to pick up.
 
 import type { Caret } from "./caret-handoff.js";
 
