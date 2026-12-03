@@ -8,8 +8,9 @@
 // vscode import keeps this property-testable without a vscode runtime stub.
 //
 // The longest-common-prefix + suffix-trim core is shared with the webview reseed
-// via src/shared/minimal-span.ts; this seam adds only the host-side CRLF-bisection
-// snap on top (correctly absent webview-side, where inputs are LF-internal).
+// via src/shared/minimal-span.ts; this seam adds only the host-side snap that
+// keeps span ends out of CRLF pairs and surrogate pairs (see `splitsUnit`).
+// Both are VS Code apply-time behaviours, so the snap is absent webview-side.
 import { commonAffixLengths } from "../../shared/minimal-span.js";
 
 export type MinimalEditSpan = { from: number; to: number; insert: string };
@@ -18,34 +19,34 @@ export function minimalEditSpan(oldText: string, newText: string): MinimalEditSp
   const oldLen = oldText.length;
   const newLen = newText.length;
   let { prefix, suffix } = commonAffixLengths(oldText, newText);
-  // VS Code normalizes the EOL of each inserted edit independently, so a span
-  // boundary that bisects a CRLF (lands between a \r and its following \n) would
-  // isolate a lone \r/\n and round-trip differently from a whole-document
-  // replace. This only happens when old and new disagree on EOL (mixed-EOL
-  // buffers); the common-EOL path never splits a pair, so this snap is inert
-  // for all reachable inputs — it makes minimal-span ≡ whole-doc-replace
-  // unconditional. Snapping only WIDENS the span, so string equivalence
-  // (old.slice(0,from) + insert + old.slice(to) === new) is preserved and
-  // from > to can never arise.
-  // 1. Snap the PREFIX boundary left while it bisects a CRLF in old or new.
-  //    Prefix chars are common, so oldText[prefix-1] === newText[prefix-1].
-  while (
-    prefix > 0 &&
-    oldText.charCodeAt(prefix - 1) === 13 &&
-    (oldText.charCodeAt(prefix) === 10 || newText.charCodeAt(prefix) === 10)
-  ) {
+  // Snap each boundary outward until it no longer falls inside an indivisible
+  // unit of either string (see `splitsUnit`). Snapping only WIDENS the span, so
+  // string equivalence (old.slice(0,from) + insert + old.slice(to) === new) is
+  // preserved and from > to can never arise. Prefix chars are common, so
+  // checking the prefix boundary in old and new reads the same left neighbour.
+  while (prefix > 0 && (splitsUnit(oldText, prefix) || splitsUnit(newText, prefix))) {
     prefix--;
   }
-  // 2. Snap the SUFFIX boundary right while it bisects a CRLF in old or new.
-  //    The kept \n is the common-suffix char oldText[oldLen-suffix]; the
-  //    preceding \r sits in the replaced region of old and/or new.
   while (
     suffix > 0 &&
-    oldText.charCodeAt(oldLen - suffix) === 10 &&
-    (oldText.charCodeAt(oldLen - suffix - 1) === 13 ||
-      newText.charCodeAt(newLen - suffix - 1) === 13)
+    (splitsUnit(oldText, oldLen - suffix) || splitsUnit(newText, newLen - suffix))
   ) {
     suffix--;
   }
   return { from: prefix, to: oldLen - suffix, insert: newText.slice(prefix, newLen - suffix) };
+}
+
+// True when boundary k sits inside a unit the host must never split:
+// - a CRLF (s[k-1] is \r, s[k] is \n): VS Code normalizes the EOL of each
+//   inserted edit independently, so isolating a lone \r/\n round-trips
+//   differently from a whole-document replace. Reachable only when old and new
+//   disagree on EOL (mixed-EOL buffers).
+// - a surrogate pair (s[k-1] is a high surrogate): VS Code's
+//   TextModel.validateRange moves such a range end out of the pair before
+//   applying the edit, while the insert text stays as sent — so the bytes that
+//   land differ from newText (e.g. "x😀y" -> "x😁y" would corrupt the emoji).
+//   Matches validateRange's own test (high surrogate before the position).
+function splitsUnit(s: string, k: number): boolean {
+  const before = s.charCodeAt(k - 1);
+  return (before === 13 && s.charCodeAt(k) === 10) || (before >= 0xd800 && before <= 0xdbff);
 }
