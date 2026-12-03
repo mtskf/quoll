@@ -13,6 +13,10 @@
 // so a revert of the chaining goes red here rather than surfacing as a
 // leaked artifact in a shipped .vsix. (Audit *correctness* against a real
 // archive is covered by CI running the script on every PR's packaged .vsix.)
+//
+// The output is a fixed `quoll.vsix` (no `$(…)` version interpolation): a
+// literal name can be declared in the worktree-disposable allowlist so merge
+// cleanup does not stop on it, and it matches CI's fixed-name `-o`.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -42,5 +46,11 @@ describe("pnpm package audit wiring", () => {
     expect(packageScript.indexOf("vsce package")).toBeLessThan(
       packageScript.indexOf("scripts/audit-vsix.mjs")
     );
+  });
+
+  it("writes and audits a fixed-name quoll.vsix", () => {
+    expect(packageScript).toContain("-o quoll.vsix");
+    expect(packageScript).toContain("audit-vsix.mjs quoll.vsix");
+    expect(packageScript).not.toContain("$(");
   });
 });
