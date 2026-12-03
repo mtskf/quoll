@@ -9,7 +9,14 @@ import * as assert from "node:assert";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { cleanupBetweenTests, getHarness, makeTempDirSync, tick, VIEW_TYPE } from "./harness";
+import {
+  cleanupBetweenTests,
+  getHarness,
+  isDocumentEvent,
+  makeTempDirSync,
+  tick,
+  VIEW_TYPE,
+} from "./harness";
 
 const allTabs = (): vscode.Tab[] => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
 const isReady = (event: { raw: unknown }): boolean =>
@@ -75,7 +82,11 @@ describe("toggle onto an existing Quoll tab leaves no switch caret behind", func
     assert.strictEqual(allTabs().length, 0, "precondition: all tabs closed");
     harness.clearEvents();
     await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE);
-    await harness.waitForInbound(isReady, 8000);
+    // Wait on the reopened panel's seed Document: clearEvents() drains only the
+    // outbound stream, so waitForInbound(isReady) would match step 1's stale
+    // `ready`. The seed is posted while handling `ready`, just before any
+    // switch-caret apply, so the tick below covers the window it would land in.
+    await harness.waitForEvent(isDocumentEvent, 8000);
     await tick(500);
 
     const caretApplies = harness.events.filter((e) => e.message.type === "caret-apply");
