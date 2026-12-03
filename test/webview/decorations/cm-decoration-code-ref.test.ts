@@ -46,6 +46,7 @@ describe("codeRefReveal", () => {
   });
   it("does not mark a non-path or .md inline code span", () => {
     expect(marks("call `useState` here")).toEqual([]);
+    expect(marks("send `application/json` here")).toEqual([]);
     expect(marks("open `docs/notes.md` please")).toEqual([]);
   });
   it("does not mark inline code inside a link (the link owns the click)", () => {
