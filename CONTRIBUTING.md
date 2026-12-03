@@ -39,8 +39,8 @@ esbuild into `dist/`:
 - Or build and install a `.vsix`:
 
   ```bash
-  pnpm package                                    # build → quoll-<version>.vsix
-  code --install-extension quoll-<version>.vsix --force
+  pnpm package                                    # build → quoll.vsix
+  code --install-extension quoll.vsix --force
   ```
 
 Quoll registers with `priority: option`, so it never hijacks `.md` from other
