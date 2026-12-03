@@ -168,8 +168,16 @@ jobs:
       - name: Verify SBOM is scoped to the shipped runtime
         run: node scripts/verify-sbom-scope.mjs sbom.spdx.json --reconcile "${RUNNER_TEMP:?RUNNER_TEMP is not set}/sbom-src"
 
+      # Pin README images to this tag. vsce's default base is raw/HEAD (main),
+      # so deleting an image on main would break every page already published
+      # (it broke v0.1.93's). Open VSX ships this same .vsix. The verify step
+      # checks the packaged readme actually carries the tag.
       - name: Package .vsix
-        run: pnpm exec vsce package --no-dependencies -o extension.vsix
+        env:
+          IMAGE_BASE: ${{ github.server_url }}/${{ github.repository }}/raw/${{ github.ref_name }}/
+        run: |
+          pnpm exec vsce package --no-dependencies --baseImagesUrl "$IMAGE_BASE" -o extension.vsix
+          node scripts/verify-vsix-image-base.mjs extension.vsix "$IMAGE_BASE"
 
       # Release gate. Inspects the just-packaged .vsix against an
       # allowlist (mirrors .vscodeignore) and fails the publish if

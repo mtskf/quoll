@@ -14,7 +14,11 @@ echo "==> Building (webview + extension + esbuild bundle)..."
 pnpm build
 
 echo "==> Packaging .vsix..."
-pnpm exec vsce package --no-dependencies -o quoll.vsix
+# Pin README images to the release tag, as publish.yml does: vsce's default
+# raw/HEAD tracks main, so an image later removed on main would break the page.
+IMAGE_BASE="https://github.com/mtskf/quoll/raw/v$(node -p "require('./package.json').version")/"
+pnpm exec vsce package --no-dependencies --baseImagesUrl "$IMAGE_BASE" -o quoll.vsix
+node scripts/verify-vsix-image-base.mjs quoll.vsix "$IMAGE_BASE"
 
 echo "==> Auditing .vsix contents..."
 # Gate the local publish on the same allowlist CI uses. Mirrors
