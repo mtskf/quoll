@@ -1,3 +1,4 @@
+import { classifyDocument, type Range } from "../../../../markdown/format/segment.js";
 import { scanLines } from "../line-scan.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
@@ -6,57 +7,146 @@ const TRAILING_WS = /[ \t]+$/;
 // True when the line has at least one non-whitespace character.
 const HAS_CONTENT = /\S/;
 
+type Candidate = { lineFrom: number; from: number; to: number; ws: string };
+
 // MD009-equivalent: flag trailing whitespace on a content line. Exempts the
 // Markdown hard line break (exactly two trailing spaces, no tab) so intentional
 // `text  \n` breaks are not false-flagged. Whitespace-only (blank) lines are NOT
 // this rule's concern (and a mark over an empty line would be invisible), so
-// they are skipped. Pure text scan — no syntax tree needed. The range covers the
-// trailing whitespace itself (always >= 1 char, so the underline is visible).
+// they are skipped. The range covers the trailing whitespace itself (always >= 1
+// char, so the underline is visible).
+//
+// Whitespace Format Document leaves byte-untouched is content, not a finding,
+// so it is exempt too — otherwise the fix would rewrite a code block, or delete
+// the space after a literal `\` and turn it into a hard break:
+// - any line of a protected block (frontmatter, code, HTML / comment /
+//   processing-instruction block) and the whitespace inside a multi-line literal
+//   inline span (inline code, raw HTML, comment, processing instruction, link
+//   title) — the same ranges Format Document reads from `classifyDocument`;
+// - a run directly after an odd number of backslashes.
+// Table rows stay in scope: GFM trims cell content, so the trim is inert there.
 export const noTrailingSpaces: LintRule = (ctx: LintContext): LintDiagnostic[] => {
-  const diagnostics: LintDiagnostic[] = [];
+  const candidates: Candidate[] = [];
   for (const { content, from, terminated } of scanLines(ctx.text)) {
     const match = TRAILING_WS.exec(content);
-    if (match !== null && HAS_CONTENT.test(content)) {
-      // match[0] is the matched trailing-whitespace run (present whenever match is non-null).
-      const ws = match[0];
-      // A Markdown hard line break is exactly two trailing spaces on a TERMINATED
-      // line (it needs a following line to break to). Two spaces at EOF (no
-      // terminator) are just trailing whitespace, so they ARE flagged.
-      //
-      // Hard-break policy for 3+ trailing spaces (decided 2026-06-27): CommonMark
-      // treats TWO-OR-MORE trailing spaces as a valid hard break, so a 3+-space
-      // run is a *non-idiomatic* hard break, not strictly malformed. We still
-      // treat it as ACCIDENTAL: only the canonical exactly-two form is exempt
-      // (matches markdownlint MD009's `br_spaces: 2` default — counts ≠ 2 are
-      // flagged). Consequently the opt-in autofix below deletes the whole run
-      // rather than trimming it to two. Full removal — NOT trim-to-two — is the
-      // deliberate choice: trim-to-two would silently CEMENT a hard break from
-      // whitespace that was probably accidental, and (worse) the result is then
-      // exempt from re-linting, so the unwanted invisible `<br>` could never be
-      // surfaced again. An author who genuinely wanted a break re-adds `  ` or a
-      // trailing `\` after the explicit, opt-in fix; that recourse is cheap and
-      // visible, whereas a silently-created break is not. See SPEC.md "lint" and
-      // LEARNING.md for the full rationale and the rejected alternatives.
-      const isHardBreak = terminated && ws === "  ";
-      if (!isHardBreak) {
-        const start = from + match.index;
-        const end = from + content.length; // end of content, before the terminator
-        diagnostics.push({
-          from: start,
-          to: end,
-          severity: "warning",
-          code: "no-trailing-spaces",
-          message: ws.includes("\t")
-            ? "Trailing whitespace includes a tab; remove it."
-            : `Trailing whitespace (${ws.length} space${ws.length === 1 ? "" : "s"}); remove it.`,
-          // Opt-in autofix: deleting the trailing-whitespace run trims the line.
-          // Applied ONLY by the explicit applyLintFixAtSelection command (Mod-.),
-          // which re-lints fresh before applying — never automatically. Same range
-          // as the underline so the squiggle and its fix describe the same bytes.
-          fix: { from: start, to: end, insert: "" },
-        });
+    if (match === null || !HAS_CONTENT.test(content)) {
+      continue;
+    }
+    // match[0] is the matched trailing-whitespace run (present whenever match is non-null).
+    const ws = match[0];
+    // A Markdown hard line break is exactly two trailing spaces on a TERMINATED
+    // line (it needs a following line to break to). Two spaces at EOF (no
+    // terminator) are just trailing whitespace, so they ARE flagged.
+    //
+    // Hard-break policy for 3+ trailing spaces (decided 2026-06-27): CommonMark
+    // treats TWO-OR-MORE trailing spaces as a valid hard break, so a 3+-space
+    // run is a *non-idiomatic* hard break, not strictly malformed. We still
+    // treat it as ACCIDENTAL: only the canonical exactly-two form is exempt
+    // (matches markdownlint MD009's `br_spaces: 2` default — counts ≠ 2 are
+    // flagged). Consequently the opt-in autofix below deletes the whole run
+    // rather than trimming it to two. Full removal — NOT trim-to-two — is the
+    // deliberate choice: trim-to-two would silently CEMENT a hard break from
+    // whitespace that was probably accidental, and (worse) the result is then
+    // exempt from re-linting, so the unwanted invisible `<br>` could never be
+    // surfaced again. An author who genuinely wanted a break re-adds `  ` or a
+    // trailing `\` after the explicit, opt-in fix; that recourse is cheap and
+    // visible, whereas a silently-created break is not. See SPEC.md "lint" and
+    // LEARNING.md for the full rationale and the rejected alternatives.
+    const isHardBreak = terminated && ws === "  ";
+    if (isHardBreak || endsWithOddBackslashes(content, match.index)) {
+      continue;
+    }
+    candidates.push({ lineFrom: from, from: from + match.index, to: from + content.length, ws });
+  }
+  if (candidates.length === 0) {
+    return []; // the common case: no classification walk at all
+  }
+
+  const { protectedRanges, literalSpans } = classify(ctx);
+  // Candidates arrive in document order, so each test is a forward cursor.
+  const inProtected = intersects(protectedRanges);
+  const inLiteral = intersects(literalSpans);
+  return candidates
+    .filter((c) => !inProtected(c.lineFrom, c.to) && !inLiteral(c.from, c.to))
+    .map(({ from, to, ws }) => ({
+      from,
+      to, // end of content, before the terminator
+      severity: "warning",
+      code: "no-trailing-spaces",
+      message: ws.includes("\t")
+        ? "Trailing whitespace includes a tab; remove it."
+        : `Trailing whitespace (${ws.length} space${ws.length === 1 ? "" : "s"}); remove it.`,
+      // Opt-in autofix: deleting the trailing-whitespace run trims the line.
+      // Applied ONLY by the explicit applyLintFixAtSelection command (Mod-.),
+      // which re-lints fresh before applying — never automatically. Same range
+      // as the underline so the squiggle and its fix describe the same bytes.
+      fix: { from, to, insert: "" },
+    }));
+};
+
+// True when `text` before `end` ends with an odd number of backslashes, i.e. the
+// last one is not itself escaped.
+function endsWithOddBackslashes(text: string, end: number): boolean {
+  let i = end;
+  while (i > 0 && text[i - 1] === "\\") {
+    i -= 1;
+  }
+  return (end - i) % 2 === 1;
+}
+
+// Protected ranges and multi-line literal spans in raw-text offsets. The live
+// webview text is LF-only, so the lint tree is reused and nothing is re-parsed
+// (it comes from the editor's GFM parser; the protected / literal node names are
+// the same @lezer/markdown nodes `classifyDocument` looks for).
+// `classifyDocument`'s parser splits lines on "\n" only, so raw CRLF / lone-CR
+// text (the engine's raw-Markdown contract) is LF-normalised and re-parsed, and
+// the ranges are mapped back. Only frontmatter is out of reach either way: the
+// engine slices it off before body rules run.
+function classify(ctx: LintContext): { protectedRanges: Range[]; literalSpans: Range[] } {
+  if (!ctx.text.includes("\r")) {
+    return classifyDocument(ctx.text, ctx.tree);
+  }
+  // LF-text offset of each "\n" that replaced a two-char CRLF.
+  const crlfAt: number[] = [];
+  const lf = ctx.text.replace(/\r\n?/g, (eol, rawOffset: number) => {
+    if (eol.length === 2) {
+      crlfAt.push(rawOffset - crlfAt.length);
+    }
+    return "\n";
+  });
+  // Each CRLF before `offset` is one raw char longer than its "\n".
+  const toRaw = (offset: number): number => {
+    let lo = 0;
+    let hi = crlfAt.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (crlfAt[mid] < offset) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
       }
     }
-  }
-  return diagnostics;
-};
+    return offset + lo;
+  };
+  const mapBack = (ranges: Range[]): Range[] =>
+    ranges.map((r) => ({ from: toRaw(r.from), to: toRaw(r.to) }));
+  const { protectedRanges, literalSpans } = classifyDocument(lf);
+  return { protectedRanges: mapBack(protectedRanges), literalSpans: mapBack(literalSpans) };
+}
+
+// A [from, to) intersection test against `ranges` (any order, may overlap) for
+// queries with non-decreasing `from`: one forward cursor instead of a rescan per
+// line, which goes quadratic on a large document full of trailing whitespace.
+function intersects(ranges: readonly Range[]): (from: number, to: number) => boolean {
+  const sorted = [...ranges].sort((a, b) => a.from - b.from);
+  let next = 0;
+  return (from, to) => {
+    while (next < sorted.length && sorted[next].to <= from) {
+      next += 1;
+    }
+    // Every later range starts at or after this one, so if it starts past the
+    // query, none can reach it.
+    const head = sorted[next];
+    return head !== undefined && head.from < to;
+  };
+}

@@ -73,6 +73,75 @@ describe("lint rule: no-trailing-spaces", () => {
   });
 });
 
+// Whitespace that Format Document never touches is content, not a lint finding:
+// flagging it would offer a fix that rewrites code or turns a literal `\` into a
+// hard break. Each case pins "no diagnostic" — and so no fix, which rides on it.
+describe("lint rule: no-trailing-spaces — bytes Format Document leaves alone", () => {
+  const exempt: ReadonlyArray<readonly [string, string]> = [
+    ["frontmatter", "---\ntitle: x   \n---\nbody\n"],
+    ["fenced code block body", "```\ncode   \n```\n"],
+    ["fenced code block closing fence", "```\ncode\n```   \n"],
+    ["fenced code block inside a blockquote", "> ```\n> code   \n> ```\n"],
+    ["indented code block", "para\n\n    code   \n"],
+    ["HTML block", "<div>\nhtml   \n</div>\n"],
+    ["comment block", "<!--\ncomment   \n-->\n"],
+    ["processing instruction block", "<?php\nx   \n?>\n"],
+    ["multi-line inline code", "a `code   \nmore` b\n"],
+    ["multi-line raw HTML tag", 'a <span title="x   \ny">b</span>\n'],
+    ["multi-line inline comment", "a <!-- c   \nd --> b\n"],
+    ["multi-line inline processing instruction", "a <?x   \ny?> b\n"],
+    ["multi-line link title", '[a](/u "t   \nu")\n'],
+    ["one backslash before the space", "foo\\ \nbar\n"],
+    ["three backslashes before the space", "foo\\\\\\ \nbar\n"],
+    ["odd backslashes before the space at EOF", "foo\\ "],
+  ];
+  for (const [name, doc] of exempt) {
+    it(`does NOT flag trailing whitespace in a ${name}`, () => {
+      expect(trailingDiags(doc)).toEqual([]);
+    });
+  }
+
+  it("flags trailing whitespace on a multi-line literal's closing line, outside the span", () => {
+    const doc = "a `code\nmore` b   \nc\n";
+    const from = doc.indexOf("b   ") + 1;
+    const diags = trailingDiags(doc);
+    expect(diags).toHaveLength(1);
+    expect(diags[0]).toMatchObject({ from, to: from + 3, fix: { from, to: from + 3, insert: "" } });
+  });
+
+  it("flags a space after an even number of backslashes (the last one is escaped)", () => {
+    const doc = "foo\\\\ \nbar\n";
+    expect(trailingDiags(doc)).toMatchObject([{ from: 5, to: 6 }]);
+  });
+
+  it("still flags trailing whitespace on a table row", () => {
+    const doc = "| a | b |   \n| - | - |\n| c | d |\n";
+    expect(trailingDiags(doc)).toMatchObject([{ from: 9, to: 12 }]);
+  });
+
+  for (const [eolName, eol] of [
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+    ["lone CR", "\r"],
+  ] as const) {
+    it(`with ${eolName} line endings, skips a multi-line literal but flags the line after it at the right offset`, () => {
+      const doc = `a \`code   ${eol}more\` b ${eol}c${eol}`;
+      const from = doc.indexOf("` b ") + 3;
+      const diags = trailingDiags(doc);
+      expect(diags).toEqual([
+        expect.objectContaining({ from, to: from + 1, fix: { from, to: from + 1, insert: "" } }),
+      ]);
+    });
+
+    it(`with ${eolName} line endings, maps a literal after earlier line breaks back to raw offsets`, () => {
+      // Eight CRLFs before a short span shift it past its own whitespace if the
+      // CRLF -> LF offsets are not mapped back.
+      const doc = `x ${eol}${`p${eol}`.repeat(8)}\`a ${eol}b\`${eol}`;
+      expect(trailingDiags(doc)).toMatchObject([{ from: 1, to: 2 }]);
+    });
+  }
+});
+
 describe("lint rule: no-trailing-spaces — fix descriptor", () => {
   it("carries a delete-the-whitespace fix matching the diagnostic range", () => {
     const doc = "foo \nbar\n";
