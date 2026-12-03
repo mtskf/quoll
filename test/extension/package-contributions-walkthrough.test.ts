@@ -6,8 +6,10 @@ const repoRootUrl = new URL("../../", import.meta.url);
 const pkg = JSON.parse(readFileSync(new URL("package.json", repoRootUrl), "utf8"));
 
 // Built-in VS Code commands referenced by walkthrough markdown that are never
-// declared in this extension's own contributes.commands.
-const builtinCommandAllowlist = new Set(["outline.focus", "workbench.action.openSettings"]);
+// declared in this extension's own contributes.commands. `outline.focus` is
+// deliberately absent: VS Code's Outline view only reads code / notebook / chat
+// editors, so it is empty for a Quoll tab (see the outline-step test below).
+const builtinCommandAllowlist = new Set(["workbench.action.openSettings"]);
 
 function extractCommandUris(markdown: string): string[] {
   const matches = markdown.matchAll(/\(command:([^)?]+)(?:\?[^)]*)?\)/g);
@@ -42,6 +44,23 @@ describe("package.json contributions — quoll.gettingStarted walkthrough", () =
     // the step done without anything having happened. Users mark these steps done
     // manually instead (same pattern as the caretReveal step).
     expect(onCommandEvents).toEqual([]);
+  });
+
+  it("does not tie the outline step to VS Code's built-in Outline view", () => {
+    // The built-in Outline view picks a provider by editor kind (code, diff,
+    // notebook, chat) and has none for a custom editor, so a Quoll tab shows
+    // "The active editor cannot provide outline information." (checked in the
+    // VS Code 1.94 and 1.149 workbench bundles). The step teaches Quoll's own
+    // outline panel instead, which has no VS Code command or view to hook.
+    const outline = walkthrough.steps.find((s: { id: string }) => s.id === "outline");
+    expect(outline.completionEvents ?? []).not.toContain("onView:outline");
+    const markdown = readFileSync(
+      fileURLToPath(new URL(outline.media.markdown, repoRootUrl)),
+      "utf8"
+    );
+    expect(extractCommandUris(markdown)).not.toContain("outline.focus");
+    expect(markdown).toMatch(/Cmd\+Alt\+O/);
+    expect(markdown).toMatch(/Ctrl\+Alt\+O/);
   });
 
   it("points every step's media.markdown at a file that exists on disk", () => {

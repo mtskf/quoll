@@ -293,14 +293,11 @@
           },
           {
             "id": "outline",
-            "title": "Navigate with the Outline view",
-            "description": "Every heading in your document shows up in VS Code's built-in Outline view, so you can jump around long documents without scrolling.",
+            "title": "Navigate with the outline panel",
+            "description": "Quoll's outline panel lists every heading in your document. Click one to jump there instead of scrolling through a long file.",
             "media": {
               "markdown": "walkthroughs/getting-started/outline.md"
-            },
-            "completionEvents": [
-              "onView:outline"
-            ]
+            }
           },
           {
             "id": "lintSettings",
