@@ -238,7 +238,7 @@ export type EditorHandle = {
    *  text (bounded), so a save writes the user's last keystrokes. Resolves false
    *  only on teardown (nobody left to tell); true otherwise — a timeout or an
    *  unsynced text still answers, because the host must never wait out its own
-   *  timeout on a webview that is alive. */
+   *  timeout on a webview that is alive. Never rejects. */
   flushForSave(): Promise<boolean>;
   /** Toggle the opt-in advisory-lint gutter. Reconfigures a Compartment so the
    *  gutter extension is wholly present (on) or absent (off); off restores the
@@ -1445,8 +1445,15 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     async flushForSave() {
       // flushIfIdle (single-flight-respecting), NOT the teardown flush: the panel
       // stays alive, and a force-post could be reseed-clobbered.
-      sync.flushIfIdle();
-      return (await sync.awaitSettled(SAVE_SETTLE_TIMEOUT_MS)) !== "cancelled";
+      // A throw (awaitSettled rejects if getDoc throws) still answers: the
+      // webview is alive, so the host must not wait out its own timeout.
+      try {
+        sync.flushIfIdle();
+        return (await sync.awaitSettled(SAVE_SETTLE_TIMEOUT_MS)) !== "cancelled";
+      } catch (err) {
+        console.error("[quoll] save flush failed", err);
+        return true;
+      }
     },
     setLintGutter(enabled) {
       // Same-value no-op guard. The host posts editor-config at BOTH eager-seed

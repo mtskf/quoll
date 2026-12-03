@@ -72,7 +72,9 @@ describe("save-flushes-pending-edit", function () {
       1000
     );
     assert.ok(done.timestamp >= started, "ack predates the save");
-    assert.ok(elapsed < 1500, `save took ${elapsed} ms`);
+    // Below the host's 1000 ms save-flush timeout: a save released by the
+    // timeout instead of the ack (a dead `save-flush-done` arm) goes red here.
+    assert.ok(elapsed < 1000, `save took ${elapsed} ms — released by the timeout, not the ack`);
     assert.strictEqual(await fs.readFile(file, "utf8"), "seed\n");
     assert.ok(panel.document);
   });
