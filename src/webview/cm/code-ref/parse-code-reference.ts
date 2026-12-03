@@ -9,6 +9,9 @@ export type ParseCodeReferenceOptions = { requirePathSeparator: boolean };
 
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const LINE_COL_SUFFIX_RE = /:(\d+)(?::(\d+))?$/;
+// A final segment ending in an extension (or a dotfile name) that contains a
+// letter: `foo.ts`, `.eslintrc` — but not `v1.3` or `IP`.
+const FILE_EXTENSION_RE = /\.\w*[a-z]\w*$/i;
 
 function inRange(n: number): boolean {
   return Number.isInteger(n) && n >= 1 && n <= MAX_CODE_REFERENCE_LINE;
@@ -52,14 +55,29 @@ export function parseCodeReference(
   return ref;
 }
 
-/** The inline-code surface gate: a path-separated, non-.md, allowlist-safe,
- *  length-bounded reference. Decoration + click handler both call this. */
+/** Inline code is mostly prose, and plenty of prose holds a slash
+ *  (`application/json`, `and/or`, `TCP/IP`, `</div>`). Treat a token as a file
+ *  reference only when its last segment carries an extension, or the path runs
+ *  three segments deep (`a/b/Makefile`) — a shape two-word prose rarely has. */
+function looksLikeFilePath(path: string): boolean {
+  const segments = path.split("/");
+  return FILE_EXTENSION_RE.test(segments[segments.length - 1]) || segments.length >= 3;
+}
+
+/** The inline-code surface gate: a path-separated, file-shaped, non-.md,
+ *  allowlist-safe, length-bounded reference. Decoration + click handler both
+ *  call this. */
 export function parseInlineCodeReference(text: string): CodeReference | null {
   const ref = parseCodeReference(text, { requirePathSeparator: true });
   if (ref === null) {
     return null;
   }
-  if (/\.md$/i.test(ref.path) || !isAllowedUrl(ref.path) || ref.path.length > MAX_HREF_LENGTH) {
+  if (
+    !looksLikeFilePath(ref.path) ||
+    /\.md$/i.test(ref.path) ||
+    !isAllowedUrl(ref.path) ||
+    ref.path.length > MAX_HREF_LENGTH
+  ) {
     return null;
   }
   return ref;

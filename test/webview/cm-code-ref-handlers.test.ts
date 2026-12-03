@@ -44,6 +44,7 @@ describe("tryOpenCodeRefAt", () => {
     const host = { postMessage: vi.fn() };
     expect(tryOpenCodeRefAt(stateFor("call `useState` now"), 8, host as never)).toBe(false);
     expect(tryOpenCodeRefAt(stateFor("see `a/b.md` x"), 6, host as never)).toBe(false);
+    expect(tryOpenCodeRefAt(stateFor("send `application/json` x"), 8, host as never)).toBe(false);
     expect(host.postMessage).not.toHaveBeenCalled();
   });
   it("does not post for inline code inside a link (link owns the click)", () => {
