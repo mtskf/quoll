@@ -4,6 +4,8 @@ import {
   buildFormatCommandMessage,
   buildFormatDocumentMessage,
   buildPastePlainMessage,
+  buildSaveFlushDoneMessage,
+  buildSaveFlushMessage,
   buildSwitchAbortedMessage,
   buildSwitchCommandMessage,
   buildSwitchToTextMessage,
@@ -1333,6 +1335,32 @@ describe("format-document message", () => {
     expect(isHostToWebview({ protocol: PROTOCOL_VERSION + 1, type: "format-document" })).toBe(
       false
     );
+  });
+});
+
+describe("save-flush messages", () => {
+  it("builds and accepts a host→webview save-flush at the boundary", () => {
+    const m = buildSaveFlushMessage("7");
+    expect(m).toEqual({ protocol: PROTOCOL_VERSION, type: "save-flush", requestId: "7" });
+    expect(isHostToWebview(m)).toBe(true);
+    expect(isWebviewToHost(m)).toBe(false);
+  });
+
+  it("builds and accepts a webview→host save-flush-done at the boundary", () => {
+    const m = buildSaveFlushDoneMessage("7");
+    expect(m).toEqual({ protocol: PROTOCOL_VERSION, type: "save-flush-done", requestId: "7" });
+    expect(isWebviewToHost(m)).toBe(true);
+    expect(isHostToWebview(m)).toBe(false);
+  });
+
+  it("accepts a maximum-length requestId and rejects an over-long or non-string one", () => {
+    const max = stringOfLength(MAX_REQUEST_ID_LENGTH);
+    expect(isHostToWebview(buildSaveFlushMessage(max))).toBe(true);
+    expect(isWebviewToHost(buildSaveFlushDoneMessage(max))).toBe(true);
+    for (const requestId of [undefined, 7, `${max}a`]) {
+      expect(isHostToWebview({ ...buildSaveFlushMessage("1"), requestId })).toBe(false);
+      expect(isWebviewToHost({ ...buildSaveFlushDoneMessage("1"), requestId })).toBe(false);
+    }
   });
 });
 

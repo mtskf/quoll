@@ -409,6 +409,16 @@ export function buildFormatDocumentMessage(): FormatDocumentMessage {
   return { protocol: PROTOCOL_VERSION, type: "format-document" };
 }
 
+/** Host → webview: the document is about to be saved — flush the debounced
+ *  Edit and answer with `save-flush-done` once the host holds the bytes. A pure
+ *  side channel (never enters the host-session reducer or write lock); the Edit
+ *  itself rides the normal `edit` arm. `requestId` correlates the ack. */
+export type SaveFlushMessage = Envelope & { type: "save-flush"; requestId: string };
+
+export function buildSaveFlushMessage(requestId: string): SaveFlushMessage {
+  return { protocol: PROTOCOL_VERSION, type: "save-flush", requestId };
+}
+
 export type PastePlainMessage = Envelope & { type: "paste-plain"; text: string };
 
 export function buildPastePlainMessage(text: string): PastePlainMessage {
@@ -436,6 +446,7 @@ export type HostToWebview =
   | CaretApplyMessage
   | FormatCommandMessage
   | FormatDocumentMessage
+  | SaveFlushMessage
   | PastePlainMessage
   | SwitchCommandMessage
   | SwitchAbortedMessage;
@@ -537,6 +548,14 @@ export type ListDirectoryMessage = Envelope & {
   requestId: string;
   dir: string;
 };
+
+/** Webview→host ack of a `save-flush`: the pending Edit (if any) has settled in
+ *  the host document, or the webview gave up waiting. Pure side channel. */
+export type SaveFlushDoneMessage = Envelope & { type: "save-flush-done"; requestId: string };
+
+export function buildSaveFlushDoneMessage(requestId: string): SaveFlushDoneMessage {
+  return { protocol: PROTOCOL_VERSION, type: "save-flush-done", requestId };
+}
 
 /** Webview→host request to hand the current selection to Claude Code as an
  *  `@<file>#L<start>-<end>` reference. The host owns `document.uri`, so the
@@ -672,6 +691,7 @@ export type WebviewToHost =
   | OpenCodeReferenceMessage
   | ImageWriteMessage
   | ListDirectoryMessage
+  | SaveFlushDoneMessage
   | ContextHandoffMessage
   | CodexContextHandoffMessage
   | SwitchToTextMessage
@@ -700,6 +720,10 @@ function isDirectoryEntry(value: unknown): value is DirectoryEntry {
     "kind" in value &&
     (value.kind === "file" || value.kind === "directory")
   );
+}
+
+function isRequestId(value: unknown): value is string {
+  return typeof value === "string" && value.length <= MAX_REQUEST_ID_LENGTH;
 }
 
 function isValidDocVersion(value: unknown): value is number {
@@ -810,6 +834,8 @@ export function isHostToWebview(value: unknown): value is HostToWebview {
             v.entries.length <= MAX_DIRECTORY_ENTRIES &&
             Array.from(v.entries).every(isDirectoryEntry)))
       );
+    case "save-flush":
+      return isRequestId(v.requestId);
     case "editor-config":
       return (
         typeof v.lintGutter === "boolean" &&
@@ -917,6 +943,8 @@ export function isWebviewToHost(value: unknown): value is WebviewToHost {
         typeof v.dir === "string" &&
         v.dir.length <= MAX_HREF_LENGTH
       );
+    case "save-flush-done":
+      return isRequestId(v.requestId);
     case "context-handoff":
       return (
         typeof v.hasSelection === "boolean" &&

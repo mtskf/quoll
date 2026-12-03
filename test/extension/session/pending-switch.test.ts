@@ -19,7 +19,7 @@ vi.mock("vscode", async (importOriginal) => {
       }),
     },
     window: { ...stub.window, activeColorTheme: { kind: 1 }, onDidChangeActiveColorTheme: event },
-    workspace: { ...stub.workspace, onDidChangeTextDocument: event },
+    workspace: { ...stub.workspace, onDidChangeTextDocument: event, onWillSaveTextDocument: event },
   };
 });
 

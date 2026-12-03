@@ -138,6 +138,11 @@ const RECONCILE_PARSE_BUDGET_MS = 500;
  *  one could hold a handoff open indefinitely. */
 const HANDOFF_SETTLE_TIMEOUT_MS = 2000;
 
+/** How long a pre-save flush waits for the host to hold the view's text. Below
+ *  the host's own save-flush timeout so a slow-but-alive webview usually answers
+ *  before the host gives up (correctness does not depend on the order). */
+const SAVE_SETTLE_TIMEOUT_MS = 900;
+
 export type EditorOptions = {
   parent: HTMLElement;
   nonce: string;
@@ -229,6 +234,12 @@ export type EditorHandle = {
    *  as a standalone block at the mapped anchor through the normal edit pipeline. */
   resolveImageWrite(requestId: string, relativePath: string | null): void;
   resolveDirectoryListing(requestId: string, entries: DirectoryEntry[] | null): void;
+  /** Flush the pending debounced Edit and wait for the host to hold the view's
+   *  text (bounded), so a save writes the user's last keystrokes. Resolves false
+   *  only on teardown (nobody left to tell); true otherwise — a timeout or an
+   *  unsynced text still answers, because the host must never wait out its own
+   *  timeout on a webview that is alive. Never rejects. */
+  flushForSave(): Promise<boolean>;
   /** Toggle the opt-in advisory-lint gutter. Reconfigures a Compartment so the
    *  gutter extension is wholly present (on) or absent (off); off restores the
    *  pixel-identical no-gutter layout. Driven by the host's editor-config push. */
@@ -1430,6 +1441,19 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     },
     resolveDirectoryListing(requestId, entries) {
       pathCompletion.resolve(requestId, entries);
+    },
+    async flushForSave() {
+      // flushIfIdle (single-flight-respecting), NOT the teardown flush: the panel
+      // stays alive, and a force-post could be reseed-clobbered.
+      // A throw (awaitSettled rejects if getDoc throws) still answers: the
+      // webview is alive, so the host must not wait out its own timeout.
+      try {
+        sync.flushIfIdle();
+        return (await sync.awaitSettled(SAVE_SETTLE_TIMEOUT_MS)) !== "cancelled";
+      } catch (err) {
+        console.error("[quoll] save flush failed", err);
+        return true;
+      }
     },
     setLintGutter(enabled) {
       // Same-value no-op guard. The host posts editor-config at BOTH eager-seed
