@@ -5,6 +5,8 @@
 //
 // Real-archive coverage comes from CI, which packages with a pinned base and
 // runs the script on the .vsix of every PR.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — plain .mjs with no bundled types; vitest transpiles it.
 import * as verifyImageBase from "../../scripts/verify-vsix-image-base.mjs";
@@ -69,4 +71,27 @@ describe("checkImageBase", () => {
     expect(() => checkImageBase("", "https://github.com/mtskf/quoll/raw/v1/x")).toThrow();
     expect(() => checkImageBase("", "https://example.com/raw/v1/")).toThrow();
   });
+});
+
+// Every path that packages a .vsix for release (or rehearses it) must pass a
+// fixed image base to vsce and run the gate on the result. A path left on
+// vsce's default ships raw/HEAD images, which is the breakage this guards.
+describe("packaging paths pin and verify the image base", () => {
+  const read = (rel: string) =>
+    readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), "utf8");
+
+  for (const rel of [
+    ".github/workflows/publish.yml",
+    ".github/workflows/ci.yml",
+    "scripts/deploy.sh",
+  ]) {
+    it(rel, () => {
+      const source = read(rel);
+      const pkg = source.indexOf("vsce package");
+      const verify = source.indexOf("scripts/verify-vsix-image-base.mjs");
+      expect(pkg).toBeGreaterThan(-1);
+      expect(source.slice(pkg).split("\n")[0]).toContain("--baseImagesUrl");
+      expect(verify).toBeGreaterThan(pkg);
+    });
+  }
 });
