@@ -2,7 +2,7 @@ import * as assert from "node:assert";
 import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
 import { PROTOCOL_VERSION } from "./constants";
-import { cleanupBetweenTests, getHarness, isDocumentEvent, openTempQuoll } from "./harness";
+import { cleanupBetweenTests, getHarness, isDocumentEvent, openTempQuoll, tick } from "./harness";
 
 // A Cmd+S inside the 300 ms edit debounce must save the user's last keystrokes.
 // The host holds the will-save until the webview flushes (save-flush →
@@ -28,6 +28,9 @@ describe("save-flushes-pending-edit", function () {
       if (m.type === "save-flush") {
         flushRequestId = m.requestId as string;
         void (async () => {
+          // A beat of latency: without the hold the save has already snapshotted
+          // the document by then, so only a real wait can see the Edit.
+          await tick(200);
           panel.simulateInbound({
             protocol: PROTOCOL_VERSION,
             type: "edit",
