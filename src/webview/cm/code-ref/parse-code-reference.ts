@@ -9,9 +9,9 @@ export type ParseCodeReferenceOptions = { requirePathSeparator: boolean };
 
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const LINE_COL_SUFFIX_RE = /:(\d+)(?::(\d+))?$/;
-// A final segment ending in an extension (or a dotfile name) that contains a
-// letter: `foo.ts`, `.eslintrc` — but not `v1.3` or `IP`.
-const FILE_EXTENSION_RE = /\.\w*[a-z]\w*$/i;
+// Characters no portable filename contains; they mark markup (`</td></tr>`).
+const NON_FILENAME_CHAR_RE = /[<>"|?*]/;
+const LETTER_RE = /\p{L}/u;
 
 function inRange(n: number): boolean {
   return Number.isInteger(n) && n >= 1 && n <= MAX_CODE_REFERENCE_LINE;
@@ -56,12 +56,23 @@ export function parseCodeReference(
 }
 
 /** Inline code is mostly prose, and plenty of prose holds a slash
- *  (`application/json`, `and/or`, `TCP/IP`, `</div>`). Treat a token as a file
- *  reference only when its last segment carries an extension, or the path runs
- *  three segments deep (`a/b/Makefile`) — a shape two-word prose rarely has. */
+ *  (`application/json`, `and/or`, `TCP/IP`, `1/2/3`, `</td></tr>`). Treat a
+ *  token as a file reference only when its last segment carries an extension
+ *  with a letter in it (`foo.ts`, `.eslintrc` — not `v1.3`), or the path runs
+ *  three segments deep and ends in a name with a letter (`a/b/Makefile` — not
+ *  `2026/12/03`). Three-word alternations (`yes/no/maybe`) still pass: they are
+ *  indistinguishable from a directory path such as `src/lib/utils`.
+ *  Plain string scans only — the input is an unbounded inline code span, so no
+ *  backtracking regex. */
 function looksLikeFilePath(path: string): boolean {
+  if (NON_FILENAME_CHAR_RE.test(path)) {
+    return false;
+  }
   const segments = path.split("/");
-  return FILE_EXTENSION_RE.test(segments[segments.length - 1]) || segments.length >= 3;
+  const last = segments[segments.length - 1];
+  const dot = last.lastIndexOf(".");
+  const extension = dot === -1 ? "" : last.slice(dot + 1);
+  return LETTER_RE.test(extension) || (segments.length >= 3 && LETTER_RE.test(last));
 }
 
 /** The inline-code surface gate: a path-separated, file-shaped, non-.md,
@@ -73,10 +84,10 @@ export function parseInlineCodeReference(text: string): CodeReference | null {
     return null;
   }
   if (
+    ref.path.length > MAX_HREF_LENGTH ||
     !looksLikeFilePath(ref.path) ||
     /\.md$/i.test(ref.path) ||
-    !isAllowedUrl(ref.path) ||
-    ref.path.length > MAX_HREF_LENGTH
+    !isAllowedUrl(ref.path)
   ) {
     return null;
   }
