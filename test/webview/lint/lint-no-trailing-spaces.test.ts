@@ -109,6 +109,17 @@ describe("lint rule: no-trailing-spaces — bytes Format Document leaves alone",
     expect(diags[0]).toMatchObject({ from, to: from + 3, fix: { from, to: from + 3, insert: "" } });
   });
 
+  for (const [eolName, eol] of [
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+  ] as const) {
+    it(`with ${eolName} line endings, does not treat a body opening with --- as a second frontmatter`, () => {
+      const doc = ["---", "t: 1", "---", "---", "Intro   ", "", "text", "", "---", ""].join(eol);
+      const from = doc.indexOf("Intro   ") + 5;
+      expect(trailingDiags(doc)).toMatchObject([{ from, to: from + 3 }]);
+    });
+  }
+
   it("flags a space after an even number of backslashes (the last one is escaped)", () => {
     const doc = "foo\\\\ \nbar\n";
     expect(trailingDiags(doc)).toMatchObject([{ from: 5, to: 6 }]);

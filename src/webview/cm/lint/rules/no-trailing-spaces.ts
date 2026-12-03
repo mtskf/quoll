@@ -100,11 +100,12 @@ function endsWithOddBackslashes(text: string, end: number): boolean {
 // the same @lezer/markdown nodes `classifyDocument` looks for).
 // `classifyDocument`'s parser splits lines on "\n" only, so raw CRLF / lone-CR
 // text (the engine's raw-Markdown contract) is LF-normalised and re-parsed, and
-// the ranges are mapped back. Only frontmatter is out of reach either way: the
-// engine slices it off before body rules run.
+// the ranges are mapped back. The engine slices frontmatter off before body
+// rules run, so frontmatter detection is off: a body opening with a `---` line
+// (a thematic break after the real frontmatter) is not frontmatter.
 function classify(ctx: LintContext): { protectedRanges: Range[]; literalSpans: Range[] } {
   if (!ctx.text.includes("\r")) {
-    return classifyDocument(ctx.text, ctx.tree);
+    return classifyDocument(ctx.text, { tree: ctx.tree, detectFrontmatter: false });
   }
   // LF-text offset of each "\n" that replaced a two-char CRLF.
   const crlfAt: number[] = [];
@@ -130,7 +131,7 @@ function classify(ctx: LintContext): { protectedRanges: Range[]; literalSpans: R
   };
   const mapBack = (ranges: Range[]): Range[] =>
     ranges.map((r) => ({ from: toRaw(r.from), to: toRaw(r.to) }));
-  const { protectedRanges, literalSpans } = classifyDocument(lf);
+  const { protectedRanges, literalSpans } = classifyDocument(lf, { detectFrontmatter: false });
   return { protectedRanges: mapBack(protectedRanges), literalSpans: mapBack(literalSpans) };
 }
 
