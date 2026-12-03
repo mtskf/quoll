@@ -26,9 +26,14 @@ vi.mock("../../src/webview/host.js", () => ({
   patchPersistedState: () => {},
 }));
 
-// Fault-injection seam for the listener arm: wraps the real edit-sync so one
-// `onLocalChange` call can be made to throw.
-const syncFault = { throwOnLocalChange: false };
+// Fault-injection seam: wraps the real edit-sync so one `onLocalChange` call can
+// be made to throw, and (for flushForSave) `flushIfIdle` to throw or
+// `awaitSettled` to reject.
+const syncFault = {
+  throwOnLocalChange: false,
+  throwOnFlushIfIdle: false,
+  rejectAwaitSettled: false,
+};
 vi.mock("../../src/webview/cm/edit-sync.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/webview/cm/edit-sync.js")>();
   return {
@@ -44,6 +49,16 @@ vi.mock("../../src/webview/cm/edit-sync.js", async (importOriginal) => {
           }
           sync.onLocalChange();
         },
+        flushIfIdle: () => {
+          if (syncFault.throwOnFlushIfIdle) {
+            throw new Error("flushIfIdle exploded");
+          }
+          sync.flushIfIdle();
+        },
+        awaitSettled: (timeoutMs: number) =>
+          syncFault.rejectAwaitSettled
+            ? Promise.reject(new Error("awaitSettled exploded"))
+            : sync.awaitSettled(timeoutMs),
       };
     },
   };
@@ -66,6 +81,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   postMessage.mockReset();
   syncFault.throwOnLocalChange = false;
+  syncFault.throwOnFlushIfIdle = false;
+  syncFault.rejectAwaitSettled = false;
   container = document.createElement("div");
   document.body.appendChild(container);
 });
@@ -200,5 +217,21 @@ describe("editor — a committed edit is never silently unsent (SYNC-01)", () =>
     vi.advanceTimersByTime(300);
     expect(view.state.doc.toString()).toBe("seed");
     expect(editPosts()).toEqual([]);
+  });
+});
+
+// flushForSave must still answer when the flush faults: the webview is alive, so
+// a rejection here would leave the host waiting out its save-flush timeout.
+// Removing flushForSave's try/catch turns both red (the promise rejects).
+describe("flushForSave — a faulting flush still answers", () => {
+  it.each([
+    ["flushIfIdle throws", "throwOnFlushIfIdle"],
+    ["awaitSettled rejects", "rejectAwaitSettled"],
+  ] as const)("%s → resolves true and logs", async (_label, fault) => {
+    const { handle } = mount();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    syncFault[fault] = true;
+    await expect(handle.flushForSave()).resolves.toBe(true);
+    expect(error).toHaveBeenCalledWith("[quoll] save flush failed", expect.any(Error));
   });
 });
