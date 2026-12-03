@@ -1106,6 +1106,10 @@ describe("isWebviewToHost — lint-diagnostics", () => {
     expect(isWebviewToHost(msg([d]))).toBe(false);
   });
 
+  it("rejects a batch holding one empty message (vscode.Diagnostic throws on it)", () => {
+    expect(isWebviewToHost(msg([wireDiag(), wireDiag({ message: "" })]))).toBe(false);
+  });
+
   it("rejects an over-long message", () => {
     expect(
       isWebviewToHost(msg([wireDiag({ message: "x".repeat(MAX_LINT_MESSAGE_LENGTH + 1) })]))

@@ -156,6 +156,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       QuollEditorPanel.viewType,
       new QuollEditorPanel(context, harness),
       {
+        // NOT honoured for a CustomTextEditorProvider on VS Code 1.94: Split
+        // Editor still opens a second panel on the same document, so per-URI
+        // host state must count panels (see LintMirror.attach / detach).
         supportsMultipleEditorsPerDocument: false,
         // Preserve the webview's CodeMirror state across hide / show
         // cycles. Otherwise (default `false`) a hidden panel is
@@ -175,8 +178,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
   // ONE provider-owned mirror for the whole custom editor, keyed per
   // document.uri. Advisory lint mirror only. The underlying
   // DiagnosticCollection is registered for disposal on extension deactivate;
-  // each panel clears only ITS uri on dispose (below), so multiple open
-  // documents never interfere.
+  // closing the LAST Quoll panel for a uri clears only that uri's Problems
+  // entry + cached set (below; a Split Editor sibling keeps them), so multiple
+  // open documents never interfere.
   private readonly lintMirror: LintMirror;
 
   constructor(
@@ -1096,6 +1100,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       this.harness.setActivePanel(panelControls);
     }
 
+    // Paired with the detach in onDidDispose below — registered side by side so
+    // nothing between them can throw and leak the per-URI panel count.
+    this.lintMirror.attach(document.uri);
     webviewPanel.onDidDispose(() => {
       // Snapshot the write lock + cancel the pending coalesced documentChanged
       // BEFORE the disposed transition clears the lock (prepareDispose reads
@@ -1119,11 +1126,12 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       clearActivePanelPost(post);
       clearActiveSwitchPoster(switchPoster);
       dispatch({ type: "disposed" });
-      // Clear THIS document's lint diagnostics when its editor closes. The
+      // Clear THIS document's lint diagnostics when its last Quoll panel closes
+      // (a Split Editor sibling may still be open on the same uri). The
       // collection itself outlives the panel (disposed via context.subscriptions on
       // extension deactivate); only this uri's entry is removed so a re-open
       // re-populates cleanly.
-      this.lintMirror.remove(document.uri);
+      this.lintMirror.detach(document.uri);
       if (panelControls) {
         this.harness?.setActivePanel(null, panelControls);
       }

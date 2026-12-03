@@ -21,6 +21,11 @@ export class LintMirror {
   // last-known set — without waiting for the next webview re-lint (which only
   // fires on the next edit).
   private readonly cache = new Map<string, { uri: Uri; diagnostics: readonly Diagnostic[] }>();
+  // Live Quoll panels per document (same key). VS Code 1.94 ignores
+  // `supportsMultipleEditorsPerDocument: false` for a CustomTextEditorProvider,
+  // so Split Editor opens a second panel on the same URI; closing one of them
+  // must not wipe the Problems the other still owns.
+  private readonly panels = new Map<string, number>();
 
   constructor(
     private readonly sink: LintDiagnosticSink,
@@ -35,9 +40,24 @@ export class LintMirror {
     }
   }
 
-  /** Drop a document on editor close: clear its Problems entry + cached set. */
-  remove(uri: Uri): void {
-    this.cache.delete(uri.toString());
+  /** Count a panel opening on a document. Pair every call with `detach`. */
+  attach(uri: Uri): void {
+    const key = uri.toString();
+    this.panels.set(key, (this.panels.get(key) ?? 0) + 1);
+  }
+
+  /** Count a panel closing. Only the document's last panel clears its
+   *  Problems entry + cached set; earlier closes leave them to the panels
+   *  still open. */
+  detach(uri: Uri): void {
+    const key = uri.toString();
+    const remaining = (this.panels.get(key) ?? 0) - 1;
+    if (remaining > 0) {
+      this.panels.set(key, remaining);
+      return;
+    }
+    this.panels.delete(key);
+    this.cache.delete(key);
     this.sink.delete(uri);
   }
 

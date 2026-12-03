@@ -11,17 +11,19 @@ describe("toLintDiagnostics", () => {
     const wire: LintDiagnosticWire[] = [
       {
         startLine: 2,
-        startCharacter: 0,
-        endLine: 2,
-        endCharacter: 8,
+        startCharacter: 7,
+        endLine: 4,
+        endCharacter: 3,
         severity: "warning",
         code: "heading-increment",
         message: "msg",
       },
     ];
     const [d] = toLintDiagnostics(wire);
-    expect(d.range.start).toEqual(new Position(2, 0));
-    expect(d.range.end).toEqual(new Position(2, 8));
+    // Four distinct coordinates so a swapped line/character or start/end
+    // mapping cannot pass.
+    expect(d.range.start).toEqual(new Position(2, 7));
+    expect(d.range.end).toEqual(new Position(4, 3));
     expect(d.severity).toBe(1); // DiagnosticSeverity.Warning
     expect(d.source).toBe(QUOLL_LINT_DIAGNOSTIC_SOURCE);
     expect(d.code).toBe("heading-increment");

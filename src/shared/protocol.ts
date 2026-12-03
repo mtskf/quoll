@@ -668,6 +668,11 @@ export type LintDiagnosticWire = {
   // constructed, and `isLintDiagnosticWire` (below) re-checks at the host
   // boundary — TS structural typing does not itself prevent a future producer
   // from skipping the truncation, so both runtime checks must stay in sync.
+  // MUST also be nonempty: `isLintDiagnosticWire` rejects "" (VS Code's
+  // `new Diagnostic` throws on an empty message), which drops the WHOLE batch.
+  // Truncation only shortens, so a producer must not post "" in the first
+  // place. An
+  // empty `diagnostics` array stays valid — it is the clear signal.
   message: string;
 };
 
@@ -893,6 +898,9 @@ function isLintDiagnosticWire(value: unknown): value is LintDiagnosticWire {
     typeof d.code === "string" &&
     d.code.length <= MAX_LINT_CODE_LENGTH &&
     typeof d.message === "string" &&
+    // vscode.Diagnostic throws on an empty message, which would abort the
+    // whole Problems update in the host (conversion runs before the mirror).
+    d.message.length > 0 &&
     d.message.length <= MAX_LINT_MESSAGE_LENGTH
   );
 }
