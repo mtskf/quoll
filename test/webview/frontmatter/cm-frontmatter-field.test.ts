@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { replaceAll, SearchQuery, search, setSearchQuery } from "@codemirror/search";
 import {
   Compartment,
   EditorSelection,
@@ -353,6 +354,48 @@ describe("frontmatterBlockField — read-only (mutation guard, not just atomic)"
       if (v.kind === "collapsed") {
         expect(v.span.body).toBe("title: y");
       }
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("Replace All with matches in BOTH the collapsed frontmatter and the body applies the body side", () => {
+    // A mixed transaction (search panel Replace All) must not be vetoed whole:
+    // the frontmatter-side change is dropped, the body-side ones still land —
+    // never a silent no-op.
+    const doc = "---\ntitle: foo\n---\n\nfoo and foo\n";
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: [markdown({ base: markdownLanguage }), frontmatterBlockField, search()],
+      }),
+      parent,
+    });
+    try {
+      view.dispatch({
+        effects: setSearchQuery.of(new SearchQuery({ search: "foo", replace: "bar" })),
+      });
+      expect(replaceAll(view)).toBe(true);
+      expect(view.state.sliceDoc()).toBe("---\ntitle: foo\n---\n\nbar and bar\n");
+      expect(view.state.field(frontmatterBlockField).kind).toBe("collapsed");
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("a multi-cursor edit with one cursor at the block boundary keeps the body cursor's edit and caret", () => {
+    const end = FM.length;
+    const view = mount(
+      FM,
+      EditorSelection.create([EditorSelection.cursor(0), EditorSelection.cursor(end)], 1)
+    );
+    try {
+      view.dispatch(view.state.replaceSelection("X"));
+      expect(view.state.sliceDoc()).toBe(`${FM}X`); // boundary insert dropped, body insert kept
+      expect(view.state.selection.main.head).toBe(end + 1); // caret follows its own insert
+      expect(view.state.field(frontmatterBlockField).kind).toBe("collapsed");
     } finally {
       view.destroy();
     }
