@@ -13,7 +13,10 @@
 // parsed under a time budget, can be incomplete on a large doc, and would
 // misclassify an existing `**foo**` as un-bolded, corrupting it into
 // `****foo****`. They unwrap by delimiter matching instead; the single-char `*`
-// disambiguates against `**` via the char just beyond the delimiter. Code needs
+// disambiguates against `**` via the char just beyond the delimiter. A match
+// unwraps only when the span it bounds, parsed on its own, is one emphasis
+// node: `**a** b **c**` has the marker at both edges but is two spans, and
+// stripping those edges would leave delimiters that pair with nothing. Code needs
 // CommonMark's own pairing in its real container context (list, quote, fenced
 // block), so it reads the editor's tree, and only once the tree is final through
 // the end of the selection's block: before that it leaves the document as it is.
@@ -31,6 +34,7 @@ import {
 } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { codeSpanSource, codeSpanStripsEdges } from "../../../markdown/code-span-source.js";
+import { gfmParser } from "../../../markdown/gfm-parser.js";
 import { markdownLinkSource } from "../../../markdown/link-source.js";
 import type { FormatAction } from "../../../shared/protocol.js";
 import { expandToEnclosingBlock } from "../structural-guard.js";
@@ -61,6 +65,21 @@ function charIsNot(doc: Text, pos: number, ch: string): boolean {
   return pos < 0 || pos >= doc.length || doc.sliceString(pos, pos + 1) !== ch;
 }
 
+const EMPHASIS_NODES = new Set(["Emphasis", "StrongEmphasis", "Strikethrough"]);
+
+/** True iff `source`, parsed on its own, is a single emphasis, strong or
+ *  strikethrough node from its first byte to its last. Only that span's bytes
+ *  are parsed, so the time-budgeted editor tree is never consulted. Any
+ *  emphasis kind counts: in `***foo***` the bold's delimiters share a run
+ *  with the italic that spans it, and stripping them still leaves `*foo*`. */
+function isOneEmphasisSpan(source: string): boolean {
+  const paragraph = gfmParser.parse(source).topNode.firstChild;
+  const span = paragraph?.name === "Paragraph" ? paragraph.firstChild : null;
+  return (
+    span !== null && span.from === 0 && span.to === source.length && EMPHASIS_NODES.has(span.name)
+  );
+}
+
 function toggleMark(state: EditorState, marker: string): FormatSpec {
   const { from, to } = state.selection.main;
   const doc = state.doc;
@@ -81,7 +100,8 @@ function toggleMark(state: EditorState, marker: string): FormatSpec {
   if (
     matchAt(doc, from - L, marker) &&
     matchAt(doc, to, marker) &&
-    (!single || (charIsNot(doc, from - L - 1, marker) && charIsNot(doc, to + L, marker)))
+    (!single || (charIsNot(doc, from - L - 1, marker) && charIsNot(doc, to + L, marker))) &&
+    isOneEmphasisSpan(doc.sliceString(from - L, to + L))
   ) {
     return {
       changes: [
@@ -98,7 +118,8 @@ function toggleMark(state: EditorState, marker: string): FormatSpec {
     to - from >= 2 * L &&
     matchAt(doc, from, marker) &&
     matchAt(doc, to - L, marker) &&
-    (!single || (charIsNot(doc, from + L, marker) && charIsNot(doc, to - L - 1, marker)))
+    (!single || (charIsNot(doc, from + L, marker) && charIsNot(doc, to - L - 1, marker))) &&
+    isOneEmphasisSpan(doc.sliceString(from, to))
   ) {
     return {
       changes: [

@@ -112,6 +112,27 @@ describe("computeInlineFormat — unwrap (round-trip)", () => {
   });
 });
 
+describe("computeInlineFormat — a selection over two spans wraps", () => {
+  // The edges carry the marker, but they close and open two different spans:
+  // stripping them would leave `a** b **c`, whose delimiters pair with nothing.
+  const cases: [FormatAction, string, string][] = [
+    ["bold", "**a** b **c**", "****a** b **c****"],
+    ["italic", "*a* b *c*", "**a* b *c**"],
+    ["strike", "~~a~~ b ~~c~~", "~~~~a~~ b ~~c~~~~"],
+  ];
+  for (const [action, doc, wrapped] of cases) {
+    it(`wraps a whole selected ${JSON.stringify(doc)} on ${action}`, () => {
+      expect(applyFormat(doc, { anchor: 0, head: doc.length }, action).doc).toBe(wrapped);
+    });
+
+    it(`wraps the inside of ${JSON.stringify(doc)} on ${action}`, () => {
+      const L = wrapped.length / 2 - doc.length / 2;
+      const r = applyFormat(doc, { anchor: L, head: doc.length - L }, action);
+      expect(r.doc).toBe(doc.slice(0, L) + wrapped.slice(L, -L) + doc.slice(-L));
+    });
+  }
+});
+
 describe("computeInlineFormat — code & strike unwrap / round-trip", () => {
   it("unwraps inline code (single backtick) when the inner text is selected", () => {
     expect(applyFormat("`foo`", { anchor: 1, head: 4 }, "code").doc).toBe("foo");
