@@ -67,16 +67,24 @@ function charIsNot(doc: Text, pos: number, ch: string): boolean {
 
 const EMPHASIS_NODES = new Set(["Emphasis", "StrongEmphasis", "Strikethrough"]);
 
+// A later line's leading quote markers and indent belong to its container,
+// not to the span: inside `> **foo\n> bar**` the `>` is the quote's. Dropped
+// before the span is parsed on its own, which keeps what follows them, so a
+// line that would end the paragraph (a heading, a fence, a blank `>`) still
+// ends it.
+const CONTINUATION_PREFIX = /\n(?:[ \t]*>)*[ \t]*/g;
+
 /** True iff `source`, parsed on its own, is a single emphasis, strong or
  *  strikethrough node from its first byte to its last. Only that span's bytes
  *  are parsed, so the time-budgeted editor tree is never consulted. Any
  *  emphasis kind counts: in `***foo***` the bold's delimiters share a run
  *  with the italic that spans it, and stripping them still leaves `*foo*`. */
 function isOneEmphasisSpan(source: string): boolean {
-  const paragraph = gfmParser.parse(source).topNode.firstChild;
+  const inline = source.replace(CONTINUATION_PREFIX, "\n");
+  const paragraph = gfmParser.parse(inline).topNode.firstChild;
   const span = paragraph?.name === "Paragraph" ? paragraph.firstChild : null;
   return (
-    span !== null && span.from === 0 && span.to === source.length && EMPHASIS_NODES.has(span.name)
+    span !== null && span.from === 0 && span.to === inline.length && EMPHASIS_NODES.has(span.name)
   );
 }
 

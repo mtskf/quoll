@@ -133,6 +133,27 @@ describe("computeInlineFormat — a selection over two spans wraps", () => {
   }
 });
 
+describe("computeInlineFormat — a span across quoted lines unwraps", () => {
+  // The later line's `>` belongs to the quote, not to the span: the span is one
+  // node in the document, even though its bytes alone would not parse as one.
+  const cases: [FormatAction, string][] = [
+    ["bold", "**"],
+    ["italic", "*"],
+    ["strike", "~~"],
+  ];
+  for (const [action, m] of cases) {
+    const doc = `> ${m}foo\n> bar${m}`;
+    it(`unwraps a whole selected ${action} span across quoted lines`, () => {
+      expect(applyFormat(doc, { anchor: 2, head: doc.length }, action).doc).toBe("> foo\n> bar");
+    });
+
+    it(`unwraps the inside of a ${action} span across quoted lines`, () => {
+      const r = applyFormat(doc, { anchor: 2 + m.length, head: doc.length - m.length }, action);
+      expect(r.doc).toBe("> foo\n> bar");
+    });
+  }
+});
+
 describe("computeInlineFormat — code & strike unwrap / round-trip", () => {
   it("unwraps inline code (single backtick) when the inner text is selected", () => {
     expect(applyFormat("`foo`", { anchor: 1, head: 4 }, "code").doc).toBe("foo");
