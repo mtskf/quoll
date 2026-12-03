@@ -1,10 +1,15 @@
 // Top-level shell: reducer state, host subscription and one CodeMirror editor.
 
 import { perfNow, perfRecord, perfReport } from "../shared/perf.js";
-import { PROTOCOL_VERSION, type WebviewToHost } from "../shared/protocol.js";
+import {
+  buildSaveFlushDoneMessage,
+  PROTOCOL_VERSION,
+  type WebviewToHost,
+} from "../shared/protocol.js";
 import { renderBanners } from "./banners.js";
 import { type EditorHandle, mountEditor } from "./editor.js";
 import { getHost, subscribeToHost } from "./host.js";
+import { safePostMessage } from "./safe-post-message.js";
 import { type Action, initialState, reducer, type WebviewState } from "./state.js";
 
 import "./styles.css";
@@ -504,6 +509,25 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
       case "directory-listing":
         editor?.resolveDirectoryListing(message.requestId, message.entries);
         return;
+      case "save-flush": {
+        // Pure side channel: flush the pending Edit, then tell the host it may
+        // save. No editor mounted → ack at once so the host does not wait out
+        // its timeout. Dropped (no ack) only on teardown.
+        const { requestId } = message;
+        const ack = (): void => {
+          safePostMessage(getHost(), buildSaveFlushDoneMessage(requestId), "save-flush-done");
+        };
+        if (!editor) {
+          ack();
+          return;
+        }
+        void editor.flushForSave().then((answer) => {
+          if (answer) {
+            ack();
+          }
+        });
+        return;
+      }
       case "editor-config":
         editor?.setLintGutter(message.lintGutter);
         editor?.setProseLint(message.proseLint);

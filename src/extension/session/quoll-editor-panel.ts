@@ -48,6 +48,7 @@ import {
 
 import { perfReport } from "../../shared/perf.js";
 import {
+  buildSaveFlushMessage,
   buildSwitchAbortedMessage,
   buildSwitchCommandMessage,
   isWebviewToHost,
@@ -117,6 +118,7 @@ import {
   isWriteLockHeld,
 } from "./host-session-core.js";
 import { createHostSessionStep } from "./host-session-step.js";
+import { createSaveFlush } from "./save-flush.js";
 import { themeKindFromColorTheme } from "./theme-kind.js";
 
 // Full dotted id of the setting that gates the host→Problems lint mirror.
@@ -522,6 +524,23 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       }
       return true;
     };
+    // Save flush: hold a save of THIS document until the webview has flushed its
+    // debounced Edit into it (a Cmd+S inside the 300 ms window would otherwise
+    // write the bytes from before the last keystrokes). Pure side channel — it
+    // never enters the reducer or the write lock. Gated on `webviewReady`: an
+    // unseeded webview cannot answer, so waiting would only stall the save.
+    // `waitUntil` must be called synchronously inside the listener.
+    const saveFlush = createSaveFlush({
+      post: (requestId, onUndelivered) => post(buildSaveFlushMessage(requestId), onUndelivered),
+    });
+    disposables.push(
+      subscribeWhileAlive(workspace.onWillSaveTextDocument, (e) => {
+        if (e.document.uri.toString() === document.uri.toString() && webviewReady) {
+          e.waitUntil(saveFlush.request());
+        }
+      })
+    );
+
     // onDidChangeViewState does NOT fire for the initial active state, so
     // register once here if this panel opens active (the edge handler owns it
     // thereafter). This runs after `post` is defined.
@@ -819,6 +838,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
             post(buildSwitchCommandMessage());
           }
           return;
+        case "save-flush-done":
+          saveFlush.acknowledge(raw.requestId);
+          return;
         case "edit":
           // Snapshot the live VS Code inputs the core needs to decide the
           // verdict (document.version for the source-of-truth resync,
@@ -1088,6 +1110,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       disposed = true;
       clearTimeout(startupTimer);
       startupTimer = undefined;
+      // Release any save waiting on the webview: `post` self-suppresses once
+      // disposed, so nothing else would resolve it before its timeout.
+      saveFlush.dispose();
       // Clear the panel post immediately so host commands can never forward
       // to a disposing panel. Primary guard; `post` (createEffectExecutor) is a
       // backstop that self-suppresses after dispose (effect-executor.ts).

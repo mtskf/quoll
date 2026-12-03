@@ -2055,6 +2055,56 @@ describe("shell — banner host is the editor's preceding sibling (renders above
   });
 });
 
+describe("shell — save-flush", () => {
+  const saveFlush = (requestId: string): void => {
+    deliver({ protocol: PROTOCOL_VERSION, type: "save-flush", requestId });
+  };
+  // Posted message types in post order (edits and acks only).
+  const trail = (): string[] =>
+    postMessage.mock.calls
+      .map(([m]) => (m as { type?: string }).type ?? "")
+      .filter((t) => t === "edit" || t === "save-flush-done");
+
+  it("flushes the pending Edit, then acks only once the host has settled it", async () => {
+    // Removing shell.ts's `case "save-flush"` leaves the Edit sitting in the
+    // debounce and never acks — both assertions below go red.
+    await mount();
+    vi.useFakeTimers();
+    try {
+      deliver(buildDocument({ docVersion: 1, content: "s" }));
+      typeAtEnd("x"); // debounce pending: nothing posted yet
+      expect(trail()).toEqual([]);
+      saveFlush("7");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(editMessages().map((m) => m.content)).toEqual(["sx"]);
+      expect(trail()).toEqual(["edit"]); // in flight, not yet acked
+      deliver(buildDocument({ docVersion: 2, content: "sx" })); // the host's ack
+      await vi.advanceTimersByTimeAsync(0);
+      expect(trail()).toEqual(["edit", "save-flush-done"]);
+      expect(postMessage).toHaveBeenLastCalledWith({
+        protocol: PROTOCOL_VERSION,
+        type: "save-flush-done",
+        requestId: "7",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("acks at once, with no new Edit, when nothing is pending", async () => {
+    await mount();
+    vi.useFakeTimers();
+    try {
+      deliver(buildDocument({ docVersion: 1, content: "s" }));
+      saveFlush("8");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(trail()).toEqual(["save-flush-done"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("shell — format-document routing", () => {
   it("routes a format-document message to editor.runFormatDocument", async () => {
     // Reverting shell.ts's `case "format-document"` leaves the doc unformatted →

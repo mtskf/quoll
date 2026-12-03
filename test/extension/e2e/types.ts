@@ -184,6 +184,12 @@ export type FormatDocumentMessageShape = EnvelopeShape & { type: "format-documen
 export type SwitchCommandMessageShape = EnvelopeShape & { type: "switch-command" };
 export type SwitchAbortedMessageShape = EnvelopeShape & { type: "switch-aborted" };
 
+export type SaveFlushMessageShape = EnvelopeShape & { type: "save-flush"; requestId: string };
+export type SaveFlushDoneMessageShape = EnvelopeShape & {
+  type: "save-flush-done";
+  requestId: string;
+};
+
 export type PastePlainMessageShape = EnvelopeShape & { type: "paste-plain"; text: string };
 
 // Pin the full host→webview union so future variants cannot silently drift.
@@ -196,6 +202,7 @@ export type HostToWebviewShape =
   | CaretApplyMessageShape
   | FormatCommandMessageShape
   | FormatDocumentMessageShape
+  | SaveFlushMessageShape
   | PastePlainMessageShape
   | SwitchCommandMessageShape
   | SwitchAbortedMessageShape;
@@ -208,6 +215,7 @@ export type WebviewToHostShape =
   | OpenCodeReferenceMessageShape
   | ImageWriteMessageShape
   | ListDirectoryMessageShape
+  | SaveFlushDoneMessageShape
   | ContextHandoffMessageShape
   | CodexContextHandoffMessageShape
   | LintDiagnosticsMessageShape
