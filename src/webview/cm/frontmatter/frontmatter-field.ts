@@ -5,8 +5,9 @@
 //     collapsed; revealed shows the raw source (no decoration).
 //   - atomicRanges: the same span ONLY when collapsed (caret skips the opaque
 //     block); revealed source is freely navigable.
-//   - transactionFilter: read-only (drop every change touching the CLOSED
-//     interval [0, span.to], keep the rest) ONLY when collapsed — EXCEPT a
+//   - transactionFilter: read-only (veto a transaction touching the CLOSED
+//     interval [0, span.to]; a Replace All drops only its span-side matches)
+//     ONLY when collapsed — EXCEPT a
 //     whole-block-covering bulk replace (select-all → type/Delete; see the
 //     `transactionFilterFor` JSDoc).
 //     A `changeFilter` range-array is NOT
@@ -80,9 +81,10 @@ function collapsedWidgetSet(rs: RevealState, canWrite: boolean): DecorationSet {
  *  change that touches the CLOSED interval [0, span.to] — a body change has
  *  fromA > span.to so it is kept, while a boundary insertion at 0 or at span.to
  *  (which a `changeFilter` range-array would admit through its OPEN boundaries)
- *  is dropped. Only the span-side changes go, not the whole transaction: a
- *  Replace All (or multi-cursor edit) that also hits the body must still apply
- *  its body side, never become a silent no-op (`withoutSpanChanges`). The
+ *  is dropped. For a Replace All (`input.replace.all`) only the span-side
+ *  changes go, so its body matches still apply instead of a silent no-op
+ *  (`withoutSpanChanges`); every other mixed transaction is vetoed whole,
+ *  because its changes may be coupled (moveLine, drag-move). The
  *  reveal dispatch (effect + selection, no doc change) has empty changes →
  *  passes. When revealed/absent, allow.
  *
@@ -131,7 +133,14 @@ function transactionFilterFor(
     if (dropped.length === 0 || (selectionCoversSpan && changeCoversSpan)) {
       return tr;
     }
-    return kept.length === 0 ? [] : withoutSpanChanges(tr, kept, dropped);
+    // Partial-drop only Replace All: its changes are independent matches. Any
+    // other mixed transaction may be two halves of one operation (moveLine's
+    // delete + insert, a drag-move's delete + drop) — applying half corrupts or
+    // loses text, so it keeps the whole-transaction veto.
+    if (kept.length === 0 || !tr.isUserEvent("input.replace.all")) {
+      return [];
+    }
+    return withoutSpanChanges(tr, kept, dropped);
   };
 }
 
