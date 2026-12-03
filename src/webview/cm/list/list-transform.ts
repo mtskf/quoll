@@ -252,27 +252,38 @@ function shiftMarkerLine(state: EditorState, mark: SyntaxNode, delta: number): P
   return shift === null ? null : { from: shift.from, to: shift.to, insert: shift.insert };
 }
 
-/** True when `col` still lies within the indentation a fenced block's code line
- *  gives up to the opening fence (CommonMark strips up to that many columns), so
- *  a whitespace char there is container padding to move, not code content.
- *  Inside a blockquote the fence and code lines can put their `>` at different
- *  columns, so absolute columns say nothing: keep the bytes (never in the indent). */
-function inFenceIndent(state: EditorState, codeText: SyntaxNode, col: number): boolean {
+/** True when a whitespace char at `col` on `codeText`'s line is still
+ *  indentation the parser measures, so a tab there must keep its width (be
+ *  expanded when it would re-stop) rather than its bytes. Past that, a tab in
+ *  code is literal content and is kept byte-for-byte. Two places measure it:
+ *  - the fence's own indent, which CommonMark strips from each code line.
+ *    Inside a blockquote the fence and code lines can put their `>` at
+ *    different columns, so absolute columns say nothing: never the indent there;
+ *  - a line whose text is a closing-fence run: it stays code only while its
+ *    indent is 4+ columns, so a narrowed tab would close the fence early. */
+function inMeasuredIndent(state: EditorState, codeText: SyntaxNode, col: number): boolean {
   const fence = codeText.parent;
-  if (fence?.name !== "FencedCode") {
+  const open = fence?.firstChild;
+  if (fence?.name !== "FencedCode" || open?.name !== "CodeMark") {
     return false;
   }
   const line = state.doc.lineAt(codeText.from);
-  return (
-    !line.text.slice(0, codeText.from - line.from).includes(">") &&
-    col < columnAt(state, fence.from)
-  );
+  const offset = codeText.from - line.from;
+  const run = /^(`{3,}|~{3,})$/.exec(line.text.slice(offset).trim())?.[1];
+  if (
+    run !== undefined &&
+    run[0] === state.doc.sliceString(open.from, open.from + 1) &&
+    run.length >= open.to - open.from
+  ) {
+    return true;
+  }
+  return !line.text.slice(0, offset).includes(">") && col < columnAt(state, fence.from);
 }
 
 /** Expand tabs whose width changes across nested list and quote prefixes to preserve indentation.
  *  HTML continuation payload starts at its owning item's content column. Preserve CodeText
- *  (past the fence's own indentation) and any quote-padding tab immediately
- *  before it. */
+ *  (past its measured indent — see `inMeasuredIndent`) and any quote-padding
+ *  tab immediately before it. */
 function shiftLine(
   state: EditorState,
   item: SyntaxNode,
@@ -316,7 +327,7 @@ function shiftLine(
     const pos = line.from + i;
     const node = item.resolve(pos, 1);
     if (
-      (node.name === "CodeText" && !inFenceIndent(state, node, col)) ||
+      (node.name === "CodeText" && !inMeasuredIndent(state, node, col)) ||
       (line.text[i] === "\t" &&
         item.resolve(pos, -1).name === "QuoteMark" &&
         item.resolve(pos + 1, 1).name === "CodeText")
