@@ -146,8 +146,14 @@ jobs:
       # live Marketplace version. The audit step that follows is
       # the actual check — packaging here only produces the .vsix
       # it inspects.
+      # Pins README images to this commit the way publish.yml pins them to the
+      # tag, so the base flag and its check run on every PR, not first at release.
       - name: Package .vsix
-        run: pnpm exec vsce package --no-dependencies --pre-release -o extension.vsix
+        env:
+          IMAGE_BASE: ${{ github.server_url }}/${{ github.repository }}/raw/${{ github.sha }}/
+        run: |
+          pnpm exec vsce package --no-dependencies --pre-release --baseImagesUrl "$IMAGE_BASE" -o extension.vsix
+          node scripts/verify-vsix-image-base.mjs extension.vsix "$IMAGE_BASE"
 
       - name: Audit .vsix contents
         run: node scripts/audit-vsix.mjs extension.vsix
