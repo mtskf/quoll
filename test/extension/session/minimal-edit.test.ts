@@ -4,6 +4,33 @@ import { minimalEditSpan } from "../../../src/extension/session/minimal-edit.js"
 const apply = (old: string, s: { from: number; to: number; insert: string }) =>
   old.slice(0, s.from) + s.insert + old.slice(s.to);
 
+// Oracle for what VS Code 1.94 actually lands: `TextModel.validateRange`
+// (workbench.desktop.main.js) moves any range end whose preceding UTF-16 unit is
+// a high surrogate OUT of the pair — start one unit left, end one unit right
+// (unless the end is at its line's end), and an empty range one unit left — then
+// replaces that adjusted range with the unchanged insert text. A plain string
+// splice cannot see this, so it would stay green on a span that bisects a pair.
+const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+const vscodeApply = (old: string, s: { from: number; to: number; insert: string }) => {
+  const atLineEnd = (k: number) =>
+    k === old.length || old.charCodeAt(k) === 10 || old.charCodeAt(k) === 13;
+  const startIn = s.from > 0 && isHigh(old.charCodeAt(s.from - 1));
+  const endIn = s.to > 0 && !atLineEnd(s.to) && isHigh(old.charCodeAt(s.to - 1));
+  let { from, to } = s;
+  if (startIn && endIn && from === to) {
+    from--;
+    to--;
+  } else {
+    if (startIn) {
+      from--;
+    }
+    if (endIn) {
+      to++;
+    }
+  }
+  return old.slice(0, from) + s.insert + old.slice(to);
+};
+
 describe("minimalEditSpan", () => {
   const cases: Array<[string, string, string]> = [
     ["mid insert", "hello world", "hello brave world"],
@@ -36,6 +63,24 @@ describe("minimalEditSpan", () => {
     const span = minimalEditSpan("same", "same");
     expect(span.from).toBe(span.to);
     expect(span.insert).toBe("");
+  });
+});
+
+describe("minimalEditSpan — never splits a surrogate pair (VS Code validateRange)", () => {
+  const cases: Array<[string, string, string]> = [
+    ["replace inside a pair", "x😀y", "x😁y"],
+    ["delete a pair before a sibling", "😀😁", "😁"],
+    ["insert a pair before a sibling", "😁", "😀😁"],
+    ["CJK supplementary replace", "𠮷野", "𠮟野"],
+  ];
+  for (const [name, oldText, newText] of cases) {
+    it(`lands newText through VS Code's range validation: ${name}`, () => {
+      expect(vscodeApply(oldText, minimalEditSpan(oldText, newText))).toBe(newText);
+    });
+  }
+
+  it("is inert when no boundary touches a pair", () => {
+    expect(minimalEditSpan("😀 a 😁", "😀 b 😁")).toEqual({ from: 3, to: 4, insert: "b" });
   });
 });
 
@@ -116,6 +161,7 @@ describe("minimalEditSpan property — reproduces whole-document replace", () =>
 
       const span = minimalEditSpan(base, edited);
       expect(apply(base, span)).toBe(edited); // === whole-document replace result
+      expect(vscodeApply(base, span)).toBe(edited); // ...and survives validateRange
       // Minimality: the span excludes any shared boundary chars.
       if (span.from < span.to || span.insert.length > 0) {
         expect(base.slice(0, span.from)).toBe(edited.slice(0, span.from));

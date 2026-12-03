@@ -13,8 +13,9 @@
 // kept in lockstep by the parity test in test/webview/cm-seed-reseed-change.test.ts.
 //
 // Returns the two run LENGTHS, not a {from,to} span, because the host layers its
-// own transform on top: it snaps CRLF boundaries (mutating BOTH counts) before
-// deriving from/to, then slices its `insert` (`string.slice`) from [prefix, len - suffix).
+// own transform on top: it snaps boundaries out of CRLF and surrogate pairs
+// (mutating BOTH counts) before deriving from/to, then slices its `insert`
+// (`string.slice`) from [prefix, len - suffix).
 //
 // Offsets are UTF-16 code units (`charCodeAt`) — the unit the host measures in
 // (VS Code positionAt). Pure + dependency-free so it can live in src/shared/
