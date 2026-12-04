@@ -1,23 +1,25 @@
-// StateField that CONCEALS the `[!TYPE]` marker row of a callout when the caret is
+// StateField that CONCEALS the `[!TYPE]` marker of a callout when the caret is
 // OUTSIDE the whole callout block (mirrors fenced-code-collapse.ts's rebuild-on-
-// selection template). Per concealed marker line it emits, over the WHOLE line:
-//   - Decoration.line({ class: CALLOUT_MARKER_HIDDEN_CLASS }) — the zero-height
-//     collapse (the theme copies `.quoll-fenced-code-fence-hidden`), and
-//   - Decoration.replace({}) over [line.from, line.to) — hides the row content,
-// and publishes [line.from, line.to] to quollSyntaxExclusionZones so:
-//   - the orchestrator's arbitrate() drops EVERY inline reveal decoration on that
-//     line (the leading `>`, inline marks, links) → exactly ONE replace covers the
-//     row, with no overlapping-replace crash surface (v2 Finding 2); and
-//   - block-style.ts skips the concealed marker line (buildBlockLineDecorations
-//     point-excludes it) and migrates the rounded `-open` corner
-//     onto the first visible body line.
+// selection template). The concealed span is `calloutConcealSpan` (callout.ts): from
+// the marker line's start to where the title text starts. Per concealed marker it
+// emits ONE Decoration.replace({}) over that span and publishes the SAME span to
+// quollSyntaxExclusionZones, so:
+//   - the orchestrator's arbitrate() drops EVERY inline reveal decoration overlapping
+//     it (the leading `>`, anything inside the marker) → exactly ONE replace covers
+//     the marker, with no overlapping-replace crash surface (v2 Finding 2). Inline
+//     marks in the title (`**title**`) start at or after the span end, so they stay;
+//   - an UNTITLED row (the span is the whole line) also gets
+//     Decoration.line({ class: CALLOUT_MARKER_HIDDEN_CLASS }) — the zero-height
+//     collapse (the theme copies `.quoll-fenced-code-fence-hidden`) — and block-style
+//     skips that line (the zone covers it whole) and migrates the rounded `-open`
+//     corner onto the first visible body line. A TITLED row stays visible as the
+//     callout's title row and keeps its corner (REV-20261203-15).
 //
-// A StateField (NOT an inline reveal provider) because a marker line can carry
-// inline markup (`> [!TIP] **title**`): an inline provider hiding only the
-// `[!TYPE]` run while blockquote-reveal independently hides the `>` would leave TWO
-// overlapping Decoration.replace on the line → CodeMirror throws and blanks the
-// whole set. Owning the whole line as ONE replace + publishing the zone is the
-// single-replace design (CLAUDE.md callout invariant + the plan's crash regression).
+// A StateField (NOT an inline reveal provider) because the conceal is BLOCK-scoped
+// (a caret anywhere in the callout reveals it) and its span must be published as an
+// exclusion zone: that is what arbitrates blockquote-reveal's own `>` hide away, so
+// ONE replace owns `>` + marker and no second replace can overlap it (the plan's
+// crash regression, `> [!TIP] **title**`).
 //
 // Display-only: never mutates bytes → the `[!TYPE]` source round-trips identically.
 // The concealed row is a NON-atomic inline replace, so its byte positions stay
@@ -32,21 +34,24 @@ import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { type Interval, intersects, mergeIntervals } from "../bounded-recompute.js";
 import { hostDocumentReseed } from "../host-reseed.js";
 import { expandToEnclosingBlock, requiresFullBoundedRebuild } from "../structural-guard.js";
-import { CALLOUT_MARKER_HIDDEN_CLASS, calloutTypeForOutermost } from "./callout.js";
+import { CALLOUT_MARKER_HIDDEN_CLASS, calloutConcealSpan } from "./callout.js";
 import { quollSyntaxExclusionZones } from "./orchestrator.js";
 import { intersectsAnySelection } from "./shared.js";
 
 type Zone = { from: number; to: number };
+type Marker = Zone & { hidesLine: boolean };
 
 /** Selection-INDEPENDENT facts about one outermost callout that HAS a body (a
  *  marker-only callout is never a record — it never conceals). `markerFrom` is
  *  both the block's first-line start AND the concealed marker span's start;
+ *  [markerFrom, markerTo) + `hidesLine` are `calloutConcealSpan`'s result;
  *  `blockTo` is the block's last CONTENT line end (`doc.lineAt(node.to - 1).to`,
  *  robust to a Lezer `to` overshoot per [[quoll-lezer-table-to-overshoots-trailing-line]]).
  *  The selection-dependent conceal decision is applied later in `deriveMarkers`. */
 interface CalloutRecord {
   markerFrom: number;
   markerTo: number;
+  hidesLine: boolean;
   blockTo: number;
 }
 
@@ -56,7 +61,7 @@ interface ConcealState {
   records: readonly CalloutRecord[];
   /** Concealed marker-line spans for the CURRENT selection, doc-ordered. Compared on
    *  a selection-only move to keep `prev` verbatim (F3). */
-  markers: readonly Zone[];
+  markers: readonly Marker[];
   decorations: DecorationSet;
   /** Published exclusion zones — same content as `markers`, a distinct field so the
    *  facet provider returns a stable reference whenever `update` keeps `prev` (F3). */
@@ -84,15 +89,19 @@ function buildRange(state: EditorState, rangeFrom: number, rangeTo: number): Cal
     from: rangeFrom,
     to: rangeTo,
     enter: (node) => {
-      if (node.name !== "Blockquote" || calloutTypeForOutermost(doc, node.node) === null) {
+      if (node.name !== "Blockquote") {
         return;
       }
-      const firstLine = doc.lineAt(node.from);
-      const lastLine = doc.lineAt(node.to - 1);
-      if (lastLine.number === firstLine.number) {
-        return; // marker-only callout: never a record (never conceals)
+      const span = calloutConcealSpan(doc, node.node); // null: not a callout / marker-only
+      if (span === null) {
+        return;
       }
-      out.push({ markerFrom: firstLine.from, markerTo: firstLine.to, blockTo: lastLine.to });
+      out.push({
+        markerFrom: span.from,
+        markerTo: span.to,
+        hidesLine: span.hidesLine,
+        blockTo: doc.lineAt(node.to - 1).to,
+      });
     },
   });
   return out;
@@ -144,7 +153,12 @@ function computeBoundedRecords(
         byMarker.set(rec.markerFrom, rec);
       } else {
         // Position shift only: block structure unchanged (untouched + outside span).
-        byMarker.set(newFrom, { markerFrom: newFrom, markerTo, blockTo: newTo });
+        byMarker.set(newFrom, {
+          markerFrom: newFrom,
+          markerTo,
+          hidesLine: rec.hidesLine,
+          blockTo: newTo,
+        });
       }
     }
   }
@@ -161,28 +175,31 @@ function computeBoundedRecords(
  *  [markerFrom, blockTo] — identical to `calloutBlockRevealed` / `calloutMarkerConceal`
  *  in callout.ts (the marker-only + not-a-callout cases are already excluded at
  *  record-build time). Records are doc-ordered, so markers come out doc-ordered. */
-function deriveMarkers(records: readonly CalloutRecord[], state: EditorState): Zone[] {
-  const markers: Zone[] = [];
+function deriveMarkers(records: readonly CalloutRecord[], state: EditorState): Marker[] {
+  const markers: Marker[] = [];
   for (const rec of records) {
     if (!intersectsAnySelection(state.selection, rec.markerFrom, rec.blockTo)) {
-      markers.push({ from: rec.markerFrom, to: rec.markerTo });
+      markers.push({ from: rec.markerFrom, to: rec.markerTo, hidesLine: rec.hidesLine });
     }
   }
   return markers;
 }
 
-/** The per-marker line-deco + replace share the SAME line.from; a RangeSetBuilder
- *  REJECTS a replace added before a line decoration at the same pos (line decos have
- *  a lower startSide). `Decoration.set(_, true)` sorts them so CM accepts the pair. */
-function buildDecorations(markers: readonly Zone[]): DecorationSet {
-  const ranges = markers.flatMap((m) => [
-    Decoration.line({ class: CALLOUT_MARKER_HIDDEN_CLASS }).range(m.from),
-    Decoration.replace({}).range(m.from, m.to),
-  ]);
+/** An untitled marker's line-deco + replace share the SAME line.from; a
+ *  RangeSetBuilder REJECTS a replace added before a line decoration at the same pos
+ *  (line decos have a lower startSide). `Decoration.set(_, true)` sorts them so CM
+ *  accepts the pair. */
+function buildDecorations(markers: readonly Marker[]): DecorationSet {
+  const ranges = markers.flatMap((m) => {
+    const replace = Decoration.replace({}).range(m.from, m.to);
+    return m.hidesLine
+      ? [Decoration.line({ class: CALLOUT_MARKER_HIDDEN_CLASS }).range(m.from), replace]
+      : [replace];
+  });
   return Decoration.set(ranges, true);
 }
 
-function assemble(records: readonly CalloutRecord[], markers: readonly Zone[]): ConcealState {
+function assemble(records: readonly CalloutRecord[], markers: readonly Marker[]): ConcealState {
   return {
     records,
     markers,

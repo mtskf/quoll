@@ -613,13 +613,19 @@ describe("block-style — gating & clamping", () => {
     expect(lines(buildFencedCodePanel(ctx("just a paragraph")))).toEqual([]);
   });
 
-  it("skips a line whose start is inside an exclusion zone", () => {
-    // "> a"[0,3] "> b"[4,7]; zone covers L1's start only. L2 (from=4) is the
+  it("skips a line an exclusion zone covers whole", () => {
+    // "> a"[0,3] "> b"[4,7]; the zone covers L1 whole. L2 (from=4) is the
     // Blockquote node's LAST line, so it still carries the -close modifier.
-    const set = buildBlockquoteRule(ctx("> a\n> b"), [{ from: 0, to: 1 }]);
+    const set = buildBlockquoteRule(ctx("> a\n> b"), [{ from: 0, to: 3 }]);
     expect(lines(set)).toEqual([
       { from: 4, cls: "quoll-blockquote quoll-blockquote-close quoll-blockquote-outer-close" },
     ]);
+  });
+
+  it("keeps styling a line a zone covers only partly (a titled callout's marker)", () => {
+    // The zone ends mid-L1, so L1 is still a visible row and keeps its classes.
+    const set = buildBlockquoteRule(ctx("> a\n> b"), [{ from: 0, to: 2 }]);
+    expect(lines(set).map((l) => l.from)).toEqual([0, 4]);
   });
 
   it("clamps emission to visible ranges; caret in-block keeps body lines bare (both fences revealed)", () => {
@@ -1403,6 +1409,21 @@ describe("block-style — callout marker conceal migrates -open (caret outside)"
     expect(out[0]?.cls).toContain("quoll-blockquote-open");
     expect(out[0]?.cls).toContain("quoll-callout-marker");
     expect(out[0]?.cls).toContain("quoll-callout-note");
+  });
+
+  // REV-20261203-15: a TITLED marker conceals only `> [!TYPE] ` (zone = that span),
+  // so the row stays visible as the title row and keeps -open + the header class.
+  it("caret outside, titled marker: the title row keeps -open + the header class", () => {
+    const doc = "> [!WARNING]+ heads up\n> body\n\npara";
+    const ctxOutside = ctxCaret(doc, doc.indexOf("para") + 1);
+    const out = lines(buildBlockquoteRule(ctxOutside, [{ from: 0, to: doc.indexOf("heads") }]));
+    expect(out[0]?.from).toBe(0);
+    expect(out[0]?.cls).toContain("quoll-blockquote-open");
+    expect(out[0]?.cls).toContain("quoll-blockquote-outer-open");
+    expect(out[0]?.cls).toContain("quoll-callout-marker");
+    expect(out[0]?.cls).toContain("quoll-callout-warning");
+    const body = out.find((l) => l.from === ctxOutside.state.doc.line(2).from);
+    expect(body?.cls).not.toContain("quoll-blockquote-open");
   });
 
   // R3: the callout body STARTS with a fenced block. Caret outside ⇒ the marker row

@@ -70,6 +70,7 @@ describe("calloutMarkerConceal — pure predicate", () => {
     expect(calloutMarkerConceal(state.doc, state.selection, node)).toEqual({
       from: marker.from,
       to: marker.to,
+      hidesLine: true,
     });
   });
 
@@ -109,7 +110,49 @@ describe("calloutMarkerConceal — pure predicate", () => {
     expect(calloutMarkerConceal(state.doc, state.selection, node)).toEqual({
       from: marker.from,
       to: marker.to,
+      hidesLine: true,
     });
+  });
+});
+
+describe("calloutMarkerConceal — a titled marker hides only the marker", () => {
+  // REV-20261203-15: the title text after `[!TYPE]` (and its optional fold suffix) is
+  // the callout's title row, so caret-outside hides [line start, title start) only.
+  const cases: Array<[string, string]> = [
+    ["> [!WARNING] タイトル", "タイトル"],
+    [">[!NOTE] Title", "Title"],
+    ["  > [!NOTE] Title", "Title"],
+    [">\t[!TIP]   Spaced title", "Spaced title"],
+    ["> [!WARNING]+ heads up", "heads up"],
+    ["> [!WARNING]- heads up", "heads up"],
+    ["> [!TIP] **title**", "**title**"],
+  ];
+  for (const [markerRow, title] of cases) {
+    it(`${JSON.stringify(markerRow)} hides up to the title`, () => {
+      const doc = `${markerRow}\n> body\n\npara`;
+      const state = stateFor(doc, doc.indexOf("para") + 1);
+      expect(calloutMarkerConceal(state.doc, state.selection, blockquotes(state)[0])).toEqual({
+        from: 0,
+        to: doc.indexOf(title),
+        hidesLine: false,
+      });
+    });
+  }
+
+  it("trailing whitespace alone is not a title: the whole row still hides", () => {
+    const doc = "> [!NOTE]+   \n> body\n\npara";
+    const state = stateFor(doc, doc.indexOf("para") + 1);
+    expect(calloutMarkerConceal(state.doc, state.selection, blockquotes(state)[0])).toEqual({
+      from: 0,
+      to: state.doc.line(1).to,
+      hidesLine: true,
+    });
+  });
+
+  it("caret inside a titled callout reveals it (null)", () => {
+    const doc = "> [!NOTE] Title\n> body\n\npara";
+    const state = stateFor(doc, doc.indexOf("body"));
+    expect(calloutMarkerConceal(state.doc, state.selection, blockquotes(state)[0])).toBeNull();
   });
 });
 
@@ -146,6 +189,25 @@ describe("calloutMarkerConcealField — StateField", () => {
       from: marker.from,
       to: marker.to,
     });
+  });
+
+  it("a titled marker: one replace up to the title, no hidden line class, zone ≡ replace", () => {
+    for (const [markerRow, title] of [
+      ["> [!WARNING] タイトル", "タイトル"],
+      [">[!NOTE] Title", "Title"],
+      ["   > [!NOTE] Title", "Title"],
+      ["> [!WARNING]+ heads up", "heads up"],
+      ["> [!WARNING]- heads up", "heads up"],
+    ]) {
+      const doc = `${markerRow}\n> body\n\npara`;
+      const state = fieldState(doc, doc.indexOf("para") + 1);
+      const titleFrom = doc.indexOf(title);
+      const decos = dump(state.field(calloutMarkerConcealField).decorations);
+      expect(decos, markerRow).toEqual([{ from: 0, to: titleFrom, cls: undefined }]);
+      expect(state.facet(quollSyntaxExclusionZones), markerRow).toEqual([
+        { from: 0, to: titleFrom },
+      ]);
+    }
   });
 
   it("caret INSIDE emits nothing and publishes no zone", () => {
@@ -204,11 +266,16 @@ describe("calloutMarkerConcealField — StateField", () => {
         parent,
       });
     }).not.toThrow();
-    // The field concealed the formatted-title marker row with a single replace.
+    // The field concealed only the marker (`> [!TIP] `) with a single replace; the
+    // formatted title stays on screen as the callout's title row.
     const v = view as unknown as EditorView;
-    const marker = v.state.doc.line(1);
+    const titleFrom = doc.indexOf("**title**");
     const decos = dump(v.state.field(calloutMarkerConcealField).decorations);
-    expect(decos).toContainEqual({ from: marker.from, to: marker.to, cls: undefined });
+    expect(decos).toEqual([{ from: 0, to: titleFrom, cls: undefined }]);
+    expect(v.state.facet(quollSyntaxExclusionZones)).toEqual([{ from: 0, to: titleFrom }]);
+    const titleRow = v.contentDOM.querySelector(".cm-line");
+    expect(titleRow?.textContent).toContain("title");
+    expect(titleRow?.textContent).not.toContain("[!TIP]");
     v.destroy();
   });
 });
@@ -326,6 +393,14 @@ describe("calloutMarkerConcealField — bounded recompute ≡ full recompute", (
   it("edit the marker line: add/remove [!NOTE]-ness", () => {
     // Remove "[!NOTE]" → generic blockquote (record vanishes).
     checkEquivalence(`${CALLOUT}\n\nafter`, [{ changes: { from: 2, to: 9, insert: "hello" } }]);
+  });
+
+  it("type a title onto the marker line, then delete it (span shrinks / regrows)", () => {
+    // `> [!NOTE]` is 9 bytes; typing ` Title` makes the row titled, deleting restores it.
+    checkEquivalence(`${CALLOUT}\n\nafter`, [
+      { changes: { from: 9, insert: " Title" } },
+      { changes: { from: 9, to: 15 } },
+    ]);
   });
 
   it("introduce a callout from scratch", () => {
