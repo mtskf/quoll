@@ -611,7 +611,7 @@ describe("linkReveal — a title wrapped onto the next line", () => {
       })
     );
     linkReveal.build({ ...base, visibleRanges: [{ from: doc.length - 3, to: doc.length }] });
-    expect(slice.mock.calls.length).toBeLessThan(10);
+    expect(slice.mock.calls).toHaveLength(0);
     expect(entered).toBeLessThan(10);
   });
 });
