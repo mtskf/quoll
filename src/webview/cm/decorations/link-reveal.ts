@@ -8,9 +8,9 @@
 //     range intersects the outer Link node range. Mirror of the inline-
 //     mark-reveal contract.
 //   - HIDE (Decoration.replace) otherwise. Each child's exact [from, to)
-//     range; no structural-whitespace absorption because inline link
-//     syntax abuts the content directly (no semantic space between `]`
-//     and `(`).
+//     range, plus the gap between the destination and the closing `)` —
+//     where an optional link title (`"…"` / `'…'` / `(…)`) lives — so the
+//     title never renders as prose (single-line gaps only; see build()).
 // Additionally, when HIDDEN, emits a Decoration.mark "quoll-link-clickable"
 // over the link's inline content range (`[text]` interior — the substring
 // between `[` and `]`) IF a click on the destination would DO something.
@@ -114,17 +114,34 @@ export const linkReveal: DecorationProvider = {
           if (!sub2.firstChild()) {
             return;
           }
+          const emit = (from: number, to: number, deco: Decoration): void => {
+            if (from < to && from < range.to && range.from < to) {
+              out.push({ from, to, deco });
+            }
+          };
           do {
             // Every LinkMark plus the destination URL — never a URL inside
             // the label, which is label text the user must still see.
             if (sub2.name === "LinkMark" || sub2.from === destination.from) {
-              if (sub2.from < range.to && range.from < sub2.to) {
-                out.push({
-                  from: sub2.from,
-                  to: sub2.to,
-                  deco: revealed ? REVEAL_MARK : HIDE,
-                });
+              // While HIDDEN, the closing `)` also takes everything between
+              // the destination and itself: an optional title (`"…"`, `'…'`,
+              // `(…)`) and its surrounding whitespace. The title is link
+              // metadata, not prose, so leaving it would render
+              // `see text "My title" end`. When REVEALED the source shows as
+              // is, so no mark is needed for that gap. A gap that crosses a
+              // line break (a title wrapped onto the next line, possibly past
+              // a `>` quote mark) stays visible: this provider runs in a
+              // ViewPlugin, where CodeMirror rejects a replace over a line
+              // break, and hiding it would also swallow the quote mark.
+              if (
+                !revealed &&
+                sub2.name === "LinkMark" &&
+                sub2.from > destination.to &&
+                ctx.state.doc.lineAt(destination.to).to >= sub2.from
+              ) {
+                emit(destination.to, sub2.from, HIDE);
               }
+              emit(sub2.from, sub2.to, revealed ? REVEAL_MARK : HIDE);
             }
           } while (sub2.nextSibling());
           // Emit the clickable marker over [contentStart, contentEnd) when
