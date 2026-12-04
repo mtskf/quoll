@@ -899,6 +899,23 @@ describe("indent / outdent across tab-indented lines", () => {
     }
   });
 
+  it("Tab keeps the literal of a quoted lezer fence that CommonMark reads as indented code", () => {
+    // The padding tab leaves 3 columns, so `~~~` sits 5 columns past the quote
+    // content: indented code to CommonMark (4 columns stripped), a fence to
+    // lezer. Only those 4 columns are measured; the body tab past them is code.
+    const doc = "- A\n- B\n\n  >\n   >\t  ~~~\n  >     \tx\n  >     ~~~";
+    const before = codeLiterals(doc);
+    expect(before).toEqual([" ~~~\n\tx\n~~~\n"]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    view.dispatch({ selection: at(view, 2, 2) });
+    try {
+      expect(indentListItem(view)).toBe(true);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("Tab widens a quoted fence-run code line's tab when its byte would close the fence", () => {
     // `\t~~~` sits exactly 4 columns past the quote's content. Moved 2 columns
     // right with its byte kept, the tab would narrow to 2 and close the fence,
