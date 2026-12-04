@@ -16,6 +16,8 @@ import { Parser as CmarkParser } from "commonmark";
 import { describe, expect, it, vi } from "vitest";
 import { gfmParser } from "../../src/markdown/gfm-parser.js";
 
+import { codeLiterals } from "./helpers/list-structure.js";
+
 const SHOWN = new Set([
   "Blockquote",
   "QuoteMark",
@@ -66,6 +68,12 @@ describe("lezer reads a tab after `>` as CommonMark does", () => {
 
   it("a continuation tab can make an opener-shaped line indented code", () => {
     expect(codeBlocks(">\n   >\t  ~~~\n> \tx")).toEqual([["CodeBlock", 2, 2]]);
+  });
+
+  it("rejects a continuation quote marker indented four columns", () => {
+    const doc = ">\n    >  >\t~~~";
+    expect(codeLiterals(doc)).toEqual([">  >\t~~~\n"]);
+    expect(codeBlocks(doc)).toEqual([["CodeBlock", 2, 2]]);
   });
 
   it("an opener tab gives one column of padding, so `~~~` 3 columns in opens a fence", () => {
@@ -139,7 +147,7 @@ describe("lezer reads a tab after `>` as CommonMark does", () => {
   });
 
   it("every fence lezer opens in a quote, or a list in a quote, is a fence to CommonMark", () => {
-    const prefixes = [">", " >", "   >"];
+    const prefixes = [">", " >", "   >", "    >"];
     const paddings = ["", " ", "\t"];
     const bodies = ["~~~", "  ~~~", "\t~~~", "x", "- ~~~"];
     const shapes = prefixes.flatMap((p) => paddings.flatMap((s) => bodies.map((b) => p + s + b)));
@@ -147,7 +155,9 @@ describe("lezer reads a tab after `>` as CommonMark does", () => {
     const all: string[][] = [...docs];
     for (let n = 2; n <= 3; n++) {
       docs = docs.flatMap((d) => shapes.map((s) => [...d, s]));
-      all.push(...docs);
+      for (const doc of docs) {
+        all.push(doc);
+      }
     }
     let withFence = 0;
     let inListItem = 0;
@@ -185,7 +195,7 @@ describe("lezer reads a tab after `>` as CommonMark does", () => {
     expect(mismatches.slice(0, 5)).toEqual([]);
     expect(withFence).toBeGreaterThan(10_000);
     expect(inListItem).toBeGreaterThan(0);
-  });
+  }, 30_000);
 
   it("never rescans a line for the column after a tab-padded `>`", () => {
     const spy = vi.spyOn(Line.prototype, "findColumn");
@@ -251,6 +261,7 @@ describe("@lezer/markdown quote-padding patch", () => {
     ).toBe(2);
     expect(dist).toContain("else if (line.indent < line.baseIndent + 4) {");
     expect(dist).not.toContain("else if (line.indent < base) {");
+    expect(dist).toContain("if (line.indent >= line.baseIndent + 4) return false;");
     // Earlier hunks, so a regenerated patch cannot drop them silently.
     expect(dist).toContain("bl.blankFirstLine = false;");
     expect(dist).toContain("esc = !esc && ch == 92;");

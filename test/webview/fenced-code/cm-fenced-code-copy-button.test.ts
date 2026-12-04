@@ -171,6 +171,9 @@ describe("fencedCodeBody", () => {
   });
 
   it.each([
+    ["   >\t~~~\n> \tx\n> ~~~\n", "x\n"],
+    [" >\t~~~\n> \tx\n> ~~~\n", " x\n"],
+    [" >\t~~~\n>  \tx\n> ~~~\n", "\tx\n"],
     // `>` at column 3: the tab runs to column 8, one column is padding, so the
     // fence is indented 3 columns and 3 body spaces are its indent.
     ["   >\t~~~\n   >    body\n   > ~~~\n", "body\n"],
@@ -185,6 +188,12 @@ describe("fencedCodeBody", () => {
     expect(codeLiterals(doc)).toEqual([body]);
     const { state, node } = firstFencedCode(doc);
     expect(`${fencedCodeBody(state, node)}\n`).toBe(body);
+  });
+  it("preserves residual quote-tab columns on a body line without CodeText", () => {
+    const doc = "> ~~~\n> x\n>\t\n> ~~~\n";
+    expect(codeLiterals(doc)).toEqual(["x\n  \n"]);
+    const { state, node } = firstFencedCode(doc);
+    expect(fencedCodeBody(state, node)).toBe("x\n  ");
   });
 });
 

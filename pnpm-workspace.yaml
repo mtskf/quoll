@@ -65,7 +65,8 @@ allowBuilds:
 #  - a tab after `>` is taken whole as quote padding on a continuation line and not
 #    at all on an opener (CommonMark: one column), and IndentedCode measures later
 #    lines from the opener's base, so quoted fences close early and list Tab /
-#    Shift-Tab change their code;
+#    Shift-Tab change their code; a continuation `>` 4+ columns past the container
+#    base is no quote marker;
 #  - PERFORMANCE ONLY: the GFM table `delimiterLine` regex is respelled without
 #    its overlapping quantifiers (quadratic on a long indent). Drop this hunk at any
 #    bump once upstream's spelling is linear; it changes no parse result.

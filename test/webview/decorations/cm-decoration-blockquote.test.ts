@@ -173,14 +173,22 @@ describe("blockquote reveal provider", () => {
     expect(renderedLine(doc, "code")).toBe("          code");
   });
 
-  it("HIDE reads an off-screen list opener's row once per tree, however long its prefix", () => {
-    // Lezer accepts any number of spaces before a continuation `>` after a
-    // paragraph, so the opener row `<run>> - item` is unbounded. It is read
-    // on the first build only; later builds of the same tree skip it.
+  it("HIDE reads an off-screen list opener's row once per tree", () => {
+    // The opener row `<run>> - item` is read on the first build only; later
+    // builds of the same tree skip it. The parser rejects a continuation `>`
+    // 4+ columns past its container base (cm-lezer-quote-padding.test.ts), so
+    // the run stays under 4 spaces and the row still opens a list in the quote.
     const reads = (run: number): number[] => {
       const doc = `> intro\n${" ".repeat(run)}> - item\n>   > \`\`\`\n>   >   code\n>   > \`\`\`\n\nparagraph`;
       const body = doc.indexOf(">   >   code");
       const c = ctx(doc, EditorSelection.single(doc.length), { from: body, to: body + 12 });
+      const item = c.tree.resolve(doc.indexOf("- item"), 1);
+      expect([item.name, item.parent?.name, item.parent?.parent?.name]).toEqual([
+        "ListMark",
+        "ListItem",
+        "BulletList",
+      ]);
+      expect(item.parent?.parent?.parent?.name).toBe("Blockquote");
       let read = 0;
       const slice = c.state.doc.sliceString.bind(c.state.doc);
       c.state.doc.sliceString = (from: number, to?: number, sep?: string) => {
@@ -197,7 +205,7 @@ describe("blockquote reveal provider", () => {
       return perBuild;
     };
     const [firstShort, againShort] = reads(1);
-    const [, againLong] = reads(1_000_000);
+    const [, againLong] = reads(3);
     expect(firstShort).toBeGreaterThan(againShort ?? 0);
     expect(againLong).toBe(againShort);
   });
