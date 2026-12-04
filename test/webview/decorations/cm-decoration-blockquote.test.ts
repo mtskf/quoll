@@ -106,6 +106,27 @@ describe("blockquote reveal provider", () => {
     expect(renderedLine(doc, "return 1")).toBe("        return 1");
   });
 
+  it("HIDE in NESTED quoted code absorbs the gap between quote marks, not the code's indentation", () => {
+    // The outer mark's whitespace up to the inner `>` is quote structure
+    // (any width); only the innermost mark is limited to its delimiter.
+    const doc = "> > ```\n> > def f():\n>   >     return 1\n> > ```\n\nparagraph";
+    expect(renderedLine(doc, "def f():")).toBe("def f():");
+    expect(renderedLine(doc, "return 1")).toBe("    return 1");
+  });
+
+  it("HIDE keeps a TAB that the quote OPENER leaves as code indentation", () => {
+    // Lezer's opener takes only a space as delimiter, so `>\tcode` opens an
+    // indented CodeBlock that starts after the tab: the tab is the code's.
+    const doc = "   >\tcode\n\nparagraph";
+    expect(renderedLine(doc, "code")).toBe("   \tcode");
+  });
+
+  it("HIDE takes a TAB delimiter on a quoted fenced-code CONTINUATION line", () => {
+    // Continuation lines consume a space OR tab as the delimiter.
+    const doc = "> ```\n>\t    return 1\n> ```\n\nparagraph";
+    expect(renderedLine(doc, "return 1")).toBe("    return 1");
+  });
+
   it("REVEAL: mark range covers only `>` (NOT trailing space) when caret on the line", () => {
     const doc = "> quoted\nparagraph";
     const set = blockquoteReveal.build(ctx(doc, EditorSelection.single(4))); // in "quoted"
