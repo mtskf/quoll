@@ -24,7 +24,12 @@
     "markdown-editor",
     "live-preview",
     "note-taking",
-    "gfm"
+    "gfm",
+    "claude",
+    "claude-code",
+    "codex",
+    "ai",
+    "agent"
   ],
   "version": "0.1.94",
   "publisher": "mtskf",
