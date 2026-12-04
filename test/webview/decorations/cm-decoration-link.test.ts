@@ -344,6 +344,8 @@ describe('linkReveal — a link title `[text](url "title")`', () => {
     ["see [text](https://e.com 'My title') end", "single-quoted"],
     ["see [text](https://e.com (My title)) end", "parenthesised"],
     ['see [text](<https://e.com> "My title") end', "angle-bracket destination"],
+    ['see [text](https://e.com "My title"   ) end', "padding after the title"],
+    ["see [text](https://e.com   ) end", "padding without a title"],
   ])("hides the title while the caret is outside: %j (%s)", (doc) => {
     expect(rendered(doc, 0)).toBe("see text end");
   });
