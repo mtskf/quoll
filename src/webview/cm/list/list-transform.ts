@@ -339,10 +339,12 @@ function inMeasuredIndent(
   if (content === null || openContent === null) {
     return true;
   }
-  // A fence indented 4+ columns past its container content (lezer can see
-  // less, taking a whole padding tab) is indented code to CommonMark, which
-  // strips exactly 4 columns.
-  if (col < content + Math.min(columnAt(state, fence.from) - openContent, 4)) {
+  // A fence indented 4+ columns past its container content is no fence to
+  // CommonMark (lezer can see one, taking a whole padding tab): the two
+  // parsers disagree on where its blocks end, so no indent is measured and
+  // its code tabs keep their bytes.
+  const indent = columnAt(state, fence.from) - openContent;
+  if (col < content + (indent < 4 ? indent : 0)) {
     return true;
   }
   const line = state.doc.lineAt(codeText.from);
