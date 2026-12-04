@@ -977,6 +977,7 @@ describe("indent / outdent across tab-indented lines", () => {
     view.dispatch({ selection: at(view, 2, 2) });
     try {
       expect(indentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(2);
       expect(codeLiterals(view.state.doc.toString())).toEqual(before);
     } finally {
       view.destroy();

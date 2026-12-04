@@ -875,12 +875,14 @@ export type ListEditPlan =
  *  (fail-closed), a caret not in a list item, a caret in code, a top-level item
  *  (no parent to promote to), or a 9-digit renumber overflow.
  *
- *  Disjointness: each line gets at most one whitespace shift — a marker line
- *  by its marker-column delta (`shiftMarkerLine`), a body line by its item's
+ *  Disjointness: a body line gets one whitespace shift, its item's
  *  content-column shift (`shiftOwnLines`, to the content column read off the
  *  rewritten marker line, which folds a forced child's re-indent and
- *  marker-width change into one shift). Marker-text replacements
- *  sit on the adjacent `ListMark` spans and compose separately. `renumberRun` is called
+ *  marker-width change into one shift). A marker line gets up to three
+ *  disjoint edits: the pre-marker shift (`shiftMarkerLine`, ending at or
+ *  before `mark.from`), the `ListMark` replacement (`mark.from..mark.to`), and,
+ *  via `shiftOwnLines`, a content-prefix rewrite from the item's content
+ *  column (past `mark.to`; e.g. a quote-padding tab). `renumberRun` is called
  *  for the DESTINATION run only (the parent's top-level followers touch
  *  different lines than the re-homed forced children). */
 export function planOutdentItem(state: EditorState, headPos: number): ListEditPlan {
@@ -981,7 +983,9 @@ export function planOutdentItem(state: EditorState, headPos: number): ListEditPl
     selection = EditorSelection.cursor(mark.from - removedChars + liftedChars + newMarker.length);
   } else {
     // Non-empty: adopt only the marker KIND — replace the ListMark span; the
-    // item's content bytes (incl. its own `[ ]`/`[x]`) are untouched.
+    // item's content (incl. its own `[ ]`/`[x]`) keeps its bytes, except that
+    // `shiftOwnLines` may rewrite a content-prefix tab (quote padding) to
+    // keep its width.
     changes.push({ from: mark.from, to: mark.to, insert: formatMarker(adopted) });
     // Own body/descendant lines re-anchor to the NEW content column.
     changes.push(
@@ -1122,10 +1126,12 @@ function newRunShapeFor(state: EditorState, item: SyntaxNode): ListMarkShape | n
  *  destination (the doc's first list item), grammar drift, or a non-positive
  *  marker-column delta (already at/past the target — pathological alignment).
  *
- *  Disjointness (mirrors `planOutdentItem`): each line gets at most one
- *  whitespace shift — the marker line by
- *  `contentColumnOf(parent) - itemMarkCol`, the item's OWN body/descendant lines
- *  (`shiftOwnLines`) to the content column read off the rewritten marker line.
+ *  Disjointness (mirrors `planOutdentItem`): the item's OWN body/descendant
+ *  lines get one whitespace shift (`shiftOwnLines`) to the content column read
+ *  off the rewritten marker line. The marker line gets the pre-marker shift by
+ *  `contentColumnOf(parent) - itemMarkCol` (ending at or before `mark.from`),
+ *  the `ListMark` rewrite, and `shiftOwnLines`' content-prefix rewrite from the
+ *  content column (past `mark.to`) — three disjoint ranges.
  *  `classifyItemLines` excludes lazy-continuation
  *  lines so a broken 2-space doc HEALS (the lazy tail is not dragged). The moved
  *  item's ListMark rewrite and the vacated-run renumber sit on DISJOINT spans
