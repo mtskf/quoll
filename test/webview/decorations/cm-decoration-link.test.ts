@@ -1,6 +1,6 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
-import type { DecorationSet } from "@codemirror/view";
+import { Decoration, type DecorationSet } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { MAX_HREF_LENGTH } from "../../../src/shared/protocol.js";
 import { linkReveal } from "../../../src/webview/cm/decorations/link-reveal.js";
@@ -21,6 +21,8 @@ function ctx(doc: string, selection: EditorSelection): BuildContext {
   };
 }
 
+const EMPTY_REPLACE = Decoration.replace({});
+
 function decosOf(
   set: DecorationSet
 ): Array<{ from: number; to: number; kind: string; class?: string }> {
@@ -28,17 +30,17 @@ function decosOf(
   const iter = set.iter();
   while (iter.value !== null) {
     const spec = iter.value.spec as { class?: string };
-    // Decoration.replace has spec.widget === undefined but the public API
-    // does not expose a "kind" discriminator. We infer from CodeMirror's
-    // internal point property — but a simpler tactic is to read the
-    // .class spec field: HIDE has none, REVEAL has "quoll-syntax-reveal",
-    // the clickable marker has "quoll-link-clickable".
+    // "hide" means an actual empty Decoration.replace — the only thing that
+    // removes the source text from the rendering. Anything else unknown is
+    // "other", so a stray Decoration.mark({}) can never pass as a hide.
     const kind =
       spec.class === "quoll-syntax-reveal"
         ? "reveal"
         : spec.class === "quoll-link-clickable"
           ? "clickable"
-          : "hide";
+          : iter.value.eq(EMPTY_REPLACE)
+            ? "hide"
+            : "other";
     out.push({ from: iter.from, to: iter.to, kind, class: spec.class });
     iter.next();
   }
