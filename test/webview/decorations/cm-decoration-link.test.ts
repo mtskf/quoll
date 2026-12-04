@@ -392,6 +392,8 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     ['[t](u\n"x"\n)\n\np', "t\n\n\n\np"],
     ['> [t](u "a\n> b")\n\np', "> t\n> \n\np"],
     ["[t](u \n  )\n\np", "t\n\n\np"],
+    // An indented `>` inside the title is title text, not a quote mark.
+    ['[t](u "a\n    > b")\n\np', "t\n\n\np"],
   ])("hides the title row by row while the caret is outside: %j", (doc, shown) => {
     expect(rendered(doc, doc.length)).toBe(shown);
     const decos = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(doc.length))));
@@ -415,17 +417,27 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     const visibleRanges = [{ from: 0, to: row2.from + 4 }];
     const line = vi.spyOn(base.state.doc, "line");
     const iterate = vi.spyOn(base.tree, "iterate");
-    const resolveInner = vi.spyOn(base.tree, "resolveInner");
     const hides = decosOf(linkReveal.build({ ...base, visibleRanges })).filter(
       (d) => d.kind === "hide"
     );
     expect(line.mock.calls.length).toBeLessThan(10);
-    expect(resolveInner.mock.calls.length).toBeLessThan(10);
-    // One walk for the one visible range: no second scan for the quote marks.
+    // One walk for the one visible range: the quote marks come from it, with
+    // no second scan or per-row lookup.
     expect(iterate.mock.calls.length).toBe(1);
     // The partly visible row hides in full, after its `> `.
     expect(hides.filter((d) => d.from >= row2.from)).toEqual([
       { from: row2.from + 2, to: row2.to, kind: "hide", class: undefined },
     ]);
+  });
+  it("keeps a row's quote mark when the visible range starts mid-row", () => {
+    // Near the end of a long quoted title, the viewport opens inside a row:
+    // that row's `> ` must still be found, so its hide starts after it.
+    const doc = `> [t](u "a${"\n> abcd".repeat(10_000)}")\n\np`;
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const row = base.state.doc.line(9_999);
+    const hides = decosOf(
+      linkReveal.build({ ...base, visibleRanges: [{ from: row.from + 3, to: row.to }] })
+    ).filter((d) => d.kind === "hide");
+    expect(hides).toEqual([{ from: row.from + 2, to: row.to, kind: "hide", class: undefined }]);
   });
 });

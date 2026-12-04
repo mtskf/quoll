@@ -73,16 +73,17 @@ const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
  *  a continuation row starts after its `>` quote marks and the whitespace they
  *  absorb: those belong to blockquote-reveal, which hides or reveals them by
  *  the caret's row, so this hide never overlaps its own. Only rows meeting
- *  `visible` are read, and each row's marks are looked up by position, one
- *  `resolveInner` per mark rather than a walk of the gap. (Not the Link's
- *  children: Lezer nests a mark inside the deepest element spanning it, so a
- *  newline inside the title puts it under `LinkTitle`.) */
+ *  `visible` are read. `quoteMarkEnds` is the ascending `to` of every
+ *  QuoteMark the provider's walk met in `visible`: they come from that walk,
+ *  not the Link's children, because Lezer nests a mark inside the deepest
+ *  element spanning it, so a newline inside the title puts it under
+ *  `LinkTitle`. */
 function hideTitleGap(
   state: BuildContext["state"],
-  tree: BuildContext["tree"],
   from: number,
   to: number,
   visible: { from: number; to: number },
+  quoteMarkEnds: readonly number[],
   emit: (from: number, to: number, deco: Decoration) => void
 ): void {
   const lo = Math.max(from, visible.from);
@@ -90,37 +91,17 @@ function hideTitleGap(
   if (lo > hi) {
     return;
   }
+  let k = 0;
   const last = state.doc.lineAt(hi).number;
   for (let n = state.doc.lineAt(lo).number; n <= last; n++) {
     const line = state.doc.line(n);
-    const end = Math.min(to, line.to);
-    const start = Math.max(from, line.from);
-    emit(start === line.from ? afterQuoteMarks(state, tree, start, end) : start, end, HIDE);
-  }
-}
-
-/** Where a row's content starts once its leading `>` quote marks (each
- *  optionally indented) and the whitespace they absorb are skipped; `rowStart`
- *  when it has none. Only a `>` the tree parses as a QuoteMark counts. */
-function afterQuoteMarks(
-  state: BuildContext["state"],
-  tree: BuildContext["tree"],
-  rowStart: number,
-  end: number
-): number {
-  let start = rowStart;
-  let p = rowStart;
-  for (;;) {
-    while (p < end && /[ \t]/.test(state.doc.sliceString(p, p + 1))) {
-      p += 1;
+    let start = Math.max(from, line.from);
+    for (; k < quoteMarkEnds.length && quoteMarkEnds[k] <= line.to; k++) {
+      if (quoteMarkEnds[k] > start) {
+        start = absorbStructuralWhitespace(state, quoteMarkEnds[k]);
+      }
     }
-    const mark =
-      p < end && state.doc.sliceString(p, p + 1) === ">" ? tree.resolveInner(p, 1) : null;
-    if (mark === null || mark.name !== "QuoteMark" || mark.from !== p) {
-      return start;
-    }
-    start = absorbStructuralWhitespace(state, mark.to);
-    p = start;
+    emit(start, Math.min(to, line.to), HIDE);
   }
 }
 
@@ -133,10 +114,25 @@ export const linkReveal: DecorationProvider = {
     // from→to before insertion.
     const out: Array<{ from: number; to: number; deco: Decoration }> = [];
     for (const range of ctx.visibleRanges) {
+      const emit = (from: number, to: number, deco: Decoration): void => {
+        if (from < to && from < range.to && range.from < to) {
+          out.push({ from, to, deco });
+        }
+      };
+      // Title gaps wait until the walk is done: a Link is entered before the
+      // quote marks inside it, and hideTitleGap needs them.
+      const quoteMarkEnds: number[] = [];
+      const titleGaps: Array<[from: number, to: number]> = [];
       ctx.tree.iterate({
-        from: range.from,
+        // From the first visible row's start, so that row's quote marks are
+        // collected even when the range starts mid-row.
+        from: ctx.state.doc.lineAt(range.from).from,
         to: range.to,
         enter: (node) => {
+          if (node.name === "QuoteMark") {
+            quoteMarkEnds.push(node.to);
+            return;
+          }
           if (node.name !== "Link") {
             return;
           }
@@ -173,11 +169,6 @@ export const linkReveal: DecorationProvider = {
           if (!sub2.firstChild()) {
             return;
           }
-          const emit = (from: number, to: number, deco: Decoration): void => {
-            if (from < to && from < range.to && range.from < to) {
-              out.push({ from, to, deco });
-            }
-          };
           do {
             // Every LinkMark plus the destination URL — never a URL inside
             // the label, which is label text the user must still see.
@@ -189,7 +180,7 @@ export const linkReveal: DecorationProvider = {
               // `see text "My title" end`. When REVEALED the source shows as
               // is, so no mark is needed for that gap.
               if (!revealed && sub2.name === "LinkMark" && sub2.from > destination.to) {
-                hideTitleGap(ctx.state, ctx.tree, destination.to, sub2.from, range, emit);
+                titleGaps.push([destination.to, sub2.from]);
               }
               emit(sub2.from, sub2.to, revealed ? REVEAL_MARK : HIDE);
             }
@@ -252,6 +243,9 @@ export const linkReveal: DecorationProvider = {
           }
         },
       });
+      for (const [from, to] of titleGaps) {
+        hideTitleGap(ctx.state, from, to, range, quoteMarkEnds, emit);
+      }
     }
     return buildSortedRangeSet(out, (entry) => [entry.from, entry.to, entry.deco]);
   },
