@@ -10,7 +10,8 @@
 //   - HIDE (Decoration.replace) otherwise. Each child's exact [from, to)
 //     range, plus the gap between the destination and the closing `)` —
 //     where an optional link title (`"…"` / `'…'` / `(…)`) lives — so the
-//     title never renders as prose (single-line gaps only; see build()).
+//     title never renders as prose. A gap that wraps onto later lines hides
+//     row by row (see hideTitleGap).
 // Additionally, when HIDDEN, emits a Decoration.mark "quoll-link-clickable"
 // over the link's inline content range (`[text]` interior — the substring
 // between `[` and `]`) IF a click on the destination would DO something.
@@ -56,14 +57,43 @@ import { isActionableLinkTarget, linkDestination, resolveLinkTarget } from "../l
 import { classifyLinkTarget } from "../link-target.js";
 import { buildSortedRangeSet } from "../sorted-range-set.js";
 
-import { HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
-import type { DecorationProvider } from "./types.js";
+import { absorbStructuralWhitespace, HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
+import type { BuildContext, DecorationProvider } from "./types.js";
 
 /** Marker applied to the link's inline content range while HIDDEN so the
  *  user sees a pointer cursor. CSS rule lives in src/webview/styles.css
  *  (`.quoll-link-clickable { cursor: pointer; }`). Sharing the instance
  *  for the same RangeSet dedup benefit shared.ts uses for REVEAL_MARK. */
 const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
+
+/** Hide the gap `[from, to)` between a link's destination and its closing `)`
+ *  one row at a time. This provider runs in a ViewPlugin, where CodeMirror
+ *  rejects a replace over a line break, so a title wrapped onto later lines
+ *  (`[t](u\n"x")`) cannot go as one range. Each row keeps its line break, and
+ *  a continuation row starts after its last `>` quote mark and the whitespace
+ *  that mark absorbs: those belong to blockquote-reveal, which hides or
+ *  reveals them by the caret's row, so this hide never overlaps its own.
+ *  `quoteMarkEnds` holds the `to` of each QuoteMark child of the link. */
+function hideTitleGap(
+  state: BuildContext["state"],
+  from: number,
+  to: number,
+  quoteMarkEnds: readonly number[],
+  emit: (from: number, to: number, deco: Decoration) => void
+): void {
+  for (let line = state.doc.lineAt(from); ; line = state.doc.line(line.number + 1)) {
+    let start = Math.max(from, line.from);
+    for (const markEnd of quoteMarkEnds) {
+      if (markEnd > start && markEnd <= line.to) {
+        start = absorbStructuralWhitespace(state, markEnd);
+      }
+    }
+    emit(start, Math.min(to, line.to), HIDE);
+    if (line.to >= to) {
+      return;
+    }
+  }
+}
 
 export const linkReveal: DecorationProvider = {
   build(ctx): DecorationSet {
@@ -89,6 +119,9 @@ export const linkReveal: DecorationProvider = {
           }
           let contentStart: number | null = null;
           let contentEnd: number | null = null;
+          // Continuation rows of a quoted link carry their `>` marks as Link
+          // children; the title gap must step around them (hideTitleGap).
+          const quoteMarkEnds: number[] = [];
           const sub = node.node.cursor();
           if (!sub.firstChild()) {
             return;
@@ -104,6 +137,8 @@ export const linkReveal: DecorationProvider = {
               } else if (ch === "]") {
                 contentEnd = sub.from;
               }
+            } else if (sub.name === "QuoteMark") {
+              quoteMarkEnds.push(sub.to);
             }
           } while (sub.nextSibling());
           const revealed = intersectsAnySelection(ctx.selection, node.from, node.to);
@@ -128,18 +163,9 @@ export const linkReveal: DecorationProvider = {
               // `(…)`) and its surrounding whitespace. The title is link
               // metadata, not prose, so leaving it would render
               // `see text "My title" end`. When REVEALED the source shows as
-              // is, so no mark is needed for that gap. A gap that crosses a
-              // line break (a title wrapped onto the next line, possibly past
-              // a `>` quote mark) stays visible: this provider runs in a
-              // ViewPlugin, where CodeMirror rejects a replace over a line
-              // break, and hiding it would also swallow the quote mark.
-              if (
-                !revealed &&
-                sub2.name === "LinkMark" &&
-                sub2.from > destination.to &&
-                ctx.state.doc.lineAt(destination.to).to >= sub2.from
-              ) {
-                emit(destination.to, sub2.from, HIDE);
+              // is, so no mark is needed for that gap.
+              if (!revealed && sub2.name === "LinkMark" && sub2.from > destination.to) {
+                hideTitleGap(ctx.state, destination.to, sub2.from, quoteMarkEnds, emit);
               }
               emit(sub2.from, sub2.to, revealed ? REVEAL_MARK : HIDE);
             }

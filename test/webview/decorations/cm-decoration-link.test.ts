@@ -324,23 +324,24 @@ describe("linkReveal — a bare URL as the label", () => {
   });
 });
 
+/** The source as rendered with this provider's hides applied. */
+function rendered(doc: string, caret: number): string {
+  const hides = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(caret)))).filter(
+    (d) => d.kind === "hide"
+  );
+  let out = "";
+  let pos = 0;
+  for (const h of hides) {
+    out += doc.slice(pos, h.from);
+    pos = Math.max(pos, h.to);
+  }
+  return out + doc.slice(pos);
+}
+
 describe('linkReveal — a link title `[text](url "title")`', () => {
   // The title is metadata, not prose: while the link is HIDDEN everything from
   // the end of the destination through the closing `)` must hide, so the line
   // reads `see text end` rather than `see text "My title" end`.
-  function rendered(doc: string, caret: number): string {
-    const hides = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(caret)))).filter(
-      (d) => d.kind === "hide"
-    );
-    let out = "";
-    let pos = 0;
-    for (const h of hides) {
-      out += doc.slice(pos, h.from);
-      pos = Math.max(pos, h.to);
-    }
-    return out + doc.slice(pos);
-  }
-
   it.each([
     ['see [text](https://e.com "My title") end', "double-quoted"],
     ["see [text](https://e.com 'My title') end", "single-quoted"],
@@ -378,17 +379,27 @@ describe('linkReveal — a link title `[text](url "title")`', () => {
 });
 
 describe("linkReveal — a title wrapped onto the next line", () => {
-  // A replace over a line break is illegal from a ViewPlugin, and in a quote
-  // the gap holds the continuation line's `>`. Such a gap stays visible.
-  it.each([['[t](u\n"x")\n\np'], ['> [t](u\n> "x")\n\np'], ['[t](u "a\nb")\n\np']])(
-    "emits no HIDE across the line break: %j",
-    (doc) => {
-      const decos = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(doc.length))));
-      for (const d of decos.filter((x) => x.kind === "hide")) {
-        expect(doc.slice(d.from, d.to)).not.toContain("\n");
-      }
-      // `[`, `]`, `(`, URL, `)` still hide.
-      expect(decos.filter((d) => d.kind === "hide").length).toBe(5);
+  // A replace over a line break is illegal from a ViewPlugin, so the title
+  // hides line by line: each row's share of the gap goes, the line break stays,
+  // and a continuation row keeps its `>` quote marks (and the whitespace they
+  // absorb) for blockquote-reveal to decide on.
+  it.each([
+    ['[t](u\n"x")\n\np', "t\n\n\np"],
+    ['> [t](u\n> "x")\n\np', "> t\n> \n\np"],
+    ['> > [t](u\n> > "x")\n\np', "> > t\n> > \n\np"],
+    ['> [t](u\n"x")\n\np', "> t\n\n\np"],
+    ['[t](u "a\nb")\n\np', "t\n\n\np"],
+    ['[t](u\n"x"\n)\n\np', "t\n\n\n\np"],
+  ])("hides the title row by row while the caret is outside: %j", (doc, shown) => {
+    expect(rendered(doc, doc.length)).toBe(shown);
+    const decos = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(doc.length))));
+    for (const d of decos.filter((x) => x.kind === "hide")) {
+      expect(doc.slice(d.from, d.to)).not.toContain("\n");
     }
-  );
+  });
+
+  it("reveals the whole source while the caret is inside", () => {
+    const doc = '> [t](u\n> "x")\n\np';
+    expect(rendered(doc, doc.indexOf("t"))).toBe(doc);
+  });
 });
