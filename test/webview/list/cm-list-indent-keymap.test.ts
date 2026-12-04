@@ -13,6 +13,7 @@ import {
 } from "../../../src/webview/cm/list/list-indent-keymap.js";
 import {
   blockOwner,
+  codeLiterals,
   itemAncestry,
   parentMarkOf,
   topLevelListCount,
@@ -785,23 +786,47 @@ describe("indent / outdent across tab-indented lines", () => {
     return syntaxTree(view.state).resolveInner(line.from + ws, 1).name;
   }
 
-  it("Tab keeps a quoted fence's code tab as a literal byte (CommonMark keeps code tabs)", () => {
-    const view = mount("- A\n- B\n\n  > ~~~\n  > \tx\n  > ~~~", EditorSelection.cursor(0), {
-      tabSize: 4,
+  // A tab right after `>` is partly quote padding: CommonMark consumes one
+  // column of it and keeps the rest of its width as code spaces, so the tab
+  // must keep its width, not its byte. A tab past the padding is code content
+  // and stays a byte (`> \tx`, #582). Judged by commonmark.js's literal,
+  // which lezer's CodeText range does not show.
+  describe.each([
+    ["  > \tx", "    > \tx"],
+    ["  >\tx", "    >\tx"],
+    ["  >\t\tx", "    >\t\tx"],
+  ])("a quoted fence's code line %j keeps its code literal", (outer, inner) => {
+    const fence = (indent: string, body: string) => `${indent}> ~~~\n${body}\n${indent}> ~~~`;
+
+    it("on Tab", () => {
+      const doc = `- A\n- B\n\n${fence("  ", outer)}`;
+      const before = codeLiterals(doc);
+      expect(before).toHaveLength(1);
+      const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+      view.dispatch({ selection: at(view, 2, 2) });
+      try {
+        expect(indentListItem(view)).toBe(true);
+        expect(itemDepth(view, 2)).toBe(2);
+        expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+      } finally {
+        view.destroy();
+      }
     });
-    view.dispatch({ selection: at(view, 2, 2) });
-    try {
-      expect(indentListItem(view)).toBe(true);
-      // The tab sits past the quote's padding space and the fence has no
-      // indent, so it is code content: the literal stays "\tx".
-      expect(view.state.doc.toString()).toBe("- A\n  - B\n\n    > ~~~\n    > \tx\n    > ~~~");
-      settledView(view);
-      const code = syntaxTree(view.state).resolveInner(view.state.doc.line(5).to, -1);
-      expect(code.name).toBe("CodeText");
-      expect(view.state.doc.sliceString(code.from, code.to)).toBe("\tx");
-    } finally {
-      view.destroy();
-    }
+
+    it("on Shift-Tab", () => {
+      const doc = `- A\n  - B\n\n${fence("    ", inner)}`;
+      const before = codeLiterals(doc);
+      expect(before).toHaveLength(1);
+      const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+      view.dispatch({ selection: at(view, 2, 4) });
+      try {
+        expect(outdentListItem(view)).toBe(true);
+        expect(itemDepth(view, 2)).toBe(1);
+        expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+      } finally {
+        view.destroy();
+      }
+    });
   });
 
   it("Shift-Tab keeps a fence-like code line of an unclosed fence as code", () => {

@@ -282,8 +282,9 @@ function inMeasuredIndent(state: EditorState, codeText: SyntaxNode, col: number)
 
 /** Expand tabs whose width changes across nested list and quote prefixes to preserve indentation.
  *  HTML continuation payload starts at its owning item's content column. Preserve CodeText
- *  (past its measured indent — see `inMeasuredIndent`) and any quote-padding
- *  tab immediately before it. */
+ *  (past its measured indent — see `inMeasuredIndent`). A tab right after `>` is
+ *  quote padding, not CodeText: CommonMark consumes one column of it and keeps
+ *  the rest as code spaces, so it keeps its width like any prefix tab. */
 function shiftLine(
   state: EditorState,
   item: SyntaxNode,
@@ -326,12 +327,7 @@ function shiftLine(
   while (i < line.length && col < payloadCol) {
     const pos = line.from + i;
     const node = item.resolve(pos, 1);
-    if (
-      (node.name === "CodeText" && !inMeasuredIndent(state, node, col)) ||
-      (line.text[i] === "\t" &&
-        item.resolve(pos, -1).name === "QuoteMark" &&
-        item.resolve(pos + 1, 1).name === "CodeText")
-    ) {
+    if (node.name === "CodeText" && !inMeasuredIndent(state, node, col)) {
       break;
     }
 

@@ -2,6 +2,7 @@
 // which list item owns a line. Bytes alone cannot show that a bare marker kept its
 // body (CommonMark closes a bare item at a blank line right after it).
 import type { SyntaxNode } from "@lezer/common";
+import { Parser as CmarkParser } from "commonmark";
 import { gfmParser } from "../../../src/markdown/gfm-parser.js";
 
 function enclosingItem(node: SyntaxNode | null): SyntaxNode | null {
@@ -75,5 +76,22 @@ export function topLevelItemCounts(doc: string): number[] {
       out.push(items);
     }
   }
+  return out;
+}
+
+/** The literal of every code block in `doc` as commonmark.js reads it, in
+ *  document order. The oracle for code content: a tab partly consumed as quote
+ *  or list padding leaves spaces behind, which lezer's `CodeText` range cannot show. */
+export function codeLiterals(doc: string): (string | null)[] {
+  const out: (string | null)[] = [];
+  const walk = (node: ReturnType<CmarkParser["parse"]> | null): void => {
+    for (let n = node; n !== null; n = n.next) {
+      if (n.type === "code_block") {
+        out.push(n.literal);
+      }
+      walk(n.firstChild);
+    }
+  };
+  walk(new CmarkParser().parse(doc));
   return out;
 }
