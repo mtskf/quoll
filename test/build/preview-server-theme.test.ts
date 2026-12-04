@@ -65,8 +65,8 @@ afterEach(async () => {
   }
 });
 
-/** Boot the preview server on an ephemeral port and fetch one rendered instance. */
-async function fetchInstance(override: Record<string, unknown>) {
+/** Boot the preview server on an ephemeral port and fetch one route (default: the first instance). */
+async function fetchInstance(override: Record<string, unknown>, path = "/instance?v=0") {
   const server = createPreviewServer({ override });
   open = server;
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
@@ -74,7 +74,7 @@ async function fetchInstance(override: Record<string, unknown>) {
   if (!address || typeof address === "string") {
     throw new Error("no ephemeral port");
   }
-  const res = await fetch(`http://127.0.0.1:${address.port}/instance?v=0`);
+  const res = await fetch(`http://127.0.0.1:${address.port}${path}`);
   return { status: res.status, body: await res.text() };
 }
 
@@ -209,6 +209,25 @@ describe("preview server — loopback bind and a stack-free 500", () => {
     expect(logged).toHaveBeenCalledTimes(1);
   });
 
+  it("the compare grid (/) also renders before its 200, so a render throw is a message-only 500", async () => {
+    // Two variations route "/" to renderGrid; the second label throws while the grid
+    // escapes it.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const label = {
+      toString() {
+        throw new Error("grid boom");
+      },
+    };
+    const { status, body } = await fetchInstance(
+      { content: "# hi\n", variations: [{ label: "ok" }, { label }] },
+      "/"
+    );
+
+    expect(status).toBe(500);
+    expect(body).toBe("Preview error: grid boom");
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
+
   it("listenPreview binds 127.0.0.1 on the first attempt", async () => {
     const server = createPreviewServer({ override: { content: "# hi\n" } });
     open = server;
@@ -242,11 +261,25 @@ describe("preview server — loopback bind and a stack-free 500", () => {
       const server = createPreviewServer({ override: { content: "# hi\n" } });
       open = server;
       const before = listenerCounts(server);
+      // Snapshot the counts as each attempt calls listen(): exactly ONE attempt's
+      // pair may be attached then. A failed attempt that kept its listening callback
+      // would show up here on the retry, even though a later success could clean it.
+      const atListen: ReturnType<typeof listenerCounts>[] = [];
+      const realListen = server.listen.bind(server);
+      vi.spyOn(server, "listen").mockImplementation(((...args: Parameters<Server["listen"]>) => {
+        atListen.push(listenerCounts(server));
+        return realListen(...args);
+      }) as Server["listen"]);
+
       const port = await listenPreview(server, busy, 10);
       const address = server.address() as AddressInfo;
       expect(address.address).toBe("127.0.0.1");
       expect(port).toBe(address.port);
       expect(port).toBeGreaterThan(busy);
+      expect(atListen.length).toBeGreaterThanOrEqual(2);
+      for (const counts of atListen) {
+        expect(counts).toEqual({ error: before.error + 1, listening: before.listening + 1 });
+      }
       expect(listenerCounts(server)).toEqual(before);
     });
 
