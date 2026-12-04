@@ -22,7 +22,7 @@ overrides:
   mocha>glob: ^14.0.3
 
 patchedDependencies:
-  '@lezer/markdown@1.8.1': 4f35f06a8386e1de9498acb3243053a79529cc44b1cb4a0b27f849869a360ddb
+  '@lezer/markdown@1.8.1': 733a9bcdb480161a944bce03233e77cadcd9f96113017bb5d25a548f228013f1
 
 importers:
 
@@ -60,7 +60,7 @@ importers:
         version: 1.2.5
       '@lezer/markdown':
         specifier: 1.8.1
-        version: 1.8.1(patch_hash=4f35f06a8386e1de9498acb3243053a79529cc44b1cb4a0b27f849869a360ddb)
+        version: 1.8.1(patch_hash=733a9bcdb480161a944bce03233e77cadcd9f96113017bb5d25a548f228013f1)
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.6.8
@@ -2337,7 +2337,7 @@ snapshots:
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
       '@lezer/common': 1.5.6
-      '@lezer/markdown': 1.8.1(patch_hash=4f35f06a8386e1de9498acb3243053a79529cc44b1cb4a0b27f849869a360ddb)
+      '@lezer/markdown': 1.8.1(patch_hash=733a9bcdb480161a944bce03233e77cadcd9f96113017bb5d25a548f228013f1)
 
   '@codemirror/language@6.13.1':
     dependencies:
@@ -2620,7 +2620,7 @@ snapshots:
     dependencies:
       '@lezer/common': 1.5.6
 
-  '@lezer/markdown@1.8.1(patch_hash=4f35f06a8386e1de9498acb3243053a79529cc44b1cb4a0b27f849869a360ddb)':
+  '@lezer/markdown@1.8.1(patch_hash=733a9bcdb480161a944bce03233e77cadcd9f96113017bb5d25a548f228013f1)':
     dependencies:
       '@lezer/common': 1.5.6
       '@lezer/highlight': 1.2.5

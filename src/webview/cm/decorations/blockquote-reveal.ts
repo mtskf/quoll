@@ -33,13 +33,12 @@ import { absorbStructuralWhitespace, HIDE, intersectsAnySelection, REVEAL_MARK }
 import type { DecorationProvider } from "./types.js";
 
 /** End of the quote delimiter exactly as Lezer consumes it: `>` plus one
- *  space, or on a continuation line one space or tab. The opener (the mark
- *  that starts its Blockquote) takes only a space, so a tab after it is the
- *  following block's indentation. */
+ *  space or tab. A tab counts as one column of padding (CommonMark; patched
+ *  into @lezer/markdown) and the rest of its width as indentation, but its
+ *  byte is consumed whole, so the hide takes it. */
 function delimiterEnd(state: EditorState, mark: SyntaxNode): number {
   const next = state.doc.sliceString(mark.to, mark.to + 1);
-  const isOpener = mark.parent?.name === "Blockquote" && mark.parent.from === mark.from;
-  return next === " " || (next === "\t" && !isOpener) ? mark.to + 1 : mark.to;
+  return next === " " || next === "\t" ? mark.to + 1 : mark.to;
 }
 
 /** Lezer measures indentation with fixed 4-column tab stops. */

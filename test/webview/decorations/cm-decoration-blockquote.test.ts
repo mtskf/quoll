@@ -292,11 +292,19 @@ describe("blockquote reveal provider", () => {
     expect(measure(1_000_000)).toEqual(measure(5));
   });
 
-  it("HIDE keeps a TAB that the quote OPENER leaves as code indentation", () => {
-    // Lezer's opener takes only a space as delimiter, so `>\tcode` opens an
-    // indented CodeBlock that starts after the tab: the tab is the code's.
+  it("HIDE takes a quote OPENER's TAB on a code row and keeps the code's spaces", () => {
+    // The tab gives one column of padding (CommonMark), so its 2 leftover
+    // columns and the 5 spaces make indented code; the parser consumes the
+    // tab's byte as the delimiter, so the hide takes it.
+    const doc = ">\t     code\n\nparagraph";
+    expect(renderedLine(doc, "code")).toBe("     code");
+  });
+
+  it("a quote OPENER's TAB leaving 3 columns opens a paragraph, not code", () => {
+    // `>` at column 3: the tab runs to column 8, one column is padding, and
+    // 3 columns of indentation are not code (stock lezer read indented code).
     const doc = "   >\tcode\n\nparagraph";
-    expect(renderedLine(doc, "code")).toBe("   \tcode");
+    expect(renderedLine(doc, "code")).toBe("   code");
   });
 
   it("HIDE takes a TAB delimiter on a quoted fenced-code CONTINUATION line", () => {
