@@ -868,10 +868,12 @@ describe("indent / outdent across tab-indented lines", () => {
     view.dispatch({ selection: at(view, 2, 4) });
     try {
       expect(outdentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(1);
       expect(codeLiterals(view.state.doc.toString())).toEqual([literal]);
       expect(codeNode()).toBe("CodeText");
       view.dispatch({ selection: at(view, 2, 2) });
       expect(indentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(2);
       expect(codeLiterals(view.state.doc.toString())).toEqual([literal]);
       expect(codeNode()).toBe("CodeText");
     } finally {
@@ -893,6 +895,7 @@ describe("indent / outdent across tab-indented lines", () => {
     view.dispatch({ selection: at(view, 2, 4) });
     try {
       expect(outdentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(1);
       expect(codeLiterals(view.state.doc.toString())).toEqual(before);
     } finally {
       view.destroy();
@@ -916,12 +919,33 @@ describe("indent / outdent across tab-indented lines", () => {
       view.dispatch({ selection: at(view, 2, 2) });
       try {
         expect(indentListItem(view)).toBe(true);
+        expect(itemDepth(view, 2)).toBe(2);
         expect(codeLiterals(view.state.doc.toString())).toEqual(literals);
       } finally {
         view.destroy();
       }
     }
   );
+
+  it.each([
+    ["Tab", "- A\n- >\t~~~\n  >\t  x\n  > ~~~", 2],
+    ["Shift-Tab", "- A\n  - >\t~~~\n    >\t  x\n    > ~~~", 1],
+  ])("%s moves a quote-padding tab on the marker line like its body lines", (key, doc, depth) => {
+    // The fence opener shares the marker line: its padding tab must keep its
+    // width like the body's, or the fence indent changes and CommonMark strips
+    // a different number of columns from the code.
+    const before = codeLiterals(doc);
+    expect(before).toEqual(["  x\n"]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    view.dispatch({ selection: at(view, 2, key === "Tab" ? 2 : 4) });
+    try {
+      expect(key === "Tab" ? indentListItem(view) : outdentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(depth);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+    } finally {
+      view.destroy();
+    }
+  });
 
   it("Tab widens a quoted fence-run code line's tab when its byte would close the fence", () => {
     // `\t~~~` sits exactly 4 columns past the quote's content. Moved 2 columns

@@ -391,10 +391,47 @@ function shiftLine(
   if (prefix === null) {
     return null;
   }
-  const keep = prefix.from - line.from;
-  let i = prefix.to - line.from;
-  let col = prefix.col;
-  let insert = prefix.insert;
+  return shiftContent(state, item, line, prefix, boundary, delta);
+}
+
+/** The marker line's content, from its content column: the marker moves it
+ *  by `delta` like a body line, so a quote-padding tab there must keep its
+ *  width too. Null when the content column falls inside a tab. */
+function shiftMarkerContent(
+  state: EditorState,
+  item: SyntaxNode,
+  mark: SyntaxNode,
+  boundary: number,
+  delta: number
+): ChangeSpec | null {
+  const line = state.doc.lineAt(mark.from);
+  let at = mark.to - line.from;
+  let col = columnAt(state, mark.to);
+  while (col < boundary && (line.text[at] === " " || line.text[at] === "\t")) {
+    col += line.text[at] === "\t" ? state.tabSize - (col % state.tabSize) : 1;
+    at++;
+  }
+  if (col !== boundary) {
+    return null;
+  }
+  const start = { from: line.from + at, to: line.from + at, col, insert: "" };
+  return shiftContent(state, item, line, start, boundary, delta);
+}
+
+/** Expand tabs whose width changes across nested list and quote prefixes, from
+ *  `start` (already rewritten up to `start.to`, at old column `start.col`). */
+function shiftContent(
+  state: EditorState,
+  item: SyntaxNode,
+  line: Line,
+  start: { from: number; to: number; col: number; insert: string },
+  boundary: number,
+  delta: number
+): ChangeSpec | null {
+  const keep = start.from - line.from;
+  let i = start.to - line.from;
+  let col = start.col;
+  let insert = start.insert;
   const block = item.resolve(line.from, 1);
   let payloadCol = Infinity;
   if (
@@ -451,12 +488,15 @@ function shiftLine(
 
 /** Move the item's own lines using CommonMark marker padding on both sides
  *  of a split or renumber so nested content keeps its relative indentation.
- *  Line `skipLine` (none by default) is left alone: its caller sets it itself. */
+ *  Line `skipLine` (none by default) is left alone: its caller sets it itself.
+ *  The marker line's content moves with its marker unless `markerLineMoves` is
+ *  false (an Enter split leaves the marker line where it is). */
 export function shiftOwnLines(
   state: EditorState,
   item: SyntaxNode,
   newContentCol: number,
-  skipLine = 0
+  skipLine = 0,
+  markerLineMoves = true
 ): ChangeSpec[] {
   const mark = listMarkOf(item);
   if (mark === null) {
@@ -473,6 +513,12 @@ export function shiftOwnLines(
     return [];
   }
   const changes: ChangeSpec[] = [];
+  const markerContent = markerLineMoves
+    ? shiftMarkerContent(state, item, mark, boundary, delta)
+    : null;
+  if (markerContent !== null) {
+    changes.push(markerContent);
+  }
   for (const lineNo of classifyItemLines(state, item, boundary).ownLines) {
     const change = lineNo === skipLine ? null : shiftLine(state, item, lineNo, boundary, delta);
     if (change !== null) {

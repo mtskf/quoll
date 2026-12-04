@@ -371,7 +371,7 @@ export const continueListOnEnter: Command = (view) => {
   // All edits below sit past `insertAt`, so the caret is unaffected.
   if (ownItem !== null) {
     const skip = pinned === null ? 0 : caretLine.number + 1;
-    changes.push(...shiftOwnLines(state, ownItem, newContentCol, skip));
+    changes.push(...shiftOwnLines(state, ownItem, newContentCol, skip, false));
   }
   if (pinned !== null && state.doc.sliceString(pinned.from, pinned.to) !== pinned.insert) {
     changes.push(pinned);
