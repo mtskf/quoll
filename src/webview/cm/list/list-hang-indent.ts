@@ -92,21 +92,20 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import { quoteMarkHideEnd } from "../decorations/blockquote-reveal.js";
 import { toCtx } from "../decorations/build-context.js";
 import { quollSyntaxExclusionZones } from "../decorations/orchestrator.js";
-import {
-  absorbStructuralWhitespace,
-  intersectsAnySelection,
-  pointInExclusionZone,
-} from "../decorations/shared.js";
+import { intersectsAnySelection, pointInExclusionZone } from "../decorations/shared.js";
 import type { BuildContext } from "../decorations/types.js";
 import { CM_LINE_START_PADDING } from "../theme.js";
 import { columnAt, isBulletItem, isTaskItem, resolveListItemHang } from "./list-geometry.js";
 
 /** Visual-column width of the blockquote `>`-prefix that blockquote-reveal
  *  HIDES on `line` caret-off. Sums EACH wrapping `QuoteMark`'s hidden width
- *  (`columnAt(absorbStructuralWhitespace(qm.to)) − columnAt(qm.from)`), exactly
- *  mirroring blockquote-reveal's per-`QuoteMark` `Decoration.replace`. Summing
+ *  (`columnAt(quoteMarkHideEnd(qm)) − columnAt(qm.from)`), sharing
+ *  blockquote-reveal's HIDE endpoint so the hang subtracts exactly what its
+ *  per-`QuoteMark` `Decoration.replace` hides (including the shorter HIDE on a
+ *  quoted code row, e.g. `>   -     code`). Summing
  *  per-mark (not first-start→last-end) EXCLUDES leading whitespace before the
  *  first `>` (CommonMark allows up to 3 leading spaces, which blockquote-reveal
  *  does NOT hide), so `  > - item` reports 2, not 4.
@@ -135,7 +134,7 @@ export function blockquotePrefixCols(
     enter: (node) => {
       if (node.name === "QuoteMark" && node.from < markerFrom) {
         cols +=
-          columnAt(state, absorbStructuralWhitespace(state, node.to)) - columnAt(state, node.from);
+          columnAt(state, quoteMarkHideEnd(state, tree, node.node)) - columnAt(state, node.from);
       }
     },
   });

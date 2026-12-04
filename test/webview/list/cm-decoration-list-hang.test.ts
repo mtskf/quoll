@@ -2,6 +2,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
+import { blockquoteReveal } from "../../../src/webview/cm/decorations/blockquote-reveal.js";
 import { pointInExclusionZone } from "../../../src/webview/cm/decorations/shared.js";
 import type { BuildContext } from "../../../src/webview/cm/decorations/types.js";
 import {
@@ -396,6 +397,33 @@ describe("blockquotePrefixCols — per-QuoteMark hidden width (mirrors blockquot
   });
   it("`>\\t- item`: the tab after `>` is absorbed → 4 columns (tabSize 4)", () => {
     expect(prefixColsLine0(">\t- item")).toBe(4);
+  });
+  it("`>   -     code`: a list marker row that is indented CODE hides only `> ` → 2", () => {
+    // The item's content is an indented CodeBlock, so blockquote-reveal hides
+    // only the delimiter there; the hang must subtract that, not absorb-all 4.
+    expect(prefixColsLine0(">   -     code that wraps")).toBe(2);
+  });
+  it("matches the columns blockquote-reveal actually hides before the marker", () => {
+    // Spaces only, so hidden bytes = hidden columns. A trailing paragraph
+    // holds the caret so line 0's marks are in their HIDE state.
+    for (const line0 of ["> - item", "> > - item", ">   - item", ">   -     code that wraps"]) {
+      const doc = `${line0}\n\nparagraph`;
+      const st = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
+      const set = blockquoteReveal.build({
+        state: st,
+        selection: EditorSelection.single(doc.length),
+        visibleRanges: [{ from: 0, to: doc.length }],
+        tree: fullTree(st),
+      });
+      const marker = line0.indexOf("-");
+      let hidden = 0;
+      for (const iter = set.iter(); iter.value !== null; iter.next()) {
+        if (iter.to <= marker) {
+          hidden += iter.to - iter.from;
+        }
+      }
+      expect(prefixColsLine0(line0)).toBe(hidden);
+    }
   });
   it("plain `- item`: no blockquote mark → 0", () => {
     expect(prefixColsLine0("- item")).toBe(0);
