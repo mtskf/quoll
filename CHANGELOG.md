@@ -2,6 +2,18 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.95 — 2026-12-04
+
+### Fixed
+
+- A link's title no longer appears as text beside the link when the Markdown is hidden, even when the title wraps onto another line.
+- Custom callout titles now stay visible when the callout marker is hidden.
+- Code inside a blockquote keeps its indentation when the quote marks are hidden.
+- ArrowUp and ArrowDown now move through each row of a wrapped line before entering an adjacent table or image. ArrowUp also moves through the rows before revealing folded frontmatter.
+- Indenting or un-indenting a list item with Tab or Shift-Tab no longer turns a fence-like line inside an unclosed code block into a closing fence. Quoted code also keeps its indentation when a list item is moved or split.
+- Closing one of two split views of the same document no longer clears its Problems from the remaining view.
+- The no-trailing-spaces rule no longer flags or removes spaces in code, literal spans or escaped spaces where they are part of the content.
+
 ## 0.1.94 — 2026-12-03
 
 ### Fixed
