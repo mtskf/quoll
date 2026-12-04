@@ -163,6 +163,44 @@ describe("blockquote reveal provider", () => {
     expect(renderedLine(doc, "code2")).toBe("  \t  code2");
   });
 
+  it("HIDE measures nested list padding from the outer quote, across a tab", () => {
+    // `>   \t- inner`: the tab crosses the parent's continuation boundary and
+    // Lezer starts the nested ListItem at the dash (column 8). Its content is
+    // at column 10, so 8 columns follow `> ` on every continuation row.
+    const doc =
+      "> 1. item\n>   \t- inner\n>         > ```\n>         >   code\n>         > ```\n\nparagraph";
+    expect(renderedLine(doc, "code")).toBe("          code");
+  });
+
+  it("HIDE reads an off-screen list opener's row once per tree, however long its prefix", () => {
+    // Lezer accepts any number of spaces before a continuation `>` after a
+    // paragraph, so the opener row `<run>> - item` is unbounded. It is read
+    // on the first build only; later builds of the same tree skip it.
+    const reads = (run: number): number[] => {
+      const doc = `> intro\n${" ".repeat(run)}> - item\n>   > \`\`\`\n>   >   code\n>   > \`\`\`\n\nparagraph`;
+      const body = doc.indexOf(">   >   code");
+      const c = ctx(doc, EditorSelection.single(doc.length), { from: body, to: body + 12 });
+      let read = 0;
+      const slice = c.state.doc.sliceString.bind(c.state.doc);
+      c.state.doc.sliceString = (from: number, to?: number, sep?: string) => {
+        const out = slice(from, to, sep);
+        read += out.length;
+        return out;
+      };
+      const perBuild: number[] = [];
+      for (let k = 0; k < 2; k++) {
+        read = 0;
+        blockquoteReveal.build(c);
+        perBuild.push(read);
+      }
+      return perBuild;
+    };
+    const [firstShort, againShort] = reads(1);
+    const [, againLong] = reads(1_000_000);
+    expect(firstShort).toBeGreaterThan(againShort ?? 0);
+    expect(againLong).toBe(againShort);
+  });
+
   it("HIDE reads a bounded slice of an off-screen list opener", () => {
     // Growing the whitespace after the off-screen `- ` must change neither
     // the hide range on the visible row nor how many characters are read.

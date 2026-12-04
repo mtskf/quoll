@@ -45,34 +45,58 @@ function delimiterEnd(state: EditorState, mark: SyntaxNode): number {
 /** Lezer measures indentation with fixed 4-column tab stops. */
 const TAB_STOP = 4;
 
-/** Continuation padding, in columns, that a ListItem requires on its
- *  following rows: from the item's start to its content, i.e. the marker plus
- *  1–4 columns of whitespace, or one column when 5+ columns or nothing follow
- *  (CommonMark / Lezer). Tabs advance to the next 4-column stop. Reads the
- *  marker's row only up to 5 characters past the marker, which already
- *  decides the 1–4-or-fallback question. */
-function listPadding(state: EditorState, item: SyntaxNode): number {
+/** Padding columns per (tree, innermost ListItem start). A tree is immutable
+ *  for its document version, so an off-screen list opener's row is read once
+ *  per version, not once per visible quote mark per rebuild. */
+const listPadCache = new WeakMap<Tree, Map<number, number>>();
+
+/** Continuation padding, in columns, that the lists between a quote and the
+ *  next inner one take on every following row: from that quote's delimiter
+ *  end to the content of `item` (the innermost of those lists), both measured
+ *  on `item`'s marker row, so nesting and tabs (4-column stops) count exactly
+ *  as Lezer counts them. Content = the marker plus 1–4 columns of
+ *  whitespace, or one column when 5+ columns or nothing follow. Reads the
+ *  marker row only up to 5 characters past the marker. */
+function listPadding(state: EditorState, tree: Tree, item: SyntaxNode): number {
+  let cache = listPadCache.get(tree);
+  if (cache === undefined) {
+    cache = new Map();
+    listPadCache.set(tree, cache);
+  }
+  const cached = cache.get(item.from);
+  if (cached !== undefined) {
+    return cached;
+  }
   const marker = item.firstChild;
-  if (marker === null) {
-    return 0;
+  let pad = 0;
+  if (marker !== null) {
+    const line = state.doc.lineAt(marker.to);
+    const text = state.doc.sliceString(line.from, Math.min(line.to, marker.to + 5));
+    const markerEnd = marker.to - line.from;
+    let i = markerEnd;
+    while (text[i] === " " || text[i] === "\t") {
+      i += 1;
+    }
+    const markerCol = countColumn(text, TAB_STOP, markerEnd);
+    const spaceCols = countColumn(text, TAB_STOP, i) - markerCol;
+    const gap = spaceCols >= 1 && spaceCols <= 4 && i < text.length ? spaceCols : 1;
+    // The quote this padding follows owns the last `>` before the marker.
+    for (let q = text.lastIndexOf(">", markerEnd); q >= 0; q = text.lastIndexOf(">", q - 1)) {
+      const quote = tree.resolveInner(line.from + q, 1);
+      if (quote.name === "QuoteMark" && quote.from === line.from + q) {
+        const base = countColumn(text, TAB_STOP, delimiterEnd(state, quote) - line.from);
+        pad = Math.max(0, markerCol + gap - base);
+        break;
+      }
+    }
   }
-  const line = state.doc.lineAt(marker.to);
-  const text = state.doc.sliceString(line.from, Math.min(line.to, marker.to + 5));
-  const markerEnd = marker.to - line.from;
-  let i = markerEnd;
-  while (text[i] === " " || text[i] === "\t") {
-    i += 1;
-  }
-  const markerCol = countColumn(text, TAB_STOP, markerEnd);
-  const spaceCols = countColumn(text, TAB_STOP, i) - markerCol;
-  const reachedContent = i < text.length;
-  const gap = spaceCols >= 1 && spaceCols <= 4 && reachedContent ? spaceCols : 1;
-  return markerCol - countColumn(text, TAB_STOP, item.from - line.from) + gap;
+  cache.set(item.from, pad);
+  return pad;
 }
 
 /** The quote nesting of a code row, outer to inner: one entry per enclosing
- *  Blockquote, holding the list padding that sits between it and the next
- *  inner Blockquote (0 when no list does). Null when the row is not code:
+ *  Blockquote, holding the padding of the lists between it and the next inner
+ *  Blockquote (0 when no list does). Null when the row is not code:
  *  resolving the line end lands in no FencedCode (opener, body or closing
  *  fence) or indented CodeBlock. Walks only the row's ancestors. */
 function codeRowQuotes(state: EditorState, tree: Tree, line: Line): number[] | null {
@@ -88,15 +112,16 @@ function codeRowQuotes(state: EditorState, tree: Tree, line: Line): number[] | n
   if (!code) {
     return null;
   }
-  const padAfter: number[] = [];
+  // Outer to inner; remember the innermost ListItem after each Blockquote.
+  const innermostItem: (SyntaxNode | null)[] = [];
   for (const n of chain.reverse()) {
     if (n.name === "Blockquote") {
-      padAfter.push(0);
-    } else if (padAfter.length > 0) {
-      padAfter[padAfter.length - 1] += listPadding(state, n);
+      innermostItem.push(null);
+    } else if (innermostItem.length > 0) {
+      innermostItem[innermostItem.length - 1] = n;
     }
   }
-  return padAfter;
+  return innermostItem.map((item) => (item === null ? 0 : listPadding(state, tree, item)));
 }
 
 /** How many quote marks precede `mark` on its row. Scans only the row's
