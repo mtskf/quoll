@@ -253,57 +253,41 @@ function shiftMarkerLine(state: EditorState, mark: SyntaxNode, delta: number): P
 }
 
 /** The column where `box`'s content starts on the line holding `pos`, read
- *  through its container chain as CommonMark does: a Blockquote's content is
- *  past its own `>` on that line plus one padding column; a ListItem's content
- *  sits as far past its parent's content as it does on its marker line. Null
- *  when the line lacks a quote's `>` (lazy) or the chain holds anything else. */
-function containerContentColumn(
-  state: EditorState,
-  box: SyntaxNode,
-  pos: number,
-  // Each ListItem reads its parent on two lines, so without reuse a chain of
-  // nested items costs 2^depth. Keyed by container and line.
-  memo = new Map<string, number | null>()
-): number | null {
-  const key = `${box.name}:${box.from}:${state.doc.lineAt(pos).number}`;
-  if (memo.has(key)) {
-    return memo.get(key) ?? null;
+ *  as CommonMark does: a Blockquote's content is past its own `>` on that line
+ *  plus one padding column. Lists only offset content, so a ListItem's content
+ *  sits as far past its nearest quote's (or the document's) content as it does
+ *  on its marker line. Null when the line lacks a quote's `>` (lazy) or the
+ *  chain holds anything else. */
+function containerContentColumn(state: EditorState, box: SyntaxNode, pos: number): number | null {
+  if (box.name !== "ListItem") {
+    return quoteContentColumn(state, box, pos);
   }
-  const column = containerContentColumnOf(state, box, pos, memo);
-  memo.set(key, column);
-  return column;
-}
-
-function containerContentColumnOf(
-  state: EditorState,
-  box: SyntaxNode,
-  pos: number,
-  memo: Map<string, number | null>
-): number | null {
-  const parent = box.parent;
-  if (box.name === "Document") {
-    return 0;
-  }
-  if (parent === null) {
-    return null;
-  }
-  if (box.name === "BulletList" || box.name === "OrderedList") {
-    return containerContentColumn(state, parent, pos, memo);
-  }
-  if (box.name === "ListItem") {
-    const mark = listMarkOf(box);
-    const here = containerContentColumn(state, parent, pos, memo);
-    const there = mark && containerContentColumn(state, parent, mark.from, memo);
-    if (mark === null || here === null || there === null) {
+  const mark = listMarkOf(box);
+  let quote = box.parent;
+  while (quote !== null && quote.name !== "Blockquote" && quote.name !== "Document") {
+    if (quote.name !== "BulletList" && quote.name !== "OrderedList" && quote.name !== "ListItem") {
       return null;
     }
-    const markerLine = state.doc.lineAt(mark.from);
-    const own = contentColumnFromMarkerLine(
-      markerLine.text,
-      mark.to - markerLine.from,
-      state.tabSize
-    );
-    return here + own - there;
+    quote = quote.parent;
+  }
+  const here = quote && quoteContentColumn(state, quote, pos);
+  const there = quote && mark && quoteContentColumn(state, quote, mark.from);
+  if (mark === null || here === null || there === null) {
+    return null;
+  }
+  const markerLine = state.doc.lineAt(mark.from);
+  const own = contentColumnFromMarkerLine(
+    markerLine.text,
+    mark.to - markerLine.from,
+    state.tabSize
+  );
+  return here + own - there;
+}
+
+/** `containerContentColumn` for a Blockquote or the Document. */
+function quoteContentColumn(state: EditorState, box: SyntaxNode, pos: number): number | null {
+  if (box.name === "Document") {
+    return 0;
   }
   if (box.name !== "Blockquote") {
     return null;
@@ -350,9 +334,8 @@ function inMeasuredIndent(
   if (fence?.name !== "FencedCode" || open?.name !== "CodeMark" || fence.parent === null) {
     return false;
   }
-  const memo = new Map<string, number | null>();
-  const content = containerContentColumn(state, fence.parent, codeText.from, memo);
-  const openContent = containerContentColumn(state, fence.parent, fence.from, memo);
+  const content = containerContentColumn(state, fence.parent, codeText.from);
+  const openContent = containerContentColumn(state, fence.parent, fence.from);
   if (content === null || openContent === null) {
     return true;
   }

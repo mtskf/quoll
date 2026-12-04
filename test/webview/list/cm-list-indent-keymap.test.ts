@@ -879,9 +879,10 @@ describe("indent / outdent across tab-indented lines", () => {
     }
   });
 
-  it("Shift-Tab measures a fence under a deep item chain in linear work", () => {
-    // Each item reads its parent's content column on two lines; without reuse
-    // 40 nested items would cost 2^40 and hang here.
+  it("Shift-Tab measures a fence under a deep item chain without recursing per item", () => {
+    // An item's content column is read off its nearest quote (here the
+    // document); recursing through each parent item on two lines would cost
+    // 2^40 for 40 nested items and hang here.
     const depth = 40;
     const items = Array.from({ length: depth }, (_, k) => `${" ".repeat(4 + 2 * k)}- c${k}`);
     const pad = " ".repeat(6 + 2 * (depth - 1));
