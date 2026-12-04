@@ -40,6 +40,8 @@ const rowTops = (f: Fixture, from: number, to: number) => {
   expect(tops.length).toBeGreaterThanOrEqual(3);
   return tops;
 };
+/** The collapsed frontmatter widget is on screen (absent once revealed). */
+const collapsed = (f: Fixture) => f.view.dom.querySelector(".quoll-frontmatter-block") !== null;
 /** The visual row the caret sits on, read with its own association at a wrap boundary. */
 const caretRow = (f: Fixture, tops: readonly number[]) => {
   const { head, assoc } = f.view.state.selection.main;
@@ -57,12 +59,15 @@ describe("frontmatter reveal keymap — wrapped line below (real Chromium, produ
     const f = fixture;
     await f.select(lineTo);
     const tops = rowTops(f, lineFrom, lineTo);
+    expect(collapsed(f)).toBe(true);
     for (let row = tops.length - 2; row >= 0; row--) {
       await userEvent.keyboard("{ArrowUp}");
       expect(f.view.state.selection.main.head).toBeGreaterThanOrEqual(lineFrom);
       expect(caretRow(f, tops)).toBe(row);
+      expect(collapsed(f)).toBe(true);
     }
     await userEvent.keyboard("{ArrowUp}");
     await expect.poll(() => f.view.state.selection.main.head).toBe(lineFrom - 1);
+    await expect.poll(() => collapsed(f)).toBe(false);
   });
 });
