@@ -324,6 +324,17 @@ describe("linkReveal — a bare URL as the label", () => {
   });
 });
 
+/** Total characters requested through a `sliceString` spy: a scan that reads
+ *  an off-screen run in one slice is as costly as one that reads it a
+ *  character at a time. */
+function charsRead(slice: { mock: { calls: unknown[][] } }): number {
+  return slice.mock.calls.reduce(
+    (sum, [from, to]) =>
+      sum + ((to as number | undefined) ?? Number.MAX_SAFE_INTEGER) - (from as number),
+    0
+  );
+}
+
 /** The source as rendered with this provider's hides applied. */
 function rendered(doc: string, caret: number): string {
   const hides = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(caret)))).filter(
@@ -425,9 +436,9 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     // One walk for the one visible range: the quote marks come from it, with
     // no second scan or per-row lookup.
     expect(iterate.mock.calls.length).toBe(1);
-    // The partly visible row hides in full, after its `> `.
+    // The partly visible row hides after its `> `, up to the viewport's end.
     expect(hides.filter((d) => d.from >= row2.from)).toEqual([
-      { from: row2.from + 2, to: row2.to, kind: "hide", class: undefined },
+      { from: row2.from + 2, to: row2.from + 4, kind: "hide", class: undefined },
     ]);
   });
   it("keeps a row's quote mark when the visible range starts mid-row", () => {
@@ -454,6 +465,18 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     expect(hides.filter((d) => d.from < quoteEnd && d.to > row.from)).toEqual([]);
   });
 
+  it("never covers a quote mark past a viewport inside the indentation", () => {
+    // The viewport starts and ends in the indentation before row 2's `>`.
+    const doc = '> [t](u\n   > "x")\n\np';
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const row = base.state.doc.line(2);
+    const hides = decosOf(
+      linkReveal.build({ ...base, visibleRanges: [{ from: row.from + 1, to: row.from + 2 }] })
+    ).filter((d) => d.kind === "hide");
+    const quote = row.from + "   ".length;
+    expect(hides.filter((d) => d.from < quote + 2 && d.to > quote)).toEqual([]);
+  });
+
   it("reads no indentation past a viewport that ends inside it", () => {
     const doc = `[t](u "a\n${" ".repeat(100_000)}b")\n\np`;
     const base = ctx(doc, EditorSelection.single(doc.length));
@@ -463,7 +486,7 @@ describe("linkReveal — a title wrapped onto the next line", () => {
       linkReveal.build({ ...base, visibleRanges: [{ from: row.from, to: row.from + 1 }] })
     ).filter((d) => d.kind === "hide");
     expect(hides).toEqual([]);
-    expect(slice.mock.calls.length).toBeLessThan(20);
+    expect(charsRead(slice)).toBeLessThan(100);
   });
 
   it("reads no indentation before a viewport that opens inside it", () => {
@@ -475,9 +498,9 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     const hides = decosOf(
       linkReveal.build({ ...base, visibleRanges: [{ from, to: from + 1 }] })
     ).filter((d) => d.kind === "hide");
-    // The row is not scanned from its start; the hide starts at the viewport.
-    expect(hides).toEqual([{ from, to: doc.indexOf(")"), kind: "hide", class: undefined }]);
-    expect(slice.mock.calls.length).toBeLessThan(20);
+    // The row is not scanned from its start; the hide is the viewport's span.
+    expect(hides).toEqual([{ from, to: from + 1, kind: "hide", class: undefined }]);
+    expect(charsRead(slice)).toBeLessThan(100);
   });
 
   it("reads no source for a link off screen on a partly visible row", () => {

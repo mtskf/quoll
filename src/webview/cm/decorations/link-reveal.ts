@@ -74,49 +74,51 @@ const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
  *  marks and the whitespace they absorb: those belong to blockquote-reveal,
  *  which hides or reveals them by the caret's row.
  *
- *  Viewport-only: only rows meeting `visible` are read, a hide never starts
- *  before `visible.from`, and no whitespace is scanned outside `visible`. So a
- *  row that CodeMirror shows only from mid-row (a long line split by a line
- *  gap) is not scanned from its start: its hide starts where the viewport does,
- *  which hides any indentation left on screen at that edge. `quoteMarkEnds` is the ascending `to` of every
+ *  Viewport-only: every hide lies inside `visible`, and no source outside it
+ *  is read. So a row CodeMirror shows only in part (a long line split by a
+ *  line gap) is neither scanned from its start nor hidden past the viewport:
+ *  its hide starts where the viewport does, hiding any indentation left on
+ *  screen at that edge. `quoteMarkEnds` is the ascending `to` of every
  *  QuoteMark the provider's walk touched in `visible` — from that walk, not
  *  the Link's children, because Lezer nests a mark inside the deepest element
  *  spanning it, so a newline inside the title puts it under `LinkTitle`. A
- *  mark the walk did not touch lies wholly outside `visible`, so this hide
- *  never covers one: before `visible.from` the clamp starts the hide past it,
- *  and after `visible.to` a hide starting at it is dropped by `emit`. The one
- *  shared span is a viewport opening inside the whitespace after such a mark,
- *  which both providers hide while the link is hidden. */
+ *  mark the walk did not touch lies wholly outside `visible`, so no hide covers
+ *  it; the one shared span is a viewport opening inside the whitespace after
+ *  such a mark, which both providers hide while the link is hidden.
+ *
+ *  Gaps arrive in document order and never overlap, so `k` — the first mark
+ *  not yet passed — carries from one gap to the next: each mark is examined
+ *  once per visible range. Returns the advanced `k`. */
 function hideTitleGap(
   state: BuildContext["state"],
   from: number,
   to: number,
   visible: { from: number; to: number },
   quoteMarkEnds: readonly number[],
+  k: number,
   emit: (from: number, to: number, deco: Decoration) => void
-): void {
+): number {
   const lo = Math.max(from, visible.from);
   const hi = Math.min(to, visible.to);
   if (lo > hi) {
-    return;
+    return k;
   }
-  let k = 0;
   const last = state.doc.lineAt(hi).number;
   for (let n = state.doc.lineAt(lo).number; n <= last; n++) {
     const line = state.doc.line(n);
-    // Whitespace scans stay inside `visible` (see the header).
-    const limit = Math.min(to, line.to, visible.to);
+    const end = Math.min(to, line.to, visible.to);
     let start =
       from > line.from || line.from < visible.from
         ? Math.max(from, visible.from)
-        : skipBlanks(state, line.from, limit);
+        : skipBlanks(state, line.from, end);
     for (; k < quoteMarkEnds.length && quoteMarkEnds[k] <= line.to; k++) {
       if (quoteMarkEnds[k] > start) {
-        start = skipBlanks(state, quoteMarkEnds[k], limit);
+        start = skipBlanks(state, quoteMarkEnds[k], end);
       }
     }
-    emit(start, Math.min(to, line.to), HIDE);
+    emit(start, end, HIDE);
   }
+  return k;
 }
 
 /** First position at or after `pos` that is not a space or tab, or `limit`
@@ -265,8 +267,9 @@ export const linkReveal: DecorationProvider = {
           }
         },
       });
+      let k = 0;
       for (const [from, to] of titleGaps) {
-        hideTitleGap(ctx.state, from, to, range, quoteMarkEnds, emit);
+        k = hideTitleGap(ctx.state, from, to, range, quoteMarkEnds, k, emit);
       }
     }
     return buildSortedRangeSet(out, (entry) => [entry.from, entry.to, entry.deco]);
