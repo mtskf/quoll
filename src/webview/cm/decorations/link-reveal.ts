@@ -126,8 +126,9 @@ export const linkReveal: DecorationProvider = {
       ctx.tree.iterate({
         // Whole rows, so the quote marks of a row the range only partly
         // covers are still collected: hideTitleGap hides that row in full.
-        from: ctx.state.doc.lineAt(range.from).from,
-        to: ctx.state.doc.lineAt(range.to).to,
+        // (Clamped: tree.iterate tolerates a range past the end, lineAt does not.)
+        from: ctx.state.doc.lineAt(Math.min(range.from, ctx.state.doc.length)).from,
+        to: ctx.state.doc.lineAt(Math.min(range.to, ctx.state.doc.length)).to,
         enter: (node) => {
           if (node.name === "QuoteMark") {
             quoteMarkEnds.push(node.to);
