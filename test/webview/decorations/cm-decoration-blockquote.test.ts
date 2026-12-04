@@ -201,6 +201,30 @@ describe("blockquote reveal provider", () => {
     expect(againLong).toBe(againShort);
   });
 
+  it("HIDE on a deeply nested code row grows linearly with the nesting depth", () => {
+    // Count syntax-tree resolutions for one caret-off build of a single body
+    // row with N nested quotes; doubling N must roughly double the work.
+    const resolutions = (depth: number): number => {
+      const q = "> ".repeat(depth);
+      const doc = `${q}\`\`\`\n${q}code\n${q}\`\`\`\n\nparagraph`;
+      const body = doc.indexOf("\n") + 1;
+      const c = ctx(doc, EditorSelection.single(doc.length), {
+        from: body,
+        to: body + q.length + 4,
+      });
+      let calls = 0;
+      const resolveInner = c.tree.resolveInner.bind(c.tree);
+      c.tree.resolveInner = (pos: number, side?: -1 | 0 | 1) => {
+        calls += 1;
+        return resolveInner(pos, side);
+      };
+      const hides = tagsOf(blockquoteReveal.build(c)).filter((t) => t.kind === "replace");
+      expect(hides).toHaveLength(depth);
+      return calls;
+    };
+    expect(resolutions(64)).toBeLessThanOrEqual(2.5 * resolutions(32));
+  });
+
   it("HIDE reads a bounded slice of an off-screen list opener", () => {
     // Growing the whitespace after the off-screen `- ` must change neither
     // the hide range on the visible row nor how many characters are read.
