@@ -30,7 +30,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // @ts-expect-error — plain .mjs with no bundled types; vitest transpiles it.
 import * as previewServer from "../../scripts/preview/serve.mjs";
@@ -176,29 +176,97 @@ describe("preview server — the seed carries the current protocol and a wire eo
 // bundle and fixtures, so it must stay on loopback like its two importers
 // (visual-smoke / a11y-probe), and an error page must not hand out stack traces.
 describe("preview server — loopback bind and a stack-free 500", () => {
-  it("an error 500 carries the message but no stack frames", async () => {
-    const { status, body } = await fetchInstance({ theme: "drak", content: "# hi\n" });
-    expect(status).toBe(500);
-    expect(body).toContain('unknown theme "drak"');
-    expect(body).not.toMatch(/\n\s+at /);
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  it("listenPreview binds 127.0.0.1 and retries a busy port on the same host", async () => {
-    // Occupy a loopback port so the first attempt hits EADDRINUSE.
-    const blocker = createServer();
-    await new Promise<void>((ready) => blocker.listen(0, "127.0.0.1", ready));
-    const busy = (blocker.address() as AddressInfo).port;
-    try {
+  it("an error 500 carries only the message; the full error goes to the terminal", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { status, body } = await fetchInstance({ theme: "drak", content: "# hi\n" });
+
+    expect(status).toBe(500);
+    expect(logged).toHaveBeenCalledTimes(1);
+    const err = logged.mock.calls[0]?.[0];
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).stack).toMatch(/\n\s+at /);
+    expect(body).toBe(`Preview error: ${(err as Error).message}`);
+    expect(body).toContain('unknown theme "drak"');
+  });
+
+  it("a render that throws after the config loads still answers a message-only 500", async () => {
+    // A label whose coercion throws fails inside renderInstance — after loadConfig
+    // succeeded, which is where a premature writeHead(200) used to sit.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const label = {
+      toString() {
+        throw new Error("render boom");
+      },
+    };
+    const { status, body } = await fetchInstance({ content: "# hi\n", variations: [{ label }] });
+
+    expect(status).toBe(500);
+    expect(body).toBe("Preview error: render boom");
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
+
+  it("listenPreview binds 127.0.0.1 on the first attempt", async () => {
+    const server = createPreviewServer({ override: { content: "# hi\n" } });
+    open = server;
+    const port = await listenPreview(server, 0, 0);
+    const address = server.address() as AddressInfo;
+    expect(PREVIEW_HOST).toBe("127.0.0.1");
+    expect(address.address).toBe("127.0.0.1");
+    expect(port).toBe(address.port);
+  });
+
+  describe("with a loopback port held busy", () => {
+    let blocker: Server;
+    let busy: number;
+
+    beforeEach(async () => {
+      blocker = createServer();
+      await new Promise<void>((ready) => blocker.listen(0, "127.0.0.1", ready));
+      busy = (blocker.address() as AddressInfo).port;
+    });
+
+    afterEach(async () => {
+      await new Promise<void>((done) => blocker.close(() => done()));
+    });
+
+    const listenerCounts = (server: Server) => ({
+      error: server.listenerCount("error"),
+      listening: server.listenerCount("listening"),
+    });
+
+    it("retries on the same host and leaves no attempt listeners behind", async () => {
       const server = createPreviewServer({ override: { content: "# hi\n" } });
       open = server;
+      const before = listenerCounts(server);
       const port = await listenPreview(server, busy, 10);
       const address = server.address() as AddressInfo;
-      expect(PREVIEW_HOST).toBe("127.0.0.1");
       expect(address.address).toBe("127.0.0.1");
       expect(port).toBe(address.port);
       expect(port).toBeGreaterThan(busy);
-    } finally {
-      await new Promise<void>((done) => blocker.close(() => done()));
-    }
+      expect(listenerCounts(server)).toEqual(before);
+    });
+
+    it("rejects with EADDRINUSE once retries run out, leaving no listeners", async () => {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      const before = listenerCounts(server);
+      await expect(listenPreview(server, busy, 0)).rejects.toMatchObject({ code: "EADDRINUSE" });
+      expect(server.listening).toBe(false);
+      expect(listenerCounts(server)).toEqual(before);
+    });
+
+    it("rejects a non-retryable listen error without retrying, leaving no listeners", async () => {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      const before = listenerCounts(server);
+      // An out-of-range port makes listen() throw synchronously (ERR_SOCKET_BAD_PORT).
+      await expect(listenPreview(server, 70000, 10)).rejects.toMatchObject({
+        code: "ERR_SOCKET_BAD_PORT",
+      });
+      expect(server.listening).toBe(false);
+      expect(listenerCounts(server)).toEqual(before);
+    });
   });
 });
