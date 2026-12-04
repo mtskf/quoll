@@ -110,6 +110,19 @@ describe("callout title row — painted corners and padding (real Chromium)", ()
     });
   }
 
+  it("an indented titled callout: the title lines up with the body text", async () => {
+    // Body rows keep the 0-3 spaces of indent before `>` (blockquote-reveal hides only
+    // the `>`), so the title row must keep them too.
+    const doc = "  > [!NOTE] Title\n  > body\n\npara";
+    view = mount(doc, doc.indexOf("para") + 1);
+    await settled();
+    const left = (pos: number): number => (view as EditorView).coordsAtPos(pos)?.left ?? Number.NaN;
+    expect(rowFacts(view).text).toContain("Title");
+    expect(Math.abs(left(doc.indexOf("Title")) - left(doc.indexOf("body")))).toBeLessThanOrEqual(
+      0.5
+    );
+  });
+
   it("contrast: an untitled callout still hides its marker row and the body takes the corner", async () => {
     const doc = "> [!WARNING]\n> body\n\npara";
     view = mount(doc, doc.indexOf("para") + 1);

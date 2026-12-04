@@ -117,7 +117,8 @@ describe("calloutMarkerConceal — pure predicate", () => {
 
 describe("calloutMarkerConceal — a titled marker hides only the marker", () => {
   // REV-20261203-15: the title text after `[!TYPE]` (and its optional fold suffix) is
-  // the callout's title row, so caret-outside hides [line start, title start) only.
+  // the callout's title row, so caret-outside hides [first `>`, title start) only. Any
+  // 0-3 spaces of indent before `>` stay, as they do on the body rows.
   const cases: Array<[string, string]> = [
     ["> [!WARNING] タイトル", "タイトル"],
     [">[!NOTE] Title", "Title"],
@@ -126,28 +127,31 @@ describe("calloutMarkerConceal — a titled marker hides only the marker", () =>
     ["> [!WARNING]+ heads up", "heads up"],
     ["> [!WARNING]- heads up", "heads up"],
     ["> [!TIP] **title**", "**title**"],
+    ["> [!NOTE]\u00a0Title", "Title"],
   ];
   for (const [markerRow, title] of cases) {
-    it(`${JSON.stringify(markerRow)} hides up to the title`, () => {
+    it(`${JSON.stringify(markerRow)} hides from the first \`>\` up to the title`, () => {
       const doc = `${markerRow}\n> body\n\npara`;
       const state = stateFor(doc, doc.indexOf("para") + 1);
       expect(calloutMarkerConceal(state.doc, state.selection, blockquotes(state)[0])).toEqual({
-        from: 0,
+        from: markerRow.indexOf(">"),
         to: doc.indexOf(title),
         hidesLine: false,
       });
     });
   }
 
-  it("trailing whitespace alone is not a title: the whole row still hides", () => {
-    const doc = "> [!NOTE]+   \n> body\n\npara";
-    const state = stateFor(doc, doc.indexOf("para") + 1);
-    expect(calloutMarkerConceal(state.doc, state.selection, blockquotes(state)[0])).toEqual({
-      from: 0,
-      to: state.doc.line(1).to,
-      hidesLine: true,
+  for (const markerRow of ["> [!NOTE]+   ", "> [!NOTE]\u00a0", "  > [!NOTE]"]) {
+    it(`${JSON.stringify(markerRow)} has no title: the whole row still hides`, () => {
+      const doc = `${markerRow}\n> body\n\npara`;
+      const state = stateFor(doc, doc.indexOf("para") + 1);
+      expect(calloutMarkerConceal(state.doc, state.selection, blockquotes(state)[0])).toEqual({
+        from: 0,
+        to: state.doc.line(1).to,
+        hidesLine: true,
+      });
     });
-  });
+  }
 
   it("caret inside a titled callout reveals it (null)", () => {
     const doc = "> [!NOTE] Title\n> body\n\npara";
@@ -201,12 +205,11 @@ describe("calloutMarkerConcealField — StateField", () => {
     ]) {
       const doc = `${markerRow}\n> body\n\npara`;
       const state = fieldState(doc, doc.indexOf("para") + 1);
+      const from = markerRow.indexOf(">");
       const titleFrom = doc.indexOf(title);
       const decos = dump(state.field(calloutMarkerConcealField).decorations);
-      expect(decos, markerRow).toEqual([{ from: 0, to: titleFrom, cls: undefined }]);
-      expect(state.facet(quollSyntaxExclusionZones), markerRow).toEqual([
-        { from: 0, to: titleFrom },
-      ]);
+      expect(decos, markerRow).toEqual([{ from, to: titleFrom, cls: undefined }]);
+      expect(state.facet(quollSyntaxExclusionZones), markerRow).toEqual([{ from, to: titleFrom }]);
     }
   });
 
@@ -239,8 +242,9 @@ describe("calloutMarkerConcealField — StateField", () => {
   // Crash regression (v2 Finding 2): a marker line with inline markup
   // (`> [!TIP] **title**`) would, under an inline-provider design, leave two
   // overlapping Decoration.replace on the line (the `>` hide + the `**` hide) and
-  // CodeMirror throws. The StateField owns the WHOLE line as ONE replace + publishes
-  // its span, so quollSyntaxReveal's inline marks are arbitrated away — mounting the
+  // CodeMirror throws. The StateField owns `>` + marker as ONE replace and publishes
+  // exactly that span, so any inline reveal overlapping it is arbitrated away while
+  // the title's own `**` hides (which start at the span end) survive — mounting the
   // full stack must NOT throw.
   it("mounts `> [!TIP] **title**` with the full reveal stack without throwing", () => {
     const doc = "> [!TIP] **title**\n> body\n\npara";
@@ -395,11 +399,19 @@ describe("calloutMarkerConcealField — bounded recompute ≡ full recompute", (
     checkEquivalence(`${CALLOUT}\n\nafter`, [{ changes: { from: 2, to: 9, insert: "hello" } }]);
   });
 
-  it("type a title onto the marker line, then delete it (span shrinks / regrows)", () => {
-    // `> [!NOTE]` is 9 bytes; typing ` Title` makes the row titled, deleting restores it.
-    checkEquivalence(`${CALLOUT}\n\nafter`, [
-      { changes: { from: 9, insert: " Title" } },
-      { changes: { from: 9, to: 15 } },
+  // `> [!NOTE]` is 9 bytes. One edit per case so the oracle compares the state with
+  // the title present (typing) and the state with it gone (deleting).
+  it("type a title onto an untitled marker line (whole-row span → title span)", () => {
+    checkEquivalence(`${CALLOUT}\n\nafter`, [{ changes: { from: 9, insert: " Title" } }]);
+  });
+
+  it("delete a titled marker's title (title span → whole-row span)", () => {
+    checkEquivalence("> [!NOTE] Title\n> body\n\nafter", [{ changes: { from: 9, to: 15 } }]);
+  });
+
+  it("an edit above an indented titled callout shifts its marker span rigidly", () => {
+    checkEquivalence("para\n\n  > [!NOTE] Title\n  > body", [
+      { changes: { from: 0, insert: "more " } },
     ]);
   });
 

@@ -1,7 +1,7 @@
 // StateField that CONCEALS the `[!TYPE]` marker of a callout when the caret is
 // OUTSIDE the whole callout block (mirrors fenced-code-collapse.ts's rebuild-on-
-// selection template). The concealed span is `calloutConcealSpan` (callout.ts): from
-// the marker line's start to where the title text starts. Per concealed marker it
+// selection template). The concealed span is `calloutConcealSpan` (callout.ts): the
+// whole first line when untitled, else from the first `>` to where the title starts. Per concealed marker it
 // emits ONE Decoration.replace({}) over that span and publishes the SAME span to
 // quollSyntaxExclusionZones, so:
 //   - the orchestrator's arbitrate() drops EVERY inline reveal decoration overlapping
@@ -42,13 +42,15 @@ type Zone = { from: number; to: number };
 type Marker = Zone & { hidesLine: boolean };
 
 /** Selection-INDEPENDENT facts about one outermost callout that HAS a body (a
- *  marker-only callout is never a record — it never conceals). `markerFrom` is
- *  both the block's first-line start AND the concealed marker span's start;
- *  [markerFrom, markerTo) + `hidesLine` are `calloutConcealSpan`'s result;
- *  `blockTo` is the block's last CONTENT line end (`doc.lineAt(node.to - 1).to`,
+ *  marker-only callout is never a record — it never conceals). `blockFrom` is the
+ *  block's first-line start (the reveal extent's start and the unique de-dup key);
+ *  [markerFrom, markerTo) + `hidesLine` are `calloutConcealSpan`'s result (a titled
+ *  indented row's `markerFrom` sits past the indent); `blockTo` is the block's last
+ *  CONTENT line end (`doc.lineAt(node.to - 1).to`,
  *  robust to a Lezer `to` overshoot per [[quoll-lezer-table-to-overshoots-trailing-line]]).
  *  The selection-dependent conceal decision is applied later in `deriveMarkers`. */
 interface CalloutRecord {
+  blockFrom: number;
   markerFrom: number;
   markerTo: number;
   hidesLine: boolean;
@@ -56,7 +58,7 @@ interface CalloutRecord {
 }
 
 interface ConcealState {
-  /** Selection-independent, doc-ordered by `markerFrom`. The changed-range bounded
+  /** Selection-independent, doc-ordered by `blockFrom`. The changed-range bounded
    *  recompute (Task 2) reuses/rebuilds THIS; markers/decorations/zones derive from it. */
   records: readonly CalloutRecord[];
   /** Concealed marker-line spans for the CURRENT selection, doc-ordered. Compared on
@@ -74,7 +76,7 @@ interface ConcealState {
  *  iterate materialises only the touched subtree — the whole point of the bounding
  *  (PERF.md: the cost is whole-tree materialisation, NOT node descent, so this is
  *  the changed-range shape, NOT a prune-descent). Doc order → already sorted by
- *  `markerFrom`. Selection-INDEPENDENT: the caret does not affect record membership.
+ *  `blockFrom`. Selection-INDEPENDENT: the caret does not affect record membership.
  *  `calloutTypeForOutermost` already excludes nested (`> >` inner) AND list-nested
  *  (`- > [!NOTE]`) blockquotes (the marker regex anchors at `^ {0,3}>`), so no
  *  container-descent special-casing is needed — a top-level callout is the only shape
@@ -97,6 +99,7 @@ function buildRange(state: EditorState, rangeFrom: number, rangeTo: number): Cal
         return;
       }
       out.push({
+        blockFrom: doc.lineAt(node.from).from,
         markerFrom: span.from,
         markerTo: span.to,
         hidesLine: span.hidesLine,
@@ -125,37 +128,39 @@ function computeExtendedSpan(tr: Transaction): Interval[] {
 }
 
 /** Changed-range bounded record recompute: reuse every prior record whose FULL block
- *  extent [markerFrom, blockTo] is neither TOUCHED by the change nor intersecting the
+ *  extent [blockFrom, blockTo] is neither TOUCHED by the change nor intersecting the
  *  extendedSpan (position-mapped through `tr.changes`), and re-walk the tree only
  *  INSIDE each span interval. Soundness: a callout's record can change only from
  *  within its block (interior change → touched → re-walked, and the overlapping
  *  Blockquote node — even one starting far above the span — is re-entered by the
  *  bounded `iterate` and re-emitted with its true marker line) or from an adjacent
- *  line (G1 ±1 → intersects span → re-walked). De-dup by `markerFrom` (unique per
+ *  line (G1 ±1 → intersects span → re-walked). De-dup by `blockFrom` (unique per
  *  callout): a fresh walk over a span always wins over a reused mapping. */
 function computeBoundedRecords(
   prev: readonly CalloutRecord[],
   tr: Transaction,
   intervals: Interval[]
 ): CalloutRecord[] {
-  const byMarker = new Map<number, CalloutRecord>();
+  const byBlock = new Map<number, CalloutRecord>();
   for (const rec of prev) {
-    const touched = tr.changes.touchesRange(rec.markerFrom, rec.blockTo) !== false;
-    const newFrom = tr.changes.mapPos(rec.markerFrom, 1);
+    const touched = tr.changes.touchesRange(rec.blockFrom, rec.blockTo) !== false;
+    const newFrom = tr.changes.mapPos(rec.blockFrom, 1);
     const newTo = tr.changes.mapPos(rec.blockTo, -1);
     if (!touched && !intersects(intervals, newFrom, newTo)) {
-      const markerTo = tr.changes.mapPos(rec.markerTo, -1);
-      if (newFrom === rec.markerFrom && markerTo === rec.markerTo && newTo === rec.blockTo) {
+      // Untouched: the marker span moves rigidly with the block start.
+      const shift = newFrom - rec.blockFrom;
+      if (shift === 0 && newTo === rec.blockTo) {
         // Zero-shift reuse: return the SAME object (block structure unchanged AND
         // positions unmoved — an edit strictly BELOW the record). Object identity is
         // the non-vacuity anchor the reuse test asserts (mirrors imageBlockField
         // reusing the exact deco on a no-shift).
-        byMarker.set(rec.markerFrom, rec);
+        byBlock.set(rec.blockFrom, rec);
       } else {
         // Position shift only: block structure unchanged (untouched + outside span).
-        byMarker.set(newFrom, {
-          markerFrom: newFrom,
-          markerTo,
+        byBlock.set(newFrom, {
+          blockFrom: newFrom,
+          markerFrom: rec.markerFrom + shift,
+          markerTo: rec.markerTo + shift,
           hidesLine: rec.hidesLine,
           blockTo: newTo,
         });
@@ -164,21 +169,21 @@ function computeBoundedRecords(
   }
   for (const iv of intervals) {
     for (const rec of buildRange(tr.state, iv.from, iv.to)) {
-      byMarker.set(rec.markerFrom, rec); // fresh wins (a callout spanning two intervals de-dupes)
+      byBlock.set(rec.blockFrom, rec); // fresh wins (a callout spanning two intervals de-dupes)
     }
   }
-  return [...byMarker.values()].sort((a, b) => a.markerFrom - b.markerFrom);
+  return [...byBlock.values()].sort((a, b) => a.blockFrom - b.blockFrom);
 }
 
 /** Apply the SELECTION-dependent conceal decision to a record list. A callout's
  *  marker row conceals iff no selection range intersects its full block span
- *  [markerFrom, blockTo] — identical to `calloutBlockRevealed` / `calloutMarkerConceal`
+ *  [blockFrom, blockTo] — identical to `calloutBlockRevealed` / `calloutMarkerConceal`
  *  in callout.ts (the marker-only + not-a-callout cases are already excluded at
  *  record-build time). Records are doc-ordered, so markers come out doc-ordered. */
 function deriveMarkers(records: readonly CalloutRecord[], state: EditorState): Marker[] {
   const markers: Marker[] = [];
   for (const rec of records) {
-    if (!intersectsAnySelection(state.selection, rec.markerFrom, rec.blockTo)) {
+    if (!intersectsAnySelection(state.selection, rec.blockFrom, rec.blockTo)) {
       markers.push({ from: rec.markerFrom, to: rec.markerTo, hidesLine: rec.hidesLine });
     }
   }

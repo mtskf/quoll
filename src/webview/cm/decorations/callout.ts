@@ -85,10 +85,13 @@ export function calloutTypeForLine(lineText: string): CalloutType | null {
 }
 
 /** The `[!TYPE]` match of a blockquote first line (see `calloutTypeForLine` for the
- *  prefix grammar), with `markerEnd` = the offset in `lineText` just past the
- *  marker, its optional fold suffix and any spaces/tabs after it — i.e. where the
- *  title text starts (`lineText.length` when there is no title). */
-function matchCalloutMarker(lineText: string): { type: CalloutType; markerEnd: number } | null {
+ *  prefix grammar), with `quoteStart` = the offset of the first `>` (past the 0-3
+ *  spaces of initial indent) and `markerEnd` = the offset just past the marker, its
+ *  optional fold suffix and the whitespace after it — i.e. where the title text
+ *  starts (`lineText.length` when there is no title). */
+function matchCalloutMarker(
+  lineText: string
+): { type: CalloutType; quoteStart: number; markerEnd: number } | null {
   let i = 0;
   let column = 0;
   // Up to 3 spaces of initial indent (spaces only; a leading tab reaches column 4
@@ -99,6 +102,7 @@ function matchCalloutMarker(lineText: string): { type: CalloutType; markerEnd: n
   if (lineText[i] !== ">") {
     return null;
   }
+  const quoteStart = i;
   let contentIndent = 0;
   for (;;) {
     i += 1; // consume the `>` marker
@@ -124,11 +128,13 @@ function matchCalloutMarker(lineText: string): { type: CalloutType; markerEnd: n
   if (m === null) {
     return null;
   }
+  // Skip the same whitespace class the marker's `(?=\s|$)` lookahead accepts, so a
+  // marker followed only by e.g. a no-break space is untitled, not a blank title.
   let markerEnd = i + m[0].length;
-  while (lineText[markerEnd] === " " || lineText[markerEnd] === "\t") {
+  while (markerEnd < lineText.length && /\s/.test(lineText[markerEnd])) {
     markerEnd += 1;
   }
-  return { type: m[1].toLowerCase() as CalloutType, markerEnd };
+  return { type: m[1].toLowerCase() as CalloutType, quoteStart, markerEnd };
 }
 
 /** True when `node` sits inside another Blockquote (a nested `> >` inner node).
@@ -169,12 +175,14 @@ export function calloutBlockRevealed(
   return intersectsAnySelection(selection, doc.lineAt(node.from).from, doc.lineAt(node.to - 1).to);
 }
 
-/** The span a callout conceals while the caret is outside it: `{from, to}` from the
- *  marker line's start to where the title text starts (past the `[!TYPE]` match, its
- *  optional `+`/`-` fold suffix and the whitespace after it), plus `hidesLine` — true
- *  when nothing but whitespace follows the marker, so the whole row is hidden and
- *  collapses to zero height; false when a title follows and the row stays visible as
- *  the callout's title row. null when `node` is not an outermost callout, or the
+/** The span a callout conceals while the caret is outside it, plus `hidesLine`.
+ *  Untitled (nothing but whitespace after the marker): `hidesLine` is true and the
+ *  span is the whole first line, which collapses to zero height. Titled: `hidesLine`
+ *  is false and the span runs from the first `>` to where the title text starts (past
+ *  the `[!TYPE]` match, its optional `+`/`-` fold suffix and the whitespace after it);
+ *  the row stays visible as the callout's title row. The 0-3 spaces of indent before
+ *  `>` stay visible, exactly as blockquote-reveal leaves them on the body rows, so the
+ *  title lines up with the body. null when `node` is not an outermost callout, or the
  *  callout is marker-ONLY (no body line — concealing would leave nothing to show).
  *  Selection-INDEPENDENT; the ONE computation the conceal StateField's replace, its
  *  exclusion zone and block-style's corner migration all derive from. */
@@ -190,10 +198,11 @@ export function calloutConcealSpan(
   if (match === null || doc.lineAt(node.to - 1).number === firstLine.number) {
     return null; // not a callout, or marker-only: NEVER conceal a bodyless callout
   }
+  const hidesLine = match.markerEnd === firstLine.length;
   return {
-    from: firstLine.from,
+    from: hidesLine ? firstLine.from : firstLine.from + match.quoteStart,
     to: firstLine.from + match.markerEnd,
-    hidesLine: match.markerEnd === firstLine.length,
+    hidesLine,
   };
 }
 

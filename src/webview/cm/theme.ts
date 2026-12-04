@@ -670,8 +670,9 @@ export const blockStyleThemeSpec = {
   },
   // Callout admonitions (classification in decorations/callout.ts). An OUTERMOST
   // blockquote whose first line is `[!TYPE]` carries `quoll-callout
-  // quoll-callout-{type}` on every line (+ `quoll-callout-marker` on the REVEALED
-  // marker row; the row is concealed when the caret is outside the block).
+  // quoll-callout-{type}` on every line (+ `quoll-callout-marker` on the marker row
+  // whenever it is visible: revealed, or a titled row concealed down to its title; an
+  // untitled marker row is hidden whole when the caret is outside the block).
   // The callout reuses the blockquote panel WHOLESALE — the plain shared
   // --quoll-surface-fill background and the body-column alignment (the transparent
   // 6px/2px border + `background-clip: padding-box`, both inherited from

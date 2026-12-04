@@ -830,10 +830,12 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // (no-boundary-fence) case. Both emit Decoration.line; CodeMirror unions
         // their classes on a shared `> ```…` ` line. Styled by quollBlockStyleTheme above.
         blockStyle,
-        // Caret-outside conceal of the [!TYPE] marker row; publishes its span to
-        // quollSyntaxExclusionZones (block-style then migrates the -open corner
-        // onto the first visible body line, and the orchestrator drops inline
-        // marks on the row). Block widgets MUST come from a StateField.
+        // Caret-outside conceal of the [!TYPE] marker (the whole row when untitled,
+        // `>` up to the title when titled); publishes that span to
+        // quollSyntaxExclusionZones (block-style migrates the -open corner onto the
+        // first visible body line only for a hidden untitled row, and the
+        // orchestrator drops inline marks overlapping the span). Block widgets MUST
+        // come from a StateField.
         calloutMarkerConcealField,
         // Copy-code button: a selection-independent ViewPlugin emitting one
         // inline point widget at each visible fenced block's open line — top-level
