@@ -524,6 +524,30 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     expect(readsOutside(slice, row.from, indent, { from, to: from + 1 })).toEqual([]);
   });
 
+  it("leaves the whitespace after a quote mark that ends where the viewport opens", () => {
+    // The caret sits on row 2 after the link, so blockquote-reveal shows that
+    // row's `>`; the two spaces after it are its, not the title's.
+    const doc = '> [t](u\n>  "x") tail';
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const row = base.state.doc.line(2);
+    const hides = decosOf(
+      linkReveal.build({ ...base, visibleRanges: [{ from: row.from + 1, to: row.to }] })
+    ).filter((d) => d.kind === "hide");
+    const title = row.from + ">  ".length;
+    expect(hides.filter((d) => d.from < title && d.to > row.from + 1)).toEqual([]);
+    expect(hides).toContainEqual({ from: title, to: title + 3, kind: "hide", class: undefined });
+  });
+
+  it("clips a single-line title's hide to a viewport inside it", () => {
+    const doc = '[t](u "abc") tail';
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const b = doc.indexOf("b");
+    const hides = decosOf(
+      linkReveal.build({ ...base, visibleRanges: [{ from: b, to: b + 1 }] })
+    ).filter((d) => d.kind === "hide");
+    expect(hides).toEqual([{ from: b, to: b + 1, kind: "hide", class: undefined }]);
+  });
+
   it("reads no source for a link that only touches the viewport's edge", () => {
     for (const [doc, visible] of [
       ["[a](b)END", { from: 6, to: 9 }],

@@ -115,7 +115,9 @@ function hideTitleGap(
         ? Math.max(from, visible.from)
         : skipBlanks(state, line.from, end);
     for (; k < quoteMarkEnds.length && quoteMarkEnds[k] <= line.to; k++) {
-      if (quoteMarkEnds[k] > start) {
+      // `>=`: a mark ending exactly where the viewport opens still owns the
+      // whitespace after it.
+      if (quoteMarkEnds[k] >= start) {
         start = skipBlanks(state, quoteMarkEnds[k], end);
       }
     }
