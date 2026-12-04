@@ -339,14 +339,8 @@ function inMeasuredIndent(
   if (content === null || openContent === null) {
     return true;
   }
-  // A fence indented 4+ columns past its container content is no fence to
-  // CommonMark (lezer can see one, taking a whole padding tab): the parsers
-  // disagree on where its blocks end, so neither rule below can be read off
-  // CommonMark's columns. Such a block keeps the plain rule instead: code
-  // tabs keep their bytes, a closing-shaped line keeps its tabs' width.
   const indent = columnAt(state, fence.from) - openContent;
-  const lezerOnly = indent >= 4;
-  if (!lezerOnly && col < content + indent) {
+  if (col < content + indent) {
     return true;
   }
   const line = state.doc.lineAt(codeText.from);
@@ -362,9 +356,6 @@ function inMeasuredIndent(
     run.length < open.to - open.from
   ) {
     return false;
-  }
-  if (lezerOnly) {
-    return true;
   }
   const runFrom = codeText.from + match[1].length;
   let shifted = col + delta;
