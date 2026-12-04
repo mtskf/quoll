@@ -10,7 +10,8 @@
 //     characters (Codex H1) so `>\tquote` and `>  quote` also hide
 //     cleanly, not just the single-space `> quote`.
 //     EXCEPT on a row of quoted code (fence rows included): there the
-//     innermost mark hides only the delimiter the parser consumed, so the
+//     innermost mark hides `>` plus a space, or a whole tab on a continuation
+//     line, while an opener keeps its tab — see `delimiterEnd` for why. The
 //     code and fence indentation stay. An outer mark hides the gap up to
 //     the next `>` except the continuation padding of any list between the
 //     two quotes (meaningful, and visible unquoted; measured in columns with
@@ -53,8 +54,9 @@ const TAB_STOP = 4;
 const listPadCache = new WeakMap<Tree, Map<number, number>>();
 
 /** Continuation padding, in columns, that the lists between a quote and the
- *  next inner one take on every following row: from that quote's delimiter
- *  end to the content of `item` (the innermost of those lists), both measured
+ *  next inner one take on every following row: from that quote's content column
+ *  (`>` plus one padding column of a space or tab) to the content of `item`
+ *  (the innermost of those lists), both measured
  *  on `item`'s marker row, so nesting and tabs (4-column stops) count exactly
  *  as Lezer counts them. Content = the marker plus 1–4 columns of
  *  whitespace, or one column when 5+ columns or nothing follow. Reads the

@@ -114,6 +114,13 @@ describe("fencedCodeBody", () => {
     expect(fencedCodeBody(state, node)).toBe("const x = 1;");
   });
 
+  it("strips the fence indent from EVERY body line of a top-level fence", () => {
+    const doc = "  ```\n  a\n    b\n  ```\n";
+    expect(codeLiterals(doc)).toEqual(["a\n  b\n"]);
+    const { state, node } = firstFencedCode(doc);
+    expect(fencedCodeBody(state, node)).toBe("a\n  b");
+  });
+
   it("strips the blockquote `> ` prefix from a NESTED fence's body lines", () => {
     // The `>` is a sibling QuoteMark OUTSIDE the CodeText nodes, so the parser's
     // CodeText boundaries already exclude it — the payload is the code only.
@@ -170,6 +177,9 @@ describe("fencedCodeBody", () => {
     ["   >\t~~~\n   >     body\n   > ~~~\n", " body\n"],
     // `>` at column 0: the tab runs to column 4, leaving a 2-column fence indent.
     [">\t~~~\n>   body\n> ~~~\n", "body\n"],
+    [">\t~~~\n >\t  body\n> ~~~\n", " body\n"],
+    ["1. >\t~~~\n   >         body\n   > ~~~\n", "     body\n"],
+    ["> ```\n>\t    return 1\n> ```\n", "      return 1\n"],
   ])("measures a tab-padded quote fence's indent in columns: %j", (doc, body) => {
     // The CommonMark literal is the oracle; the payload drops its last newline.
     expect(codeLiterals(doc)).toEqual([body]);

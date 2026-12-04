@@ -47,37 +47,13 @@ function stripLeadingSpaces(text: string, max: number): string {
   return text.slice(i);
 }
 
-/** Column of a blockquote open-fence line's content margin — past the `>`
- *  markers (nested ones included) where the fence's own indent begins. Walks
- *  CommonMark's quote prefix in columns (4-column tab stops, as Lezer): each `>`
- *  after under 4 columns of indent, then one column of padding — a space, or
- *  the first column of a tab whose remaining width is the next indent. */
-function blockquoteContentColumn(text: string): number {
-  let i = 0;
-  let col = 0;
-  let content = 0;
-  for (;;) {
-    let j = i;
-    let c = col;
-    while ((text[j] === " " || text[j] === "\t") && c - content < 4) {
-      c = text[j] === "\t" ? c + 4 - (c % 4) : c + 1;
-      j++;
-    }
-    if (text[j] !== ">" || c - content >= 4) {
-      return content;
-    }
-    j++; // the `>` marker
-    c++;
-    content = c + 1;
-    if (text[j] === " ") {
-      j++; // a space is the padding
-      c++;
-    } else if (text[j] !== "\t") {
-      content = c; // no padding; a tab's first column is the padding, and the next scan counts its width
-    }
-    i = j;
-    col = c;
-  }
+/** Content column of the innermost quote before a line-relative position.
+ *  The prefix is container syntax: its last `>` owns one optional padding
+ *  column for a following space or tab, measured with 4-column tab stops. */
+function blockquoteContentColumn(text: string, offset: number): number {
+  const quote = text.lastIndexOf(">", offset - 1);
+  const padded = text[quote + 1] === " " || text[quote + 1] === "\t" ? 1 : 0;
+  return countColumn(text, 4, quote) + 1 + padded;
 }
 
 /** How many leading spaces to strip from each body line so the copied payload is
@@ -97,7 +73,10 @@ function fenceIndentToStrip(doc: Text, node: SyntaxNode): number {
   }
   if (parent.name === "Blockquote") {
     const fenceCol = countColumn(openLine.text, 4, node.from - openLine.from);
-    return Math.max(0, fenceCol - blockquoteContentColumn(openLine.text));
+    return Math.max(
+      0,
+      fenceCol - blockquoteContentColumn(openLine.text, node.from - openLine.from)
+    );
   }
   return 0;
 }
@@ -107,13 +86,15 @@ function fenceIndentToStrip(doc: Text, node: SyntaxNode): number {
  *  the block has no body. Works for both backtick (```` ``` ````) and tilde
  *  (`~~~`) fences.
  *
- *  The body is the concatenation of the node's `CodeText` children. Lezer emits
- *  CodeText with the per-line continuation prefix already EXCLUDED — a
- *  blockquote `> ` (a sibling `QuoteMark`) or a list-indent on a nested fence's
- *  body lines sits OUTSIDE CodeText — so a nested block's payload is the code,
- *  not the `>`/indent structure, with no per-line slicing here. CodeText is also
- *  bounded by the real close-fence token, so (unlike a `node.to`-derived span) it
- *  cannot overshoot a trailing line (quoll-lezer-table-to-overshoots-trailing-line).
+ *  The body is built per line within each CodeText child (which can span lines).
+ *  Lezer excludes each line's container prefix, but also drops the leftover
+ *  columns of a quote-padding tab. For a directly blockquote-nested fence we
+ *  reconstruct that residual indentation from CodeText's start column minus
+ *  the quote's content column. The fence indent consumes this residual first,
+ *  then leading spaces in CodeText; any residual left is prepended as spaces.
+ *  CodeText is bounded by the real close-fence token, so (unlike a
+ *  `node.to`-derived span) it cannot overshoot a trailing line
+ *  (quoll-lezer-table-to-overshoots-trailing-line).
  *
  *  Fence-indent strip: CommonMark removes the open fence's own indentation from
  *  every body line. Lezer leaves that indentation inside CodeText for a top-level
@@ -127,9 +108,29 @@ function fenceIndentToStrip(doc: Text, node: SyntaxNode): number {
  *  indented list-fence's inner indent into the continuation margin. */
 export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string {
   const doc = state.doc;
+  const fenceIndent = fenceIndentToStrip(doc, node);
+  const quoted = node.parent?.name === "Blockquote";
   let body = "";
   for (const codeText of node.getChildren("CodeText")) {
-    body += doc.sliceString(codeText.from, codeText.to);
+    let residual = 0;
+    if (quoted) {
+      const line = doc.lineAt(codeText.from);
+      const offset = codeText.from - line.from;
+      residual = Math.max(
+        0,
+        countColumn(line.text, 4, offset) - blockquoteContentColumn(line.text, offset)
+      );
+    }
+    body += doc
+      .sliceString(codeText.from, codeText.to)
+      .split("\n")
+      .map((segment, index) =>
+        index === 0
+          ? " ".repeat(Math.max(0, residual - fenceIndent)) +
+            stripLeadingSpaces(segment, Math.max(0, fenceIndent - residual))
+          : stripLeadingSpaces(segment, fenceIndent)
+      )
+      .join("\n");
   }
   // An UNCLOSED fence (one CodeMark — the open fence runs to EOF) ends its last
   // CodeText with the document's terminating newline, which a CLOSED fence's
@@ -141,18 +142,7 @@ export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string
   if (node.getChildren("CodeMark").length < 2 && body.endsWith("\n")) {
     body = body.slice(0, -1);
   }
-  // Strip the open fence's own indentation from each body line (CommonMark). The
-  // amount is container-dependent (see fenceIndentToStrip) and measured on the
-  // OPEN line, so a bare-`>`/blank body line can't skew it. 0 → no-op (the common
-  // unindented fence, and every list-nested fence).
-  const fenceIndent = fenceIndentToStrip(doc, node);
-  if (fenceIndent === 0) {
-    return body;
-  }
-  return body
-    .split("\n")
-    .map((line) => stripLeadingSpaces(line, fenceIndent))
-    .join("\n");
+  return body;
 }
 
 /** The current copy payload of the fenced block whose OPEN line begins at

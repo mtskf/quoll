@@ -304,8 +304,11 @@ describe("blockquote reveal provider", () => {
     // The outer quote's content is column 2 (`>` plus the tab's first column),
     // the list item's content column 6, so the body row keeps 4 columns of
     // list padding before the inner quote.
-    const doc = ">\t- > ~~~\n>     > body\n>     > ~~~\n\nparagraph";
+    const doc = ">\t- > ~~~\n>      > body\n>      > ~~~\n\nparagraph";
     expect(renderedLine(doc, "body")).toBe("    body");
+    expect(renderedLine("> x\n>\t- > ~~~\n>     > body\n>     > ~~~\n\nparagraph", "body")).toBe(
+      "    body"
+    );
   });
 
   it("a quote OPENER's TAB leaving 3 columns opens a paragraph, not code", () => {
