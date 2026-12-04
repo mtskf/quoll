@@ -3,7 +3,11 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { blockquoteReveal } from "../../../src/webview/cm/decorations/blockquote-reveal.js";
-import type { BuildContext } from "../../../src/webview/cm/decorations/types.js";
+import { syntaxRevealProviders } from "../../../src/webview/cm/decorations/index.js";
+import type {
+  BuildContext,
+  DecorationProvider,
+} from "../../../src/webview/cm/decorations/types.js";
 import { fullTree } from "../helpers/full-tree.js";
 
 function ctx(
@@ -71,29 +75,27 @@ describe("blockquote reveal provider", () => {
     expect(ranges[0]?.to).toBe(3); // `>` + 2 spaces
   });
 
-  // Code inside a quote: the whitespace after the delimiter is the code's own
-  // indentation, so HIDE takes only `>` plus ONE delimiter space. Asserted on
-  // the rendered text (doc minus every HIDE range), line by line.
-  function renderedLines(doc: string): string[] {
-    const caret = doc.length; // caret on the trailing paragraph line
-    const set = blockquoteReveal.build(ctx(doc, EditorSelection.single(caret)));
+  // Code inside a quote: every quote mark on a code row hides only its
+  // delimiter, so the row renders exactly as it does with that quote removed.
+  // Asserted on the rendered text (doc minus every HIDE range), line by line.
+  function renderedLines(
+    doc: string,
+    caret = doc.length, // default: on the trailing paragraph line
+    providers: readonly DecorationProvider[] = [blockquoteReveal]
+  ): string[] {
+    const c = ctx(doc, EditorSelection.single(caret));
+    const hides = providers
+      .flatMap((p) => tagsOf(p.build(c)))
+      .filter((t) => t.kind === "replace")
+      .sort((x, y) => x.from - y.from);
     let shown = "";
     let pos = 0;
-    for (const r of tagsOf(set)) {
-      expect(r.kind).toBe("replace");
-      shown += doc.slice(pos, r.from);
-      pos = r.to;
+    for (const r of hides) {
+      shown += doc.slice(pos, Math.max(pos, r.from));
+      pos = Math.max(pos, r.to);
     }
     shown += doc.slice(pos);
     return shown.split("\n");
-  }
-
-  function renderedLineAt(doc: string, index: number): string {
-    const line = renderedLines(doc)[index];
-    if (line === undefined) {
-      throw new Error(`no rendered line ${index}`);
-    }
-    return line;
   }
 
   function renderedLine(doc: string, lineText: string): string {
@@ -102,6 +104,14 @@ describe("blockquote reveal provider", () => {
       throw new Error(`no rendered line contains ${lineText}`);
     }
     return line;
+  }
+
+  /** The same document with the OUTERMOST quote (`>` + one space) removed. */
+  function unquoted(doc: string): string {
+    return doc
+      .split("\n")
+      .map((l) => l.replace(/^> ?/, ""))
+      .join("\n");
   }
 
   it("HIDE in a quoted FENCED code block keeps the code's indentation", () => {
@@ -118,12 +128,22 @@ describe("blockquote reveal provider", () => {
     expect(renderedLine(doc, "return 1")).toBe("        return 1");
   });
 
-  it("HIDE in NESTED quoted code absorbs the gap between quote marks, not the code's indentation", () => {
-    // The outer mark's whitespace up to the inner `>` is quote structure
-    // (any width); only the innermost mark is limited to its delimiter.
+  it("HIDE in NESTED quoted code hides each delimiter and keeps the rest of the row", () => {
+    // The 2 spaces before the inner `>` stay, as they do with the outer
+    // quote removed (`  >     return 1`).
     const doc = "> > ```\n> > def f():\n>   >     return 1\n> > ```\n\nparagraph";
     expect(renderedLine(doc, "def f():")).toBe("def f():");
-    expect(renderedLine(doc, "return 1")).toBe("    return 1");
+    expect(renderedLine(doc, "return 1")).toBe("      return 1");
+    expect(renderedLines(doc)).toEqual(renderedLines(unquoted(doc)));
+  });
+
+  it("HIDE keeps a list's padding between nested quotes on code rows (fenced and indented)", () => {
+    const fenced = "> - item\n>   > ```\n>   >   code\n>   > ```\n\nparagraph";
+    expect(renderedLine(fenced, "code")).toBe("    code");
+    expect(renderedLines(fenced)).toEqual(renderedLines(unquoted(fenced)));
+    const indented = "> - item\n>\n>   >     code\n\nparagraph";
+    expect(renderedLine(indented, "code")).toBe("      code");
+    expect(renderedLines(indented)).toEqual(renderedLines(unquoted(indented)));
   });
 
   it("HIDE keeps a TAB that the quote OPENER leaves as code indentation", () => {
@@ -149,10 +169,30 @@ describe("blockquote reveal provider", () => {
   it("HIDE in a quoted LIST's fenced code hides only the quote delimiter", () => {
     // The list padding stays, exactly as an unquoted list's code renders.
     const doc = "> - item\n>   ```\n>   def f():\n>       return 1\n>   ```\n\nparagraph";
-    expect(renderedLineAt(doc, 1)).toBe("  ```");
-    expect(renderedLine(doc, "def f():")).toBe("  def f():");
-    expect(renderedLine(doc, "return 1")).toBe("      return 1");
-    expect(renderedLineAt(doc, 4)).toBe("  ```");
+    expect(renderedLines(doc).slice(1, 5)).toEqual([
+      "  ```",
+      "  def f():",
+      "      return 1",
+      "  ```",
+    ]);
+    expect(renderedLines(doc)).toEqual(renderedLines(unquoted(doc)));
+  });
+
+  it("with the caret in the body, every registered provider reveals the fences at their unquoted columns", () => {
+    // Equal and unequal fence indentation, through the full reveal registry:
+    // both fences reveal, and each visible fence row (rows 0 and 2) matches
+    // the same document with the quote removed.
+    for (const doc of [
+      ">   ```\n>   code\n>   ```\n\nparagraph",
+      ">   ```\n>   code\n> ```\n\nparagraph",
+    ]) {
+      const bare = unquoted(doc);
+      const quotedRows = renderedLines(doc, doc.indexOf("code"), syntaxRevealProviders);
+      const bareRows = renderedLines(bare, bare.indexOf("code"), syntaxRevealProviders);
+      expect(quotedRows[0]).toContain("```");
+      expect(quotedRows[2]).toContain("```");
+      expect([quotedRows[0], quotedRows[2]]).toEqual([bareRows[0], bareRows[2]]);
+    }
   });
 
   it("REVEAL: mark range covers only `>` (NOT trailing space) when caret on the line", () => {

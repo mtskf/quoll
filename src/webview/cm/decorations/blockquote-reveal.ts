@@ -9,10 +9,11 @@
 //     whitespace) — review fix #5 absorbs ALL consecutive space/tab
 //     characters (Codex H1) so `>\tquote` and `>  quote` also hide
 //     cleanly, not just the single-space `> quote`.
-//     EXCEPT for the innermost mark on a row of quoted code (fence rows
-//     included): there HIDE stops at the delimiter the parser consumed, so
-//     the rest of the row (code indentation, fence indentation, list
-//     padding) renders exactly as the same code does unquoted.
+//     EXCEPT on a row of quoted code (fence rows included): there every
+//     mark hides only the delimiter the parser consumed, so the rest of the
+//     row (code and fence indentation, list padding, the indent before a
+//     nested `>`) renders exactly as the same row does with that quote
+//     removed.
 //   - REVEAL = Decoration.mark over [mark.from, mark.to) with the
 //     "quoll-syntax-reveal" class.
 //
@@ -20,9 +21,9 @@
 // is decorated independently against the same line range — they share
 // the reveal/hide decision because they share the line.
 
-import { type EditorState, RangeSetBuilder } from "@codemirror/state";
+import { type EditorState, type Line, RangeSetBuilder } from "@codemirror/state";
 import type { Decoration } from "@codemirror/view";
-import type { SyntaxNode } from "@lezer/common";
+import type { SyntaxNode, Tree } from "@lezer/common";
 
 import { absorbStructuralWhitespace, HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
 import type { DecorationProvider } from "./types.js";
@@ -37,25 +38,17 @@ function delimiterEnd(state: EditorState, mark: SyntaxNode): number {
   return next === " " || (next === "\t" && !isOpener) ? mark.to + 1 : mark.to;
 }
 
-/** HIDE end for a QuoteMark. Whitespace after the mark is quote structure
- *  (absorbed) unless the mark is the innermost one on a row of quoted code:
- *  body and closing-fence rows put the mark inside the FencedCode /
- *  CodeBlock node, and a block's first row (fence opener or indented code)
- *  has that node as next sibling. An outer mark followed by another
- *  QuoteMark on the same line still absorbs the gap up to it. */
-function hideEnd(state: EditorState, mark: SyntaxNode): number {
-  const parent = mark.parent?.name;
-  const next = mark.nextSibling;
-  const inCode =
-    parent === "FencedCode" ||
-    parent === "CodeBlock" ||
-    next?.name === "FencedCode" ||
-    next?.name === "CodeBlock";
-  const lineEnd = state.doc.lineAt(mark.from).to;
-  const outerMark = next?.name === "QuoteMark" && next.from <= lineEnd;
-  return inCode && !outerMark
-    ? delimiterEnd(state, mark)
-    : absorbStructuralWhitespace(state, mark.to);
+/** True when the line's content belongs to a code block: resolving the
+ *  line end lands inside a FencedCode (opener, body or closing fence) or an
+ *  indented CodeBlock. It depends only on the line, so every quote mark on
+ *  the row gets the same answer. */
+function isCodeRow(tree: Tree, line: Line): boolean {
+  for (let n: SyntaxNode | null = tree.resolveInner(line.to, -1); n; n = n.parent) {
+    if (n.name === "FencedCode" || n.name === "CodeBlock") {
+      return true;
+    }
+  }
+  return false;
 }
 
 export const blockquoteReveal: DecorationProvider = {
@@ -74,7 +67,10 @@ export const blockquoteReveal: DecorationProvider = {
           if (revealed) {
             builder.add(node.from, node.to, REVEAL_MARK);
           } else {
-            builder.add(node.from, hideEnd(ctx.state, node.node), HIDE);
+            const hideTo = isCodeRow(ctx.tree, line)
+              ? delimiterEnd(ctx.state, node.node)
+              : absorbStructuralWhitespace(ctx.state, node.to);
+            builder.add(node.from, hideTo, HIDE);
           }
         },
       });
