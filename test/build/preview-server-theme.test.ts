@@ -27,15 +27,17 @@
 // The .mjs import below is untyped, so it carries a line-scoped
 // `@ts-expect-error`; everything this file itself authors stays checked by
 // `test/build/tsconfig.json` under `pnpm compile`.
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // @ts-expect-error — plain .mjs with no bundled types; vitest transpiles it.
 import * as previewServer from "../../scripts/preview/serve.mjs";
 import { PROTOCOL_VERSION } from "../../src/shared/protocol.js";
 
-const { createPreviewServer, PREVIEW_PROTOCOL_VERSION } = previewServer;
+const { createPreviewServer, listenPreview, PREVIEW_HOST, PREVIEW_PROTOCOL_VERSION } =
+  previewServer;
 
 // The <body> stamps a real VS Code webview host applies, restated here as
 // literals ON PURPOSE: importing bodyThemeAttrs would make this assertion
@@ -63,8 +65,8 @@ afterEach(async () => {
   }
 });
 
-/** Boot the preview server on an ephemeral port and fetch one rendered instance. */
-async function fetchInstance(override: Record<string, unknown>) {
+/** Boot the preview server on an ephemeral port and fetch one route (default: the first instance). */
+async function fetchInstance(override: Record<string, unknown>, path = "/instance?v=0") {
   const server = createPreviewServer({ override });
   open = server;
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
@@ -72,7 +74,7 @@ async function fetchInstance(override: Record<string, unknown>) {
   if (!address || typeof address === "string") {
     throw new Error("no ephemeral port");
   }
-  const res = await fetch(`http://127.0.0.1:${address.port}/instance?v=0`);
+  const res = await fetch(`http://127.0.0.1:${address.port}${path}`);
   return { status: res.status, body: await res.text() };
 }
 
@@ -167,5 +169,180 @@ describe("preview server — the seed carries the current protocol and a wire eo
     const { status, body } = await fetchInstance({ eol: "cr", content: "a" });
     expect(status).toBe(500);
     expect(body).toContain('unknown eol "cr"');
+  });
+});
+
+// Dev-only hardening (REV-20261203-13): the harness serves the working tree's
+// bundle and fixtures, so it must stay on loopback like its two importers
+// (visual-smoke / a11y-probe), and an error page must not hand out stack traces.
+describe("preview server — loopback bind and a stack-free 500", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("an error 500 carries only the message; the full error goes to the terminal", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { status, body } = await fetchInstance({ theme: "drak", content: "# hi\n" });
+
+    expect(status).toBe(500);
+    expect(logged).toHaveBeenCalledTimes(1);
+    const err = logged.mock.calls[0]?.[0];
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).stack).toMatch(/\n\s+at /);
+    expect(body).toBe(`Preview error: ${(err as Error).message}`);
+    expect(body).toContain('unknown theme "drak"');
+  });
+
+  it("a render that throws after the config loads still answers a message-only 500", async () => {
+    // A label whose coercion throws fails inside renderInstance — after loadConfig
+    // succeeded, which is where a premature writeHead(200) used to sit.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const label = {
+      toString() {
+        throw new Error("render boom");
+      },
+    };
+    const { status, body } = await fetchInstance({ content: "# hi\n", variations: [{ label }] });
+
+    expect(status).toBe(500);
+    expect(body).toBe("Preview error: render boom");
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
+
+  it("the compare grid (/) also renders before its 200, so a render throw is a message-only 500", async () => {
+    // Two variations route "/" to renderGrid; the second label throws while the grid
+    // escapes it.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const label = {
+      toString() {
+        throw new Error("grid boom");
+      },
+    };
+    const { status, body } = await fetchInstance(
+      { content: "# hi\n", variations: [{ label: "ok" }, { label }] },
+      "/"
+    );
+
+    expect(status).toBe(500);
+    expect(body).toBe("Preview error: grid boom");
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
+
+  it("listenPreview binds 127.0.0.1 on the first attempt", async () => {
+    const server = createPreviewServer({ override: { content: "# hi\n" } });
+    open = server;
+    const port = await listenPreview(server, 0, 0);
+    const address = server.address() as AddressInfo;
+    expect(PREVIEW_HOST).toBe("127.0.0.1");
+    expect(address.address).toBe("127.0.0.1");
+    expect(port).toBe(address.port);
+  });
+
+  describe("listenPreview's retry contract, driven by a stubbed listen()", () => {
+    // Deterministic: listen() never binds, it records the (port, host) asked for and
+    // emits the scripted error on a later macrotask, as a real failed bind does (a
+    // macrotask, not nextTick, so a runaway retry loop still lets the test time out).
+    function stubListen(server: Server, code: string) {
+      const calls: [unknown, unknown][] = [];
+      vi.spyOn(server, "listen").mockImplementation(((port: unknown, host: unknown) => {
+        calls.push([port, host]);
+        setImmediate(() => server.emit("error", Object.assign(new Error(code), { code })));
+        return server;
+      }) as unknown as Server["listen"]);
+      return calls;
+    }
+
+    it("steps exactly one port per collision on 127.0.0.1 and stops after the budget", async () => {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      const before = { e: server.listenerCount("error"), l: server.listenerCount("listening") };
+      const calls = stubListen(server, "EADDRINUSE");
+
+      await expect(listenPreview(server, 5000, 2)).rejects.toMatchObject({ code: "EADDRINUSE" });
+      expect(calls).toEqual([
+        [5000, "127.0.0.1"],
+        [5001, "127.0.0.1"],
+        [5002, "127.0.0.1"],
+      ]);
+      expect({ e: server.listenerCount("error"), l: server.listenerCount("listening") }).toEqual(
+        before
+      );
+    });
+
+    it("rejects an emitted non-EADDRINUSE error on the first attempt, with retries left", async () => {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      const before = { e: server.listenerCount("error"), l: server.listenerCount("listening") };
+      const calls = stubListen(server, "EACCES");
+
+      await expect(listenPreview(server, 5000, 10)).rejects.toMatchObject({ code: "EACCES" });
+      expect(calls).toEqual([[5000, "127.0.0.1"]]);
+      expect({ e: server.listenerCount("error"), l: server.listenerCount("listening") }).toEqual(
+        before
+      );
+    });
+  });
+
+  describe("with a loopback port held busy", () => {
+    let blocker: Server;
+    let busy: number;
+
+    beforeEach(async () => {
+      blocker = createServer();
+      await new Promise<void>((ready) => blocker.listen(0, "127.0.0.1", ready));
+      busy = (blocker.address() as AddressInfo).port;
+    });
+
+    afterEach(async () => {
+      await new Promise<void>((done) => blocker.close(() => done()));
+    });
+
+    const listenerCounts = (server: Server) => ({
+      error: server.listenerCount("error"),
+      listening: server.listenerCount("listening"),
+    });
+
+    it("retries on the same host and leaves no attempt listeners behind", async () => {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      open = server;
+      const before = listenerCounts(server);
+      // Snapshot the counts as each attempt calls listen(): exactly ONE attempt's
+      // pair may be attached then. A failed attempt that kept its listening callback
+      // would show up here on the retry, even though a later success could clean it.
+      const atListen: ReturnType<typeof listenerCounts>[] = [];
+      const realListen = server.listen.bind(server);
+      vi.spyOn(server, "listen").mockImplementation(((...args: Parameters<Server["listen"]>) => {
+        atListen.push(listenerCounts(server));
+        return realListen(...args);
+      }) as Server["listen"]);
+
+      const port = await listenPreview(server, busy, 10);
+      const address = server.address() as AddressInfo;
+      expect(address.address).toBe("127.0.0.1");
+      expect(port).toBe(address.port);
+      expect(port).toBeGreaterThan(busy);
+      expect(atListen.length).toBeGreaterThanOrEqual(2);
+      for (const counts of atListen) {
+        expect(counts).toEqual({ error: before.error + 1, listening: before.listening + 1 });
+      }
+      expect(listenerCounts(server)).toEqual(before);
+    });
+
+    it("rejects with EADDRINUSE once retries run out, leaving no listeners", async () => {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      const before = listenerCounts(server);
+      await expect(listenPreview(server, busy, 0)).rejects.toMatchObject({ code: "EADDRINUSE" });
+      expect(server.listening).toBe(false);
+      expect(listenerCounts(server)).toEqual(before);
+    });
+
+    it("rejects a non-retryable listen error without retrying, leaving no listeners", async () => {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      const before = listenerCounts(server);
+      // An out-of-range port makes listen() throw synchronously (ERR_SOCKET_BAD_PORT).
+      await expect(listenPreview(server, 70000, 10)).rejects.toMatchObject({
+        code: "ERR_SOCKET_BAD_PORT",
+      });
+      expect(server.listening).toBe(false);
+      expect(listenerCounts(server)).toEqual(before);
+    });
   });
 });

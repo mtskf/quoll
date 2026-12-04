@@ -40,6 +40,10 @@ const PREVIEW_EOLS = { lf: "\n", crlf: "\r\n" };
 
 const DEFAULT_PORT = 4599;
 const PORT_RETRIES = 10;
+// Loopback only: the server hands out the working tree's bundle and any doc it
+// is pointed at, so it must not be reachable from the LAN. Same host as the
+// visual-smoke / a11y-probe importers, and the printed URL names it verbatim.
+export const PREVIEW_HOST = "127.0.0.1";
 
 function parseArgs(argv) {
   const opts = {
@@ -311,8 +315,9 @@ export function createPreviewServer(opts) {
       if (pathname === "/") {
         const cfg = await loadConfig(opts);
         if (cfg.variations.length > 1) {
+          const html = renderGrid(cfg);
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-          res.end(renderGrid(cfg));
+          res.end(html);
         } else {
           res.writeHead(302, { Location: "/instance?v=0" });
           res.end();
@@ -326,8 +331,11 @@ export function createPreviewServer(opts) {
         const index = Number.isInteger(raw)
           ? Math.min(Math.max(raw, 0), cfg.variations.length - 1)
           : 0;
+        // Render BEFORE writeHead: a throw after the 200 is on the wire would make
+        // the catch's writeHead(500) itself throw ERR_HTTP_HEADERS_SENT.
+        const html = await renderInstance(cfg, index);
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(await renderInstance(cfg, index));
+        res.end(html);
         return;
       }
 
@@ -339,23 +347,45 @@ export function createPreviewServer(opts) {
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("Not found");
     } catch (err) {
+      // The stack goes to the terminal that started the server, never to the
+      // client: the page shows only the message (e.g. `unknown theme "drak"`).
+      console.error(err);
       res.writeHead(500, { "Content-Type": "text/plain" });
-      res.end(`Preview error: ${err instanceof Error ? err.stack : String(err)}`);
+      res.end(`Preview error: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
 }
 
-function listen(server, port, retriesLeft) {
-  server.once("error", (err) => {
-    if (err.code === "EADDRINUSE" && retriesLeft > 0) {
-      listen(server, port + 1, retriesLeft - 1);
-    } else {
-      console.error(err);
-      process.exit(1);
+// Listen on PREVIEW_HOST, stepping to the next port on EADDRINUSE (every retry on
+// the same host). Resolves with the bound port; rejects on any other error or once
+// the retries run out. Each attempt removes BOTH of its listeners whichever way it
+// ends, so retries never pile stale callbacks onto the server.
+export function listenPreview(server, port, retriesLeft) {
+  return new Promise((resolvePort, reject) => {
+    const detach = () => {
+      server.off("error", onError);
+      server.off("listening", onListening);
+    };
+    function onListening() {
+      detach();
+      resolvePort(server.address().port);
     }
-  });
-  server.listen(port, () => {
-    console.log(`\n  Quoll preview → http://localhost:${port}/\n`);
+    function onError(err) {
+      detach();
+      if (err.code === "EADDRINUSE" && retriesLeft > 0) {
+        listenPreview(server, port + 1, retriesLeft - 1).then(resolvePort, reject);
+      } else {
+        reject(err);
+      }
+    }
+    server.on("error", onError);
+    server.on("listening", onListening);
+    try {
+      server.listen(port, PREVIEW_HOST);
+    } catch (err) {
+      detach();
+      reject(err);
+    }
   });
 }
 
@@ -379,7 +409,8 @@ async function main() {
     process.exit(1);
   }
 
-  listen(createPreviewServer(opts), opts.port, PORT_RETRIES);
+  const port = await listenPreview(createPreviewServer(opts), opts.port, PORT_RETRIES);
+  console.log(`\n  Quoll preview → http://${PREVIEW_HOST}:${port}/\n`);
 }
 
 // Entrypoint guard: only start a server when run directly (`pnpm preview` /
