@@ -191,9 +191,10 @@ describe("fencedCodeBody", () => {
     expect(`${fencedCodeBody(state, node)}\n`).toBe(body);
   });
   it.each([
+    ["  ~~~\n  x\n  ", "x\n\n", "x\n"],
     [">\t~~~\n> x\n>\t\noutside", "x\n\n", "x\n"],
     ["> ~~~\n> x\n", "x\n", "x"],
-  ])("preserves real body rows in an unclosed quoted fence: %j", (doc, literal, payload) => {
+  ])("preserves real body rows in an unclosed fence: %j", (doc, literal, payload) => {
     expect(codeLiterals(doc)).toEqual([literal]);
     const { state, node } = firstFencedCode(doc);
     expect(fencedCodeBody(state, node)).toBe(payload);

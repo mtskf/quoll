@@ -147,17 +147,18 @@ export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string
     }
     body = lines.join("\n");
   } else {
+    let rawText = "";
     for (const codeText of codeTexts) {
-      body += doc
-        .sliceString(codeText.from, codeText.to)
+      rawText = doc.sliceString(codeText.from, codeText.to);
+      body += rawText
         .split("\n")
         .map((segment) => stripLeadingSpaces(segment, fenceIndent))
         .join("\n");
     }
-    // Unclosed CodeText can include the document's terminating newline. Drop
-    // that synthetic row; quoted bodies already exclude the final empty document
-    // line above and must retain real blank rows when the quote ends implicitly.
-    if (!closeMark && body.endsWith("\n")) {
+    // Drop the synthetic row only when the last raw CodeText includes the
+    // document's terminating newline; stripping indent can expose a real blank
+    // row. Quoted bodies already exclude the final empty document line above.
+    if (!closeMark && rawText.endsWith("\n")) {
       body = body.slice(0, -1);
     }
   }
