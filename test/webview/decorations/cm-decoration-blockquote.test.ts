@@ -1,6 +1,7 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
+import { TreeBuffer } from "@lezer/common";
 import { describe, expect, it } from "vitest";
 import { blockquoteReveal } from "../../../src/webview/cm/decorations/blockquote-reveal.js";
 import { syntaxRevealProviders } from "../../../src/webview/cm/decorations/index.js";
@@ -202,10 +203,29 @@ describe("blockquote reveal provider", () => {
   });
 
   it("HIDE on a deeply nested code row grows linearly with the nesting depth", () => {
-    // Count syntax-tree resolutions (resolve + resolveInner) for one caret-off
-    // build of a single body row with N nested quotes; doubling N must
-    // roughly double the work.
-    const resolutions = (depth: number): number => {
+    // Count the child entries Lezer's TreeBuffer.findChild inspects during the
+    // first caret-off build (fresh tree) of a single body row with N nested
+    // quotes; doubling N must roughly double that work, not quadruple it.
+    // `findChild` is @internal in @lezer/common, hence the narrow cast; the
+    // `> 0` check below fails loudly if an upgrade renames it.
+    type FindChild = (
+      this: TreeBuffer,
+      start: number,
+      end: number,
+      dir: number,
+      pos: number,
+      side: number
+    ) => number;
+    const proto = TreeBuffer.prototype as unknown as { findChild: FindChild };
+    const findChild = proto.findChild;
+    let inspected = 0;
+    proto.findChild = function (start, end, dir, pos, side) {
+      for (let i = start; i !== end; i = this.buffer[i + 3] ?? end) {
+        inspected += 1;
+      }
+      return findChild.call(this, start, end, dir, pos, side);
+    };
+    const work = (depth: number): number => {
       const q = "> ".repeat(depth);
       const doc = `${q}\`\`\`\n${q}code\n${q}\`\`\`\n\nparagraph`;
       const body = doc.indexOf("\n") + 1;
@@ -213,22 +233,18 @@ describe("blockquote reveal provider", () => {
         from: body,
         to: body + q.length + 4,
       });
-      let calls = 0;
-      const resolveInner = c.tree.resolveInner.bind(c.tree);
-      const resolve = c.tree.resolve.bind(c.tree);
-      c.tree.resolveInner = (pos: number, side?: -1 | 0 | 1) => {
-        calls += 1;
-        return resolveInner(pos, side);
-      };
-      c.tree.resolve = (pos: number, side?: -1 | 0 | 1) => {
-        calls += 1;
-        return resolve(pos, side);
-      };
+      inspected = 0;
       const hides = tagsOf(blockquoteReveal.build(c)).filter((t) => t.kind === "replace");
       expect(hides).toHaveLength(depth);
-      return calls;
+      return inspected;
     };
-    expect(resolutions(64)).toBeLessThanOrEqual(2.5 * resolutions(32));
+    try {
+      const small = work(32);
+      expect(small).toBeGreaterThan(0);
+      expect(work(64)).toBeLessThanOrEqual(2.5 * small);
+    } finally {
+      proto.findChild = findChild;
+    }
   });
 
   it("HIDE on a single-quote code row reads no further than the quote, however deep the indent", () => {

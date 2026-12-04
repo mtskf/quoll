@@ -124,31 +124,43 @@ function codeRowQuotes(state: EditorState, tree: Tree, line: Line): number[] | n
   return innermostItem.map((item) => (item === null ? 0 : listPadding(state, tree, item)));
 }
 
+/** Nodes a code row's container prefix may hold before the code itself. */
+const PREFIX_NODES = new Set([
+  "QuoteMark",
+  "ListMark",
+  "Blockquote",
+  "ListItem",
+  "BulletList",
+  "OrderedList",
+  "FencedCode",
+  "CodeBlock",
+]);
+
 /** The first `depth` QuoteMarks of a row's container prefix, outer to inner.
- *  Walks the row once from its start: whitespace, quote marks and list
- *  markers make up the prefix; the walk stops at the first other character
- *  or once `depth` marks are found, so it never reads the code's own
- *  indentation. `tree.resolve` (not `resolveInner`) climbs only from the
- *  previous, adjacent node, keeping each step O(1) amortised: QuoteMarks and
- *  ListMarks live in the Markdown tree, never in a mounted code tree. */
+ *  One TreeCursor walk in document order from the row's first non-space
+ *  character: it passes through containers, collects quote marks, and stops
+ *  at the first other node (the code, a fence mark), at the line end, or once
+ *  `depth` marks are found, so it never reads the code's own indentation.
+ *  `next()` steps to the following sibling or child directly, so the walk is
+ *  linear in the prefix and independent of the enclosing block's size. */
 function prefixQuoteMarks(state: EditorState, tree: Tree, line: Line, depth: number): SyntaxNode[] {
   const marks: SyntaxNode[] = [];
-  let pos = line.from;
-  while (pos < line.to && marks.length < depth) {
-    const ch = state.doc.sliceString(pos, pos + 1);
-    if (ch === " " || ch === "\t") {
-      pos += 1;
-      continue;
-    }
-    const node = tree.resolve(pos, 1);
-    if (node.from !== pos || (node.name !== "QuoteMark" && node.name !== "ListMark")) {
+  const start = absorbStructuralWhitespace(state, line.from);
+  if (depth === 0 || start >= line.to) {
+    return marks;
+  }
+  const cursor = tree.cursorAt(start, 1);
+  do {
+    // A node outside the row (a container begun on an earlier line, or the
+    // next line) or one that is not prefix syntax ends the walk; marks it
+    // did not reach fall back to their delimiter.
+    if (cursor.from < line.from || cursor.from >= line.to || !PREFIX_NODES.has(cursor.name)) {
       break;
     }
-    if (node.name === "QuoteMark") {
-      marks.push(node);
+    if (cursor.name === "QuoteMark") {
+      marks.push(cursor.node);
     }
-    pos = node.to;
-  }
+  } while (marks.length < depth && cursor.next());
   return marks;
 }
 
