@@ -391,9 +391,10 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     ['[t](u "a\nb")\n\np', "t\n\n\np"],
     ['[t](u\n"x"\n)\n\np', "t\n\n\n\np"],
     ['> [t](u "a\n> b")\n\np', "> t\n> \n\np"],
-    ["[t](u \n  )\n\np", "t\n\n\np"],
+    // A row's leading indentation stays; the padding after the URL goes.
+    ["[t](u \n  )\n\np", "t\n  \n\np"],
     // An indented `>` inside the title is title text, not a quote mark.
-    ['[t](u "a\n    > b")\n\np', "t\n\n\np"],
+    ['[t](u "a\n    > b")\n\np', "t\n    \n\np"],
   ])("hides the title row by row while the caret is outside: %j", (doc, shown) => {
     expect(rendered(doc, doc.length)).toBe(shown);
     const decos = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(doc.length))));
@@ -430,15 +431,16 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     ]);
   });
   it("keeps a row's quote mark when the visible range starts mid-row", () => {
-    // Near the end of a long quoted title, the viewport opens inside a row:
-    // that row's `> ` must still be found, so its hide starts after it.
+    // Near the end of a long quoted title, the viewport opens inside a row,
+    // past its `> `: the hide starts where the viewport does, never on the
+    // quote mark the walk did not reach.
     const doc = `> [t](u "a${"\n> abcd".repeat(10_000)}")\n\np`;
     const base = ctx(doc, EditorSelection.single(doc.length));
     const row = base.state.doc.line(9_999);
     const hides = decosOf(
       linkReveal.build({ ...base, visibleRanges: [{ from: row.from + 3, to: row.to }] })
     ).filter((d) => d.kind === "hide");
-    expect(hides).toEqual([{ from: row.from + 2, to: row.to, kind: "hide", class: undefined }]);
+    expect(hides).toEqual([{ from: row.from + 3, to: row.to, kind: "hide", class: undefined }]);
   });
   it("keeps a row's quote mark when the visible range ends before it", () => {
     // The viewport ends in the indentation before a continuation row's `>`.
@@ -456,7 +458,20 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     const doc = `${"[a](b) ".repeat(1_000)}END`;
     const base = ctx(doc, EditorSelection.single(0));
     const slice = vi.spyOn(base.state.doc, "sliceString");
+    // Count the syntax nodes the provider's walk enters.
+    let entered = 0;
+    const iterate = base.tree.iterate.bind(base.tree);
+    vi.spyOn(base.tree, "iterate").mockImplementation((spec) =>
+      iterate({
+        ...spec,
+        enter: (node) => {
+          entered += 1;
+          return spec.enter(node);
+        },
+      })
+    );
     linkReveal.build({ ...base, visibleRanges: [{ from: doc.length - 3, to: doc.length }] });
     expect(slice.mock.calls.length).toBeLessThan(10);
+    expect(entered).toBeLessThan(10);
   });
 });

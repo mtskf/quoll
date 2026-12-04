@@ -69,15 +69,21 @@ const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
 /** Hide the gap `[from, to)` between a link's destination and its closing `)`
  *  one row at a time. This provider runs in a ViewPlugin, where CodeMirror
  *  rejects a replace over a line break, so a title wrapped onto later lines
- *  (`[t](u\n"x")`) cannot go as one range. Each row keeps its line break, and
- *  a continuation row starts after its `>` quote marks and the whitespace they
- *  absorb: those belong to blockquote-reveal, which hides or reveals them by
- *  the caret's row, so this hide never overlaps its own. Only rows meeting
- *  `visible` are read. `quoteMarkEnds` is the ascending `to` of every
- *  QuoteMark the provider's walk met in `visible`: they come from that walk,
- *  not the Link's children, because Lezer nests a mark inside the deepest
- *  element spanning it, so a newline inside the title puts it under
- *  `LinkTitle`. */
+ *  (`[t](u\n"x")`) cannot go as one range. Each row keeps its line break and
+ *  its leading indentation, and a continuation row starts after its `>` quote
+ *  marks and the whitespace they absorb: those belong to blockquote-reveal,
+ *  which hides or reveals them by the caret's row.
+ *
+ *  Viewport-only: only rows meeting `visible` are read, and a hide never
+ *  starts before `visible.from`. `quoteMarkEnds` is the ascending `to` of every
+ *  QuoteMark the provider's walk touched in `visible` — from that walk, not
+ *  the Link's children, because Lezer nests a mark inside the deepest element
+ *  spanning it, so a newline inside the title puts it under `LinkTitle`. A
+ *  mark the walk did not touch lies wholly outside `visible`, so this hide
+ *  never covers one: before `visible.from` the clamp starts the hide past it,
+ *  and after `visible.to` a hide starting at it is dropped by `emit`. The one
+ *  shared span is a viewport opening inside the whitespace after such a mark,
+ *  which both providers hide while the link is hidden. */
 function hideTitleGap(
   state: BuildContext["state"],
   from: number,
@@ -95,13 +101,13 @@ function hideTitleGap(
   const last = state.doc.lineAt(hi).number;
   for (let n = state.doc.lineAt(lo).number; n <= last; n++) {
     const line = state.doc.line(n);
-    let start = Math.max(from, line.from);
+    let start = from > line.from ? from : absorbStructuralWhitespace(state, line.from);
     for (; k < quoteMarkEnds.length && quoteMarkEnds[k] <= line.to; k++) {
       if (quoteMarkEnds[k] > start) {
         start = absorbStructuralWhitespace(state, quoteMarkEnds[k]);
       }
     }
-    emit(start, Math.min(to, line.to), HIDE);
+    emit(Math.max(start, visible.from), Math.min(to, line.to), HIDE);
   }
 }
 
@@ -124,19 +130,14 @@ export const linkReveal: DecorationProvider = {
       const quoteMarkEnds: number[] = [];
       const titleGaps: Array<[from: number, to: number]> = [];
       ctx.tree.iterate({
-        // Whole rows, so the quote marks of a row the range only partly
-        // covers are still collected: hideTitleGap hides that row in full.
-        // (Clamped: tree.iterate tolerates a range past the end, lineAt does not.)
-        from: ctx.state.doc.lineAt(Math.min(range.from, ctx.state.doc.length)).from,
-        to: ctx.state.doc.lineAt(Math.min(range.to, ctx.state.doc.length)).to,
+        from: range.from,
+        to: range.to,
         enter: (node) => {
           if (node.name === "QuoteMark") {
             quoteMarkEnds.push(node.to);
             return;
           }
-          // A Link only the widened walk reaches is off screen: skip it before
-          // any source read (its children are still walked for quote marks).
-          if (node.name !== "Link" || node.to < range.from || node.from > range.to) {
+          if (node.name !== "Link") {
             return;
           }
           // Inline-form Link has a destination; reference-form does not.
