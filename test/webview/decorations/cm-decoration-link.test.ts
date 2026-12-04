@@ -454,6 +454,18 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     expect(hides.filter((d) => d.from < quoteEnd && d.to > row.from)).toEqual([]);
   });
 
+  it("reads no indentation past a viewport that ends inside it", () => {
+    const doc = `[t](u "a\n${" ".repeat(100_000)}b")\n\np`;
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const row = base.state.doc.line(2);
+    const slice = vi.spyOn(base.state.doc, "sliceString");
+    const hides = decosOf(
+      linkReveal.build({ ...base, visibleRanges: [{ from: row.from, to: row.from + 1 }] })
+    ).filter((d) => d.kind === "hide");
+    expect(hides).toEqual([]);
+    expect(slice.mock.calls.length).toBeLessThan(20);
+  });
+
   it("reads no source for a link off screen on a partly visible row", () => {
     const doc = `${"[a](b) ".repeat(1_000)}END`;
     const base = ctx(doc, EditorSelection.single(0));

@@ -57,7 +57,7 @@ import { isActionableLinkTarget, linkDestination, resolveLinkTarget } from "../l
 import { classifyLinkTarget } from "../link-target.js";
 import { buildSortedRangeSet } from "../sorted-range-set.js";
 
-import { absorbStructuralWhitespace, HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
+import { HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
 import type { BuildContext, DecorationProvider } from "./types.js";
 
 /** Marker applied to the link's inline content range while HIDDEN so the
@@ -101,14 +101,27 @@ function hideTitleGap(
   const last = state.doc.lineAt(hi).number;
   for (let n = state.doc.lineAt(lo).number; n <= last; n++) {
     const line = state.doc.line(n);
-    let start = from > line.from ? from : absorbStructuralWhitespace(state, line.from);
+    // Whitespace scans stop where nothing more could be shown, so a long
+    // indentation running off screen is not read.
+    const limit = Math.min(to, line.to, visible.to);
+    let start = from > line.from ? from : skipBlanks(state, line.from, limit);
     for (; k < quoteMarkEnds.length && quoteMarkEnds[k] <= line.to; k++) {
       if (quoteMarkEnds[k] > start) {
-        start = absorbStructuralWhitespace(state, quoteMarkEnds[k]);
+        start = skipBlanks(state, quoteMarkEnds[k], limit);
       }
     }
     emit(Math.max(start, visible.from), Math.min(to, line.to), HIDE);
   }
+}
+
+/** First position at or after `pos` that is not a space or tab, or `limit`
+ *  if the run reaches it (`pos` itself when already past it). */
+function skipBlanks(state: BuildContext["state"], pos: number, limit: number): number {
+  let p = pos;
+  while (p < limit && /[ \t]/.test(state.doc.sliceString(p, p + 1))) {
+    p += 1;
+  }
+  return p;
 }
 
 export const linkReveal: DecorationProvider = {
