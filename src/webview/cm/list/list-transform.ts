@@ -252,38 +252,133 @@ function shiftMarkerLine(state: EditorState, mark: SyntaxNode, delta: number): P
   return shift === null ? null : { from: shift.from, to: shift.to, insert: shift.insert };
 }
 
-/** True when a whitespace char at `col` on `codeText`'s line is still
- *  indentation the parser measures, so a tab there must keep its width (be
+/** The column where `box`'s content starts on the line holding `pos`, read
+ *  as CommonMark does: a Blockquote's content is past its own `>` on that line
+ *  plus one padding column. Lists only offset content, so a ListItem's content
+ *  sits as far past its nearest quote's (or the document's) content as it does
+ *  on its marker line. Null when the line lacks a quote's `>` (lazy) or the
+ *  chain holds anything else. */
+function containerContentColumn(state: EditorState, box: SyntaxNode, pos: number): number | null {
+  if (box.name !== "ListItem") {
+    return quoteContentColumn(state, box, pos);
+  }
+  const mark = listMarkOf(box);
+  let quote = box.parent;
+  while (quote !== null && quote.name !== "Blockquote" && quote.name !== "Document") {
+    if (quote.name !== "BulletList" && quote.name !== "OrderedList" && quote.name !== "ListItem") {
+      return null;
+    }
+    quote = quote.parent;
+  }
+  const here = quote && quoteContentColumn(state, quote, pos);
+  const there = quote && mark && quoteContentColumn(state, quote, mark.from);
+  if (mark === null || here === null || there === null) {
+    return null;
+  }
+  const markerLine = state.doc.lineAt(mark.from);
+  const own = contentColumnFromMarkerLine(
+    markerLine.text,
+    mark.to - markerLine.from,
+    state.tabSize
+  );
+  return here + own - there;
+}
+
+/** `containerContentColumn` for a Blockquote or the Document. */
+function quoteContentColumn(state: EditorState, box: SyntaxNode, pos: number): number | null {
+  if (box.name === "Document") {
+    return 0;
+  }
+  if (box.name !== "Blockquote") {
+    return null;
+  }
+  // Each enclosing quote puts one `>` in the line's prefix, outermost first.
+  let depth = 0;
+  for (let n: SyntaxNode | null = box; n !== null; n = n.parent) {
+    depth += n.name === "Blockquote" ? 1 : 0;
+  }
+  const line = state.doc.lineAt(pos);
+  const prefix = line.text.slice(0, pos - line.from);
+  let quote = -1;
+  for (let k = 0; k < depth; k++) {
+    quote = prefix.indexOf(">", quote + 1);
+    if (quote < 0) {
+      return null;
+    }
+  }
+  const padding = prefix[quote + 1] === " " || prefix[quote + 1] === "\t" ? 1 : 0;
+  return columnAt(state, line.from + quote + 1) + padding;
+}
+
+/** True when the whitespace char at `pos` (column `col`) on `codeText`'s line
+ *  is indentation the parser measures, so a tab there must keep its width (be
  *  expanded when it would re-stop) rather than its bytes. Past that, a tab in
- *  code is literal content and is kept byte-for-byte. Two places measure it:
- *  - the fence's own indent, which CommonMark strips from each code line.
- *    Inside a blockquote the fence and code lines can put their `>` at
- *    different columns, so absolute columns say nothing: never the indent there;
- *  - a line whose text is a closing-fence run: it stays code only while its
- *    indent is 4+ columns, so a narrowed tab would close the fence early. */
-function inMeasuredIndent(state: EditorState, codeText: SyntaxNode, col: number): boolean {
+ *  code is literal content and is kept byte-for-byte. Columns are read from
+ *  the fence's container content on each line (`containerContentColumn`),
+ *  since a quote's `>`, and so a list inside it, can sit at a different column
+ *  on each line. Two places measure it:
+ *  - the fence's own indent, which CommonMark strips from each code line;
+ *  - a line whose text is a closing-fence run: it stays code only while it is
+ *    4+ columns past the container content. That is a threshold, so the tab
+ *    keeps its bytes when the line, shifted by `delta` with its bytes kept from
+ *    `pos`, still clears it. */
+function inMeasuredIndent(
+  state: EditorState,
+  codeText: SyntaxNode,
+  pos: number,
+  col: number,
+  delta: number
+): boolean {
   const fence = codeText.parent;
   const open = fence?.firstChild;
-  if (fence?.name !== "FencedCode" || open?.name !== "CodeMark") {
+  if (fence?.name !== "FencedCode" || open?.name !== "CodeMark" || fence.parent === null) {
     return false;
   }
-  const line = state.doc.lineAt(codeText.from);
-  const offset = codeText.from - line.from;
-  const run = /^(`{3,}|~{3,})$/.exec(line.text.slice(offset).trim())?.[1];
-  if (
-    run !== undefined &&
-    run[0] === state.doc.sliceString(open.from, open.from + 1) &&
-    run.length >= open.to - open.from
-  ) {
+  const content = containerContentColumn(state, fence.parent, codeText.from);
+  const openContent = containerContentColumn(state, fence.parent, fence.from);
+  if (content === null || openContent === null) {
     return true;
   }
-  return !line.text.slice(0, offset).includes(">") && col < columnAt(state, fence.from);
+  // A fence indented 4+ columns past its container content is no fence to
+  // CommonMark (lezer can see one, taking a whole padding tab): the parsers
+  // disagree on where its blocks end, so neither rule below can be read off
+  // CommonMark's columns. Such a block keeps the plain rule instead: code
+  // tabs keep their bytes, a closing-shaped line keeps its tabs' width.
+  const indent = columnAt(state, fence.from) - openContent;
+  const lezerOnly = indent >= 4;
+  if (!lezerOnly && col < content + indent) {
+    return true;
+  }
+  const line = state.doc.lineAt(codeText.from);
+  const text = line.text.slice(codeText.from - line.from);
+  // CommonMark allows only spaces and tabs around a closing run (`trim()`
+  // would also take U+00A0 and other Unicode spaces).
+  const match = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/.exec(text);
+  const run = match?.[2];
+  if (
+    match === null ||
+    run === undefined ||
+    run[0] !== state.doc.sliceString(open.from, open.from + 1) ||
+    run.length < open.to - open.from
+  ) {
+    return false;
+  }
+  if (lezerOnly) {
+    return true;
+  }
+  const runFrom = codeText.from + match[1].length;
+  let shifted = col + delta;
+  for (let p = pos; p < runFrom; p++) {
+    shifted += line.text[p - line.from] === "\t" ? state.tabSize - (shifted % state.tabSize) : 1;
+  }
+  return shifted - (content + delta) < 4;
 }
 
 /** Expand tabs whose width changes across nested list and quote prefixes to preserve indentation.
  *  HTML continuation payload starts at its owning item's content column. Preserve CodeText
- *  (past its measured indent — see `inMeasuredIndent`) and any quote-padding
- *  tab immediately before it. */
+ *  (past its measured indent — see `inMeasuredIndent`). A tab right after `>` is
+ *  quote padding, not CodeText: CommonMark consumes one column of it and keeps
+ *  the rest as code spaces, so it keeps its width like any prefix tab. */
 function shiftLine(
   state: EditorState,
   item: SyntaxNode,
@@ -296,10 +391,47 @@ function shiftLine(
   if (prefix === null) {
     return null;
   }
-  const keep = prefix.from - line.from;
-  let i = prefix.to - line.from;
-  let col = prefix.col;
-  let insert = prefix.insert;
+  return shiftContent(state, item, line, prefix, boundary, delta);
+}
+
+/** The marker line's content, from its content column: the marker moves it
+ *  by `delta` like a body line, so a quote-padding tab there must keep its
+ *  width too. Null when the content column falls inside a tab. */
+function shiftMarkerContent(
+  state: EditorState,
+  item: SyntaxNode,
+  mark: SyntaxNode,
+  boundary: number,
+  delta: number
+): ChangeSpec | null {
+  const line = state.doc.lineAt(mark.from);
+  let at = mark.to - line.from;
+  let col = columnAt(state, mark.to);
+  while (col < boundary && (line.text[at] === " " || line.text[at] === "\t")) {
+    col += line.text[at] === "\t" ? state.tabSize - (col % state.tabSize) : 1;
+    at++;
+  }
+  if (col !== boundary) {
+    return null;
+  }
+  const start = { from: line.from + at, to: line.from + at, col, insert: "" };
+  return shiftContent(state, item, line, start, boundary, delta);
+}
+
+/** Expand tabs whose width changes across nested list and quote prefixes, from
+ *  `start` (already rewritten up to `start.to`, at old column `start.col`). */
+function shiftContent(
+  state: EditorState,
+  item: SyntaxNode,
+  line: Line,
+  start: { from: number; to: number; col: number; insert: string },
+  boundary: number,
+  delta: number
+): ChangeSpec | null {
+  const keep = start.from - line.from;
+  let i = start.to - line.from;
+  let col = start.col;
+  let insert = start.insert;
   const block = item.resolve(line.from, 1);
   let payloadCol = Infinity;
   if (
@@ -326,12 +458,7 @@ function shiftLine(
   while (i < line.length && col < payloadCol) {
     const pos = line.from + i;
     const node = item.resolve(pos, 1);
-    if (
-      (node.name === "CodeText" && !inMeasuredIndent(state, node, col)) ||
-      (line.text[i] === "\t" &&
-        item.resolve(pos, -1).name === "QuoteMark" &&
-        item.resolve(pos + 1, 1).name === "CodeText")
-    ) {
+    if (node.name === "CodeText" && !inMeasuredIndent(state, node, pos, col, delta)) {
       break;
     }
 
@@ -361,12 +488,15 @@ function shiftLine(
 
 /** Move the item's own lines using CommonMark marker padding on both sides
  *  of a split or renumber so nested content keeps its relative indentation.
- *  Line `skipLine` (none by default) is left alone: its caller sets it itself. */
+ *  Line `skipLine` (none by default) is left alone: its caller sets it itself.
+ *  The marker line's content moves with its marker unless `markerLineMoves` is
+ *  false (an Enter split leaves the marker line where it is). */
 export function shiftOwnLines(
   state: EditorState,
   item: SyntaxNode,
   newContentCol: number,
-  skipLine = 0
+  skipLine = 0,
+  markerLineMoves = true
 ): ChangeSpec[] {
   const mark = listMarkOf(item);
   if (mark === null) {
@@ -383,6 +513,12 @@ export function shiftOwnLines(
     return [];
   }
   const changes: ChangeSpec[] = [];
+  const markerContent = markerLineMoves
+    ? shiftMarkerContent(state, item, mark, boundary, delta)
+    : null;
+  if (markerContent !== null) {
+    changes.push(markerContent);
+  }
   for (const lineNo of classifyItemLines(state, item, boundary).ownLines) {
     const change = lineNo === skipLine ? null : shiftLine(state, item, lineNo, boundary, delta);
     if (change !== null) {
@@ -739,12 +875,17 @@ export type ListEditPlan =
  *  (fail-closed), a caret not in a list item, a caret in code, a top-level item
  *  (no parent to promote to), or a 9-digit renumber overflow.
  *
- *  Disjointness: each line gets at most one whitespace shift — a marker line
- *  by its marker-column delta (`shiftMarkerLine`), a body line by its item's
+ *  Disjointness: a body line gets one whitespace shift, its item's
  *  content-column shift (`shiftOwnLines`, to the content column read off the
  *  rewritten marker line, which folds a forced child's re-indent and
- *  marker-width change into one shift). Marker-text replacements
- *  sit on the adjacent `ListMark` spans and compose separately. `renumberRun` is called
+ *  marker-width change into one shift). A non-empty item's marker line gets
+ *  up to three disjoint edits: the pre-marker shift (`shiftMarkerLine`,
+ *  ending at or before `mark.from`), the `ListMark` replacement
+ *  (`mark.from..mark.to`), and, via `shiftOwnLines`, a content-prefix rewrite
+ *  from the item's content column (past `mark.to`; e.g. a quote-padding tab).
+ *  An empty promoted item's marker line gets the pre-marker shift and one
+ *  replacement of the whole marker region through `markerLine.to` (which can
+ *  drop a checkbox), with no `shiftOwnLines` call. `renumberRun` is called
  *  for the DESTINATION run only (the parent's top-level followers touch
  *  different lines than the re-homed forced children). */
 export function planOutdentItem(state: EditorState, headPos: number): ListEditPlan {
@@ -845,7 +986,9 @@ export function planOutdentItem(state: EditorState, headPos: number): ListEditPl
     selection = EditorSelection.cursor(mark.from - removedChars + liftedChars + newMarker.length);
   } else {
     // Non-empty: adopt only the marker KIND — replace the ListMark span; the
-    // item's content bytes (incl. its own `[ ]`/`[x]`) are untouched.
+    // item's content (incl. its own `[ ]`/`[x]`) keeps its bytes, except that
+    // `shiftOwnLines` may rewrite a content-prefix tab (quote padding) to
+    // keep its width.
     changes.push({ from: mark.from, to: mark.to, insert: formatMarker(adopted) });
     // Own body/descendant lines re-anchor to the NEW content column.
     changes.push(
@@ -986,10 +1129,12 @@ function newRunShapeFor(state: EditorState, item: SyntaxNode): ListMarkShape | n
  *  destination (the doc's first list item), grammar drift, or a non-positive
  *  marker-column delta (already at/past the target — pathological alignment).
  *
- *  Disjointness (mirrors `planOutdentItem`): each line gets at most one
- *  whitespace shift — the marker line by
- *  `contentColumnOf(parent) - itemMarkCol`, the item's OWN body/descendant lines
- *  (`shiftOwnLines`) to the content column read off the rewritten marker line.
+ *  Disjointness (mirrors `planOutdentItem`): the item's OWN body/descendant
+ *  lines get one whitespace shift (`shiftOwnLines`) to the content column read
+ *  off the rewritten marker line. The marker line gets the pre-marker shift by
+ *  `contentColumnOf(parent) - itemMarkCol` (ending at or before `mark.from`),
+ *  the `ListMark` rewrite, and `shiftOwnLines`' content-prefix rewrite from the
+ *  content column (past `mark.to`) — three disjoint ranges.
  *  `classifyItemLines` excludes lazy-continuation
  *  lines so a broken 2-space doc HEALS (the lazy tail is not dragged). The moved
  *  item's ListMark rewrite and the vacated-run renumber sit on DISJOINT spans

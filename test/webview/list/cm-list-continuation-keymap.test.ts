@@ -13,6 +13,7 @@ import {
 import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
 import {
   blockOwner,
+  codeLiterals,
   itemAncestry,
   parentMarkOf,
   topLevelItemCounts,
@@ -696,23 +697,36 @@ describe("continueListOnEnter — split keeps the item's children nested", () =>
     }
   });
 
-  it("preserves CodeText after a quote padding tab", () => {
+  it("preserves a quoted code literal whose tab is partly quote padding", () => {
     const doc = "9. abcd\n   > ```python\n   >\t\treturn\n   > ```";
     const view = mount(doc, at("9. ab".length), { withHistory: true });
-    function codeText() {
-      const { state } = view;
-      const tree = ensureSyntaxTree(state, state.doc.length, 5000);
-      const code = tree?.resolve(state.doc.toString().indexOf("return"), 1);
-      expect(code?.name).toBe("CodeText");
-      return code && state.doc.sliceString(code.from, code.to);
-    }
     try {
-      const before = codeText();
-      expect(before).toBe("\treturn");
+      // commonmark.js, not lezer's CodeText range: the first tab gives one
+      // column to the quote and three to the code.
+      const before = codeLiterals(doc);
+      expect(before).toEqual(["   \treturn\n"]);
       expect(continueListOnEnter(view)).toBe(true);
-      expect(codeText()).toBe(before);
+      const after = view.state.doc.toString();
+      expect(codeLiterals(after)).toEqual(before);
+      expect(blockOwner(after, "```")).toEqual(["Blockquote", after.indexOf("10. cd")]);
       expect(undo(view)).toBe(true);
       expect(view.state.doc.toString()).toBe(doc);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("preserves a follower's quoted code literal when renumbering widens its marker", () => {
+    const doc = "8. first\n9. second\n   > ~~~\n   >\t\tx\n   > ~~~";
+    const view = mount(doc, at("8. fi".length));
+    try {
+      const before = codeLiterals(doc);
+      expect(before).toEqual(["   \tx\n"]);
+      expect(continueListOnEnter(view)).toBe(true);
+      const after = view.state.doc.toString();
+      expect(after).toContain("\n10. second\n");
+      expect(codeLiterals(after)).toEqual(before);
+      expect(blockOwner(after, "~~~")).toEqual(["Blockquote", after.indexOf("10. second")]);
     } finally {
       view.destroy();
     }

@@ -13,6 +13,7 @@ import {
 } from "../../../src/webview/cm/list/list-indent-keymap.js";
 import {
   blockOwner,
+  codeLiterals,
   itemAncestry,
   parentMarkOf,
   topLevelListCount,
@@ -785,20 +786,199 @@ describe("indent / outdent across tab-indented lines", () => {
     return syntaxTree(view.state).resolveInner(line.from + ws, 1).name;
   }
 
-  it("Tab keeps a quoted fence's code tab as a literal byte (CommonMark keeps code tabs)", () => {
-    const view = mount("- A\n- B\n\n  > ~~~\n  > \tx\n  > ~~~", EditorSelection.cursor(0), {
-      tabSize: 4,
+  // A tab right after `>` is partly quote padding: CommonMark consumes one
+  // column of it and keeps the rest of its width as code spaces, so the tab
+  // must keep its width, not its byte. A tab past the padding is code content
+  // and stays a byte (`> \tx`, #582). Judged by commonmark.js's literal,
+  // which lezer's CodeText range does not show.
+  describe.each([
+    ["  > \tx", "    > \tx"],
+    ["  >\tx", "    >\tx"],
+    ["  >\t\tx", "    >\t\tx"],
+  ])("a quoted fence's code line %j keeps its code literal", (outer, inner) => {
+    const fence = (indent: string, body: string) => `${indent}> ~~~\n${body}\n${indent}> ~~~`;
+
+    it("on Tab", () => {
+      const doc = `- A\n- B\n\n${fence("  ", outer)}`;
+      const before = codeLiterals(doc);
+      expect(before).toHaveLength(1);
+      const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+      view.dispatch({ selection: at(view, 2, 2) });
+      try {
+        expect(indentListItem(view)).toBe(true);
+        expect(itemDepth(view, 2)).toBe(2);
+        const after = view.state.doc.toString();
+        expect(codeLiterals(after)).toEqual(before);
+        expect(blockOwner(after, "~~~")).toEqual(["Blockquote", after.indexOf("- B")]);
+      } finally {
+        view.destroy();
+      }
     });
+
+    it("on Shift-Tab", () => {
+      const doc = `- A\n  - B\n\n${fence("    ", inner)}`;
+      const before = codeLiterals(doc);
+      expect(before).toHaveLength(1);
+      const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+      view.dispatch({ selection: at(view, 2, 4) });
+      try {
+        expect(outdentListItem(view)).toBe(true);
+        expect(itemDepth(view, 2)).toBe(1);
+        const after = view.state.doc.toString();
+        expect(codeLiterals(after)).toEqual(before);
+        expect(blockOwner(after, "~~~")).toEqual(["Blockquote", after.indexOf("- B")]);
+      } finally {
+        view.destroy();
+      }
+    });
+  });
+
+  // Shift-Tab then Tab on B, with the code literal and line `n`'s CodeText
+  // checked after each step:
+  // - quoted, no fence indent: `\t~~~` is a closing-fence run that stays code
+  //   while 4+ columns past the quote's content; shifted with its byte kept it
+  //   still clears that, so the byte stays;
+  // - quoted, one column of fence indent: CommonMark strips that column from
+  //   the tab, so the tab keeps its width (the quote-relative fence indent);
+  // - unquoted: the same threshold against the item's content column;
+  // - a list inside a quote whose `>` sits at another column on the opener:
+  //   columns are read through the container chain on each line.
+  it.each([
+    ["- A\n  - B\n\n    > ~~~\n    >\t\t~~~\n    > x\n    > ~~~", "  \t~~~\nx\n", 5],
+    ["- A\n  - B\n\n    >  ~~~\n    > \t  ~~~\n    > x\n    >  ~~~", "   ~~~\nx\n", 5],
+    ["- A\n  - B\n\n    >  ~~~\n    > \tx\n    >  ~~~", " x\n", 5],
+    ["- A\n  - B\n\n    ~~~\n    \t\t~~~\n    x\n    ~~~", "\t\t~~~\nx\n", 5],
+    [
+      "- A\n  - B\n\n    > - a\n     >     ~~~\n    >     \tx\n    >     y\n     >     ~~~",
+      "\tx\ny\n",
+      6,
+    ],
+    [
+      "- A\n  - B\n\n    > - a\n    >    ~~~\n     >   \t  ~~~\n     >    y\n    >    ~~~",
+      "    ~~~\ny\n",
+      6,
+    ],
+  ])("Shift-Tab and Tab keep a code line's literal in %j", (doc, literal, n) => {
+    expect(codeLiterals(doc)).toEqual([literal]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    const codeNode = () => {
+      settledView(view);
+      return syntaxTree(view.state).resolveInner(view.state.doc.line(n).to - 1, 1).name;
+    };
+    view.dispatch({ selection: at(view, 2, 4) });
+    try {
+      expect(outdentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(1);
+      expect(codeLiterals(view.state.doc.toString())).toEqual([literal]);
+      expect(codeNode()).toBe("CodeText");
+      view.dispatch({ selection: at(view, 2, 2) });
+      expect(indentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(2);
+      expect(codeLiterals(view.state.doc.toString())).toEqual([literal]);
+      expect(codeNode()).toBe("CodeText");
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("Shift-Tab measures a fence under a deep item chain without recursing per item", () => {
+    // An item's content column is read off its nearest quote (here the
+    // document); recursing through each parent item on two lines would cost
+    // 2^40 for 40 nested items and hang here.
+    const depth = 40;
+    const items = Array.from({ length: depth }, (_, k) => `${" ".repeat(4 + 2 * k)}- c${k}`);
+    const pad = " ".repeat(6 + 2 * (depth - 1));
+    const doc = `- A\n  - B\n${items.join("\n")}\n${pad}~~~\n${pad}\tx\n${pad}~~~`;
+    const before = codeLiterals(doc);
+    expect(before).toEqual(["\tx\n"]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    view.dispatch({ selection: at(view, 2, 4) });
+    try {
+      expect(outdentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(1);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  // The padding tab leaves 3 columns, so `~~~` sits 5 columns past the quote
+  // content: indented code to CommonMark, a fence to lezer. The parsers
+  // disagree on where the blocks end (in the second doc CommonMark closes the
+  // indented code at the backtick fence), so no indent is measured there: body
+  // tabs keep their bytes and a closing-shaped line keeps its tabs' width.
+  it.each([
+    ["- A\n- B\n\n  >\n   >\t  ~~~\n  >     \tx\n  >     ~~~", [" ~~~\n\tx\n~~~\n"]],
+    ["- A\n- B\n\n  >\n   >\t  ~~~\n  > ```\n  > \tx\n  > ```", [" ~~~\n", "\tx\n"]],
+    ["- A\n- B\n\n  >\n   >\t  ~~~\n  > \t  ~~~", [" ~~~\n  ~~~\n"]],
+  ])(
+    "Tab keeps the literals of a quoted lezer fence that CommonMark reads as indented code: %j",
+    (doc, literals) => {
+      expect(codeLiterals(doc)).toEqual(literals);
+      const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+      view.dispatch({ selection: at(view, 2, 2) });
+      try {
+        expect(indentListItem(view)).toBe(true);
+        expect(itemDepth(view, 2)).toBe(2);
+        expect(codeLiterals(view.state.doc.toString())).toEqual(literals);
+      } finally {
+        view.destroy();
+      }
+    }
+  );
+
+  it.each([
+    ["Tab", "- A\n- >\t~~~\n  >\t  x\n  > ~~~", 2],
+    ["Shift-Tab", "- A\n  - >\t~~~\n    >\t  x\n    > ~~~", 1],
+  ])("%s moves a quote-padding tab on the marker line like its body lines", (key, doc, depth) => {
+    // The fence opener shares the marker line: its padding tab must keep its
+    // width like the body's, or the fence indent changes and CommonMark strips
+    // a different number of columns from the code.
+    const before = codeLiterals(doc);
+    expect(before).toEqual(["  x\n"]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    view.dispatch({ selection: at(view, 2, key === "Tab" ? 2 : 4) });
+    try {
+      expect(key === "Tab" ? indentListItem(view) : outdentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(depth);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("Tab widens a quoted fence-run code line's tab when its byte would close the fence", () => {
+    // `\t~~~` sits exactly 4 columns past the quote's content. Moved 2 columns
+    // right with its byte kept, the tab would narrow to 2 and close the fence,
+    // so it keeps its width instead (the literal cannot stay a tab here).
+    const view = mount(
+      "- A\n- B\n\n  > ~~~\n  >\t\t~~~\n  > x\n  > ~~~",
+      EditorSelection.cursor(0),
+      {
+        tabSize: 4,
+      }
+    );
     view.dispatch({ selection: at(view, 2, 2) });
     try {
       expect(indentListItem(view)).toBe(true);
-      // The tab sits past the quote's padding space and the fence has no
-      // indent, so it is code content: the literal stays "\tx".
-      expect(view.state.doc.toString()).toBe("- A\n  - B\n\n    > ~~~\n    > \tx\n    > ~~~");
-      settledView(view);
-      const code = syntaxTree(view.state).resolveInner(view.state.doc.line(5).to, -1);
-      expect(code.name).toBe("CodeText");
-      expect(view.state.doc.sliceString(code.from, code.to)).toBe("\tx");
+      expect(codeLiterals(view.state.doc.toString())).toEqual(["    ~~~\nx\n"]);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("Tab keeps a code tab before a fence-like run followed by U+00A0 (not a closing run)", () => {
+    // CommonMark allows only spaces and tabs after a closing run, so this line
+    // is ordinary code and its tab is a literal byte.
+    const doc = "- A\n- B\n\n  > ~~~\n  >\t\t~~~\u00a0\n  > x\n  > ~~~";
+    const before = codeLiterals(doc);
+    expect(before).toEqual(["\t~~~\u00a0\nx\n"]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    view.dispatch({ selection: at(view, 2, 2) });
+    try {
+      expect(indentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(2);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
     } finally {
       view.destroy();
     }
