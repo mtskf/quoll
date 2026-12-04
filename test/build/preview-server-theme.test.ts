@@ -238,6 +238,49 @@ describe("preview server — loopback bind and a stack-free 500", () => {
     expect(port).toBe(address.port);
   });
 
+  describe("listenPreview's retry contract, driven by a stubbed listen()", () => {
+    // Deterministic: listen() never binds, it records the (port, host) asked for and
+    // emits the scripted error on a later macrotask, as a real failed bind does (a
+    // macrotask, not nextTick, so a runaway retry loop still lets the test time out).
+    function stubListen(server: Server, code: string) {
+      const calls: [unknown, unknown][] = [];
+      vi.spyOn(server, "listen").mockImplementation(((port: unknown, host: unknown) => {
+        calls.push([port, host]);
+        setImmediate(() => server.emit("error", Object.assign(new Error(code), { code })));
+        return server;
+      }) as unknown as Server["listen"]);
+      return calls;
+    }
+
+    it("steps exactly one port per collision on 127.0.0.1 and stops after the budget", async () => {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      const before = { e: server.listenerCount("error"), l: server.listenerCount("listening") };
+      const calls = stubListen(server, "EADDRINUSE");
+
+      await expect(listenPreview(server, 5000, 2)).rejects.toMatchObject({ code: "EADDRINUSE" });
+      expect(calls).toEqual([
+        [5000, "127.0.0.1"],
+        [5001, "127.0.0.1"],
+        [5002, "127.0.0.1"],
+      ]);
+      expect({ e: server.listenerCount("error"), l: server.listenerCount("listening") }).toEqual(
+        before
+      );
+    });
+
+    it("rejects an emitted non-EADDRINUSE error on the first attempt, with retries left", async () => {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      const before = { e: server.listenerCount("error"), l: server.listenerCount("listening") };
+      const calls = stubListen(server, "EACCES");
+
+      await expect(listenPreview(server, 5000, 10)).rejects.toMatchObject({ code: "EACCES" });
+      expect(calls).toEqual([[5000, "127.0.0.1"]]);
+      expect({ e: server.listenerCount("error"), l: server.listenerCount("listening") }).toEqual(
+        before
+      );
+    });
+  });
+
   describe("with a loopback port held busy", () => {
     let blocker: Server;
     let busy: number;
