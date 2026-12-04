@@ -9,11 +9,13 @@
 //     whitespace) — review fix #5 absorbs ALL consecutive space/tab
 //     characters (Codex H1) so `>\tquote` and `>  quote` also hide
 //     cleanly, not just the single-space `> quote`.
-//     EXCEPT on a row of quoted code (fence rows included): there every
-//     mark hides only the delimiter the parser consumed, so the rest of the
-//     row (code and fence indentation, list padding, the indent before a
-//     nested `>`) renders exactly as the same row does with that quote
-//     removed.
+//     EXCEPT on a row of quoted code (fence rows included): there the
+//     innermost mark hides only the delimiter the parser consumed, so the
+//     code and fence indentation stay. An outer mark still absorbs the
+//     (insignificant) indent up to the next `>`, unless a list sits between
+//     the two quotes: that gap is the list's padding and stays, as it does
+//     unquoted. `quoteMarkHideEnd` is the single source of truth, shared
+//     with list-hang-indent's `blockquotePrefixCols`.
 //   - REVEAL = Decoration.mark over [mark.from, mark.to) with the
 //     "quoll-syntax-reveal" class.
 //
@@ -38,17 +40,60 @@ function delimiterEnd(state: EditorState, mark: SyntaxNode): number {
   return next === " " || (next === "\t" && !isOpener) ? mark.to + 1 : mark.to;
 }
 
-/** True when the line's content belongs to a code block: resolving the
- *  line end lands inside a FencedCode (opener, body or closing fence) or an
- *  indented CodeBlock. It depends only on the line, so every quote mark on
- *  the row gets the same answer. */
-function isCodeRow(tree: Tree, line: Line): boolean {
+/** The quote nesting of a code row, outer to inner: one entry per enclosing
+ *  Blockquote, `true` when a ListItem sits between it and the next inner
+ *  Blockquote (the gap after that quote's mark is list padding). Null when
+ *  the row is not code: resolving the line end lands in no FencedCode
+ *  (opener, body or closing fence) or indented CodeBlock. */
+function codeRowQuotes(tree: Tree, line: Line): boolean[] | null {
+  const chain: string[] = [];
+  let code = false;
   for (let n: SyntaxNode | null = tree.resolveInner(line.to, -1); n; n = n.parent) {
     if (n.name === "FencedCode" || n.name === "CodeBlock") {
-      return true;
+      code = true;
+    } else if (n.name === "Blockquote" || n.name === "ListItem") {
+      chain.push(n.name);
     }
   }
-  return false;
+  if (!code) {
+    return null;
+  }
+  const listAfter: boolean[] = [];
+  for (const name of chain.reverse()) {
+    if (name === "Blockquote") {
+      listAfter.push(false);
+    } else if (listAfter.length > 0) {
+      listAfter[listAfter.length - 1] = true;
+    }
+  }
+  return listAfter;
+}
+
+/** Where the caret-off HIDE of `mark` ends. Prose rows absorb all structural
+ *  whitespace. On a code row each mark is matched to its quote level (marks
+ *  sit outer to inner along the row): the innermost one, or one followed by
+ *  a list's padding, hides only its delimiter; an outer one absorbs the
+ *  indent up to the next `>`. */
+export function quoteMarkHideEnd(state: EditorState, tree: Tree, mark: SyntaxNode): number {
+  const line = state.doc.lineAt(mark.from);
+  const quotes = codeRowQuotes(tree, line);
+  if (quotes === null) {
+    return absorbStructuralWhitespace(state, mark.to);
+  }
+  let level = 0;
+  tree.iterate({
+    from: line.from,
+    to: mark.from,
+    enter: (n) => {
+      if (n.name === "QuoteMark" && n.from >= line.from && n.from < mark.from) {
+        level += 1;
+      }
+    },
+  });
+  const innermost = level >= quotes.length - 1;
+  return innermost || quotes[level]
+    ? delimiterEnd(state, mark)
+    : absorbStructuralWhitespace(state, mark.to);
 }
 
 export const blockquoteReveal: DecorationProvider = {
@@ -67,10 +112,7 @@ export const blockquoteReveal: DecorationProvider = {
           if (revealed) {
             builder.add(node.from, node.to, REVEAL_MARK);
           } else {
-            const hideTo = isCodeRow(ctx.tree, line)
-              ? delimiterEnd(ctx.state, node.node)
-              : absorbStructuralWhitespace(ctx.state, node.to);
-            builder.add(node.from, hideTo, HIDE);
+            builder.add(node.from, quoteMarkHideEnd(ctx.state, ctx.tree, node.node), HIDE);
           }
         },
       });

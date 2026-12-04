@@ -75,8 +75,8 @@ describe("blockquote reveal provider", () => {
     expect(ranges[0]?.to).toBe(3); // `>` + 2 spaces
   });
 
-  // Code inside a quote: every quote mark on a code row hides only its
-  // delimiter, so the row renders exactly as it does with that quote removed.
+  // Code inside a quote: the innermost quote mark on a code row hides only
+  // its delimiter, so the code renders as it does with the quote removed.
   // Asserted on the rendered text (doc minus every HIDE range), line by line.
   function renderedLines(
     doc: string,
@@ -128,13 +128,12 @@ describe("blockquote reveal provider", () => {
     expect(renderedLine(doc, "return 1")).toBe("        return 1");
   });
 
-  it("HIDE in NESTED quoted code hides each delimiter and keeps the rest of the row", () => {
-    // The 2 spaces before the inner `>` stay, as they do with the outer
-    // quote removed (`  >     return 1`).
+  it("HIDE in NESTED quoted code absorbs the gap between quote marks, not the code's indentation", () => {
+    // The indent before the inner `>` is insignificant quote syntax: changing
+    // it must not move the code, so `> >` and `>   >` render the same body.
     const doc = "> > ```\n> > def f():\n>   >     return 1\n> > ```\n\nparagraph";
     expect(renderedLine(doc, "def f():")).toBe("def f():");
-    expect(renderedLine(doc, "return 1")).toBe("      return 1");
-    expect(renderedLines(doc)).toEqual(renderedLines(unquoted(doc)));
+    expect(renderedLine(doc, "return 1")).toBe("    return 1");
   });
 
   it("HIDE keeps a list's padding between nested quotes on code rows (fenced and indented)", () => {
