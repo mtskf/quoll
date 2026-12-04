@@ -2,9 +2,10 @@
 // collapsed, so CM's default cursor-up leapfrogs it. This Prec.high ArrowUp
 // handler detects a single empty caret on the line directly BELOW a collapsed
 // block and reveals it, landing the caret on the closer line (span.to) so the
-// user keeps arrow-stepping up through the source. Re-collapse on the way out is
-// selection-driven (the reducer); there is nothing above a file-leading
-// frontmatter, so only the upward entry exists.
+// user keeps arrow-stepping up through the source. Only the first visual row of
+// a wrapped line borders the block, so other rows pass to CM's row motion.
+// Re-collapse on the way out is selection-driven (the reducer); there is nothing
+// above a file-leading frontmatter, so only the upward entry exists.
 //
 // Frontmatter-specific (not the generic block-zone-arrow-keymap) because the
 // reveal is STATEFUL (an effect), and frontmatter does not contribute to
@@ -27,7 +28,13 @@ export const frontmatterRevealUp: Command = (view: EditorView): boolean => {
   }
   // The line directly below the block starts at span.to + 1 (after the closer's
   // newline). Only reveal when ArrowUp would step from that line into the block.
-  if (view.state.doc.lineAt(sel.main.head).from !== rs.span.to + 1) {
+  const line = view.state.doc.lineAt(sel.main.head);
+  if (line.from !== rs.span.to + 1) {
+    return false;
+  }
+  // A wrapped line has several visual rows; only its first borders the block.
+  // If CM's own vertical motion stays on this line, it is an in-line row move.
+  if (view.moveVertically(sel.main, false).head >= line.from) {
     return false;
   }
   return revealFrontmatterAt(view, rs.span.to);
