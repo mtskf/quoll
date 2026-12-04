@@ -40,6 +40,10 @@ const PREVIEW_EOLS = { lf: "\n", crlf: "\r\n" };
 
 const DEFAULT_PORT = 4599;
 const PORT_RETRIES = 10;
+// Loopback only: the server hands out the working tree's bundle and any doc it
+// is pointed at, so it must not be reachable from the LAN. Same host as the
+// visual-smoke / a11y-probe importers, and the printed URL names it verbatim.
+export const PREVIEW_HOST = "127.0.0.1";
 
 function parseArgs(argv) {
   const opts = {
@@ -339,23 +343,32 @@ export function createPreviewServer(opts) {
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("Not found");
     } catch (err) {
+      // The stack goes to the terminal that started the server, never to the
+      // client: the page shows only the message (e.g. `unknown theme "drak"`).
+      console.error(err);
       res.writeHead(500, { "Content-Type": "text/plain" });
-      res.end(`Preview error: ${err instanceof Error ? err.stack : String(err)}`);
+      res.end(`Preview error: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
 }
 
-function listen(server, port, retriesLeft) {
-  server.once("error", (err) => {
-    if (err.code === "EADDRINUSE" && retriesLeft > 0) {
-      listen(server, port + 1, retriesLeft - 1);
-    } else {
-      console.error(err);
-      process.exit(1);
-    }
-  });
-  server.listen(port, () => {
-    console.log(`\n  Quoll preview → http://localhost:${port}/\n`);
+// Listen on PREVIEW_HOST, stepping to the next port on EADDRINUSE (every retry on
+// the same host). Resolves with the bound port; rejects on any other error or once
+// the retries run out.
+export function listenPreview(server, port, retriesLeft) {
+  return new Promise((resolvePort, reject) => {
+    const onError = (err) => {
+      if (err.code === "EADDRINUSE" && retriesLeft > 0) {
+        listenPreview(server, port + 1, retriesLeft - 1).then(resolvePort, reject);
+      } else {
+        reject(err);
+      }
+    };
+    server.once("error", onError);
+    server.listen(port, PREVIEW_HOST, () => {
+      server.off("error", onError);
+      resolvePort(server.address().port);
+    });
   });
 }
 
@@ -379,7 +392,8 @@ async function main() {
     process.exit(1);
   }
 
-  listen(createPreviewServer(opts), opts.port, PORT_RETRIES);
+  const port = await listenPreview(createPreviewServer(opts), opts.port, PORT_RETRIES);
+  console.log(`\n  Quoll preview → http://${PREVIEW_HOST}:${port}/\n`);
 }
 
 // Entrypoint guard: only start a server when run directly (`pnpm preview` /

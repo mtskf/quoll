@@ -23,7 +23,7 @@ pnpm preview                                   # build + serve; open the printed
 pnpm preview test/markdown/fixtures/gfm-table.md   # override the fixture for this run
 ```
 
-On start it prints `http://localhost:4599/`. Open it in Chrome. Flags:
+On start it prints `http://127.0.0.1:4599/` (it binds loopback only). Open it in Chrome. Flags:
 
 | Flag             | Default                             | Effect                                             |
 | ---------------- | ----------------------------------- | -------------------------------------------------- |

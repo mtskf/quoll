@@ -27,7 +27,8 @@
 // The .mjs import below is untyped, so it carries a line-scoped
 // `@ts-expect-error`; everything this file itself authors stays checked by
 // `test/build/tsconfig.json` under `pnpm compile`.
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -35,7 +36,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as previewServer from "../../scripts/preview/serve.mjs";
 import { PROTOCOL_VERSION } from "../../src/shared/protocol.js";
 
-const { createPreviewServer, PREVIEW_PROTOCOL_VERSION } = previewServer;
+const { createPreviewServer, listenPreview, PREVIEW_HOST, PREVIEW_PROTOCOL_VERSION } =
+  previewServer;
 
 // The <body> stamps a real VS Code webview host applies, restated here as
 // literals ON PURPOSE: importing bodyThemeAttrs would make this assertion
@@ -167,5 +169,36 @@ describe("preview server — the seed carries the current protocol and a wire eo
     const { status, body } = await fetchInstance({ eol: "cr", content: "a" });
     expect(status).toBe(500);
     expect(body).toContain('unknown eol "cr"');
+  });
+});
+
+// Dev-only hardening (REV-20261203-13): the harness serves the working tree's
+// bundle and fixtures, so it must stay on loopback like its two importers
+// (visual-smoke / a11y-probe), and an error page must not hand out stack traces.
+describe("preview server — loopback bind and a stack-free 500", () => {
+  it("an error 500 carries the message but no stack frames", async () => {
+    const { status, body } = await fetchInstance({ theme: "drak", content: "# hi\n" });
+    expect(status).toBe(500);
+    expect(body).toContain('unknown theme "drak"');
+    expect(body).not.toMatch(/\n\s+at /);
+  });
+
+  it("listenPreview binds 127.0.0.1 and retries a busy port on the same host", async () => {
+    // Occupy a loopback port so the first attempt hits EADDRINUSE.
+    const blocker = createServer();
+    await new Promise<void>((ready) => blocker.listen(0, "127.0.0.1", ready));
+    const busy = (blocker.address() as AddressInfo).port;
+    try {
+      const server = createPreviewServer({ override: { content: "# hi\n" } });
+      open = server;
+      const port = await listenPreview(server, busy, 10);
+      const address = server.address() as AddressInfo;
+      expect(PREVIEW_HOST).toBe("127.0.0.1");
+      expect(address.address).toBe("127.0.0.1");
+      expect(port).toBe(address.port);
+      expect(port).toBeGreaterThan(busy);
+    } finally {
+      await new Promise<void>((done) => blocker.close(() => done()));
+    }
   });
 });
