@@ -11,11 +11,12 @@
 //     cleanly, not just the single-space `> quote`.
 //     EXCEPT on a row of quoted code (fence rows included): there the
 //     innermost mark hides only the delimiter the parser consumed, so the
-//     code and fence indentation stay. An outer mark still absorbs the
-//     (insignificant) indent up to the next `>`, unless a list sits between
-//     the two quotes: that gap is the list's padding and stays, as it does
-//     unquoted. `quoteMarkHideEnd` is the single source of truth, shared
-//     with list-hang-indent's `blockquotePrefixCols`.
+//     code and fence indentation stay. An outer mark hides the gap up to
+//     the next `>` except the continuation padding of any list between the
+//     two quotes (meaningful, and visible unquoted); the optional indent
+//     before a `>` is insignificant and hides. `quoteMarkHideEnd` is the
+//     single source of truth, shared with list-hang-indent's
+//     `blockquotePrefixCols`.
 //   - REVEAL = Decoration.mark over [mark.from, mark.to) with the
 //     "quoll-syntax-reveal" class.
 //
@@ -40,60 +41,84 @@ function delimiterEnd(state: EditorState, mark: SyntaxNode): number {
   return next === " " || (next === "\t" && !isOpener) ? mark.to + 1 : mark.to;
 }
 
+/** Continuation padding a ListItem requires on its following rows: the
+ *  columns from the item's start to its content (marker plus 1–4 spaces; one
+ *  space when the marker is followed by 5+ spaces or nothing, as CommonMark
+ *  and Lezer count it). Space-indented; a tab counts as one byte. */
+function listPadding(state: EditorState, item: SyntaxNode): number {
+  const marker = item.firstChild;
+  if (marker === null) {
+    return 0;
+  }
+  const rest = state.doc.sliceString(marker.to, state.doc.lineAt(marker.to).to);
+  const spaces = /^ */.exec(rest)?.[0].length ?? 0;
+  const gap = spaces >= 1 && spaces <= 4 && spaces < rest.length ? spaces : 1;
+  return marker.to - item.from + gap;
+}
+
 /** The quote nesting of a code row, outer to inner: one entry per enclosing
- *  Blockquote, `true` when a ListItem sits between it and the next inner
- *  Blockquote (the gap after that quote's mark is list padding). Null when
- *  the row is not code: resolving the line end lands in no FencedCode
- *  (opener, body or closing fence) or indented CodeBlock. */
-function codeRowQuotes(tree: Tree, line: Line): boolean[] | null {
-  const chain: string[] = [];
+ *  Blockquote, holding the list padding that sits between it and the next
+ *  inner Blockquote (0 when no list does). Null when the row is not code:
+ *  resolving the line end lands in no FencedCode (opener, body or closing
+ *  fence) or indented CodeBlock. Walks only the row's ancestors. */
+function codeRowQuotes(state: EditorState, tree: Tree, line: Line): number[] | null {
+  const chain: SyntaxNode[] = [];
   let code = false;
   for (let n: SyntaxNode | null = tree.resolveInner(line.to, -1); n; n = n.parent) {
     if (n.name === "FencedCode" || n.name === "CodeBlock") {
       code = true;
     } else if (n.name === "Blockquote" || n.name === "ListItem") {
-      chain.push(n.name);
+      chain.push(n);
     }
   }
   if (!code) {
     return null;
   }
-  const listAfter: boolean[] = [];
-  for (const name of chain.reverse()) {
-    if (name === "Blockquote") {
-      listAfter.push(false);
-    } else if (listAfter.length > 0) {
-      listAfter[listAfter.length - 1] = true;
+  const padAfter: number[] = [];
+  for (const n of chain.reverse()) {
+    if (n.name === "Blockquote") {
+      padAfter.push(0);
+    } else if (padAfter.length > 0) {
+      padAfter[padAfter.length - 1] += listPadding(state, n);
     }
   }
-  return listAfter;
+  return padAfter;
+}
+
+/** How many quote marks precede `mark` on its row. Scans only the row's
+ *  text before the mark (the quote prefix) and resolves each `>` locally,
+ *  so the cost does not grow with the size of the enclosing block. */
+function quoteLevel(state: EditorState, tree: Tree, line: Line, mark: SyntaxNode): number {
+  const prefix = state.doc.sliceString(line.from, mark.from);
+  let level = 0;
+  for (let i = prefix.indexOf(">"); i >= 0; i = prefix.indexOf(">", i + 1)) {
+    const n = tree.resolveInner(line.from + i, 1);
+    if (n.name === "QuoteMark" && n.from === line.from + i) {
+      level += 1;
+    }
+  }
+  return level;
 }
 
 /** Where the caret-off HIDE of `mark` ends. Prose rows absorb all structural
- *  whitespace. On a code row each mark is matched to its quote level (marks
- *  sit outer to inner along the row): the innermost one, or one followed by
- *  a list's padding, hides only its delimiter; an outer one absorbs the
- *  indent up to the next `>`. */
+ *  whitespace. On a code row the innermost mark hides only its delimiter;
+ *  an outer mark hides the whitespace up to whatever follows it except the
+ *  last `pad` columns, the padding of any list between it and the next
+ *  quote (whitespace is interchangeable, so keeping the trailing columns
+ *  looks the same as keeping the leading ones). */
 export function quoteMarkHideEnd(state: EditorState, tree: Tree, mark: SyntaxNode): number {
   const line = state.doc.lineAt(mark.from);
-  const quotes = codeRowQuotes(tree, line);
-  if (quotes === null) {
+  const pads = codeRowQuotes(state, tree, line);
+  if (pads === null) {
     return absorbStructuralWhitespace(state, mark.to);
   }
-  let level = 0;
-  tree.iterate({
-    from: line.from,
-    to: mark.from,
-    enter: (n) => {
-      if (n.name === "QuoteMark" && n.from >= line.from && n.from < mark.from) {
-        level += 1;
-      }
-    },
-  });
-  const innermost = level >= quotes.length - 1;
-  return innermost || quotes[level]
-    ? delimiterEnd(state, mark)
-    : absorbStructuralWhitespace(state, mark.to);
+  const level = quoteLevel(state, tree, line, mark);
+  const delimiter = delimiterEnd(state, mark);
+  const pad = pads[level];
+  if (level >= pads.length - 1 || pad === undefined) {
+    return delimiter;
+  }
+  return Math.max(delimiter, absorbStructuralWhitespace(state, mark.to) - pad);
 }
 
 export const blockquoteReveal: DecorationProvider = {

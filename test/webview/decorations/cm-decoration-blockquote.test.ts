@@ -145,6 +145,14 @@ describe("blockquote reveal provider", () => {
     expect(renderedLines(indented)).toEqual(renderedLines(unquoted(indented)));
   });
 
+  it("HIDE keeps only the list's required padding, not optional indent before the inner `>`", () => {
+    // Both body rows belong to the same inner quote; the second adds 2
+    // optional spaces before `>`. The list needs 2 columns on both rows.
+    const doc = "> - item\n>   > ```\n>   >   code1\n>     >   code2\n>   > ```\n\nparagraph";
+    expect(renderedLine(doc, "code1")).toBe("    code1");
+    expect(renderedLine(doc, "code2")).toBe("    code2");
+  });
+
   it("HIDE keeps a TAB that the quote OPENER leaves as code indentation", () => {
     // Lezer's opener takes only a space as delimiter, so `>\tcode` opens an
     // indented CodeBlock that starts after the tab: the tab is the code's.
