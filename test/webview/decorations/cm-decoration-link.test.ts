@@ -321,3 +321,70 @@ describe("linkReveal — a bare URL as the label", () => {
     expect(decos.filter((d) => d.kind === "hide" || d.kind === "clickable")).toEqual([]);
   });
 });
+
+describe('linkReveal — a link title `[text](url "title")`', () => {
+  // The title is metadata, not prose: while the link is HIDDEN everything from
+  // the end of the destination through the closing `)` must hide, so the line
+  // reads `see text end` rather than `see text "My title" end`.
+  function rendered(doc: string, caret: number): string {
+    const hides = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(caret)))).filter(
+      (d) => d.kind === "hide"
+    );
+    let out = "";
+    let pos = 0;
+    for (const h of hides) {
+      out += doc.slice(pos, h.from);
+      pos = Math.max(pos, h.to);
+    }
+    return out + doc.slice(pos);
+  }
+
+  it.each([
+    ['see [text](https://e.com "My title") end', "double-quoted"],
+    ["see [text](https://e.com 'My title') end", "single-quoted"],
+    ["see [text](https://e.com (My title)) end", "parenthesised"],
+    ['see [text](<https://e.com> "My title") end', "angle-bracket destination"],
+  ])("hides the title while the caret is outside: %j (%s)", (doc) => {
+    expect(rendered(doc, 0)).toBe("see text end");
+  });
+
+  it.each([
+    ['see [text](https://e.com "My title") end'],
+    ["see [text](https://e.com 'My title') end"],
+    ["see [text](https://e.com (My title)) end"],
+    ['see [text](<https://e.com> "My title") end'],
+  ])("reveals the whole source while the caret is inside: %j", (doc) => {
+    const decos = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(doc.indexOf("text")))));
+    expect(decos.filter((d) => d.kind === "hide")).toEqual([]);
+    expect(rendered(doc, doc.indexOf("text"))).toBe(doc);
+  });
+
+  it("hides exactly the span from the destination's end to the closing `)`", () => {
+    const doc = 'see [text](https://e.com "My title") end';
+    const urlEnd = doc.indexOf(' "My');
+    const close = doc.lastIndexOf(")");
+    const hides = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(0)))).filter(
+      (d) => d.kind === "hide"
+    );
+    expect(hides.filter((d) => d.from >= urlEnd && d.to <= close + 1)).toEqual([
+      { from: urlEnd, to: close, kind: "hide", class: undefined },
+      { from: close, to: close + 1, kind: "hide", class: undefined },
+    ]);
+  });
+});
+
+describe("linkReveal — a title wrapped onto the next line", () => {
+  // A replace over a line break is illegal from a ViewPlugin, and in a quote
+  // the gap holds the continuation line's `>`. Such a gap stays visible.
+  it.each([['[t](u\n"x")\n\np'], ['> [t](u\n> "x")\n\np'], ['[t](u "a\nb")\n\np']])(
+    "emits no HIDE across the line break: %j",
+    (doc) => {
+      const decos = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(doc.length))));
+      for (const d of decos.filter((x) => x.kind === "hide")) {
+        expect(doc.slice(d.from, d.to)).not.toContain("\n");
+      }
+      // `[`, `]`, `(`, URL, `)` still hide.
+      expect(decos.filter((d) => d.kind === "hide").length).toBe(5);
+    }
+  );
+});
