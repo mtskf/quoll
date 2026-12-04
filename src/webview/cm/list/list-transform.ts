@@ -257,7 +257,29 @@ function shiftMarkerLine(state: EditorState, mark: SyntaxNode, delta: number): P
  *  past its own `>` on that line plus one padding column; a ListItem's content
  *  sits as far past its parent's content as it does on its marker line. Null
  *  when the line lacks a quote's `>` (lazy) or the chain holds anything else. */
-function containerContentColumn(state: EditorState, box: SyntaxNode, pos: number): number | null {
+function containerContentColumn(
+  state: EditorState,
+  box: SyntaxNode,
+  pos: number,
+  // Each ListItem reads its parent on two lines, so without reuse a chain of
+  // nested items costs 2^depth. Keyed by container and line.
+  memo = new Map<string, number | null>()
+): number | null {
+  const key = `${box.name}:${box.from}:${state.doc.lineAt(pos).number}`;
+  if (memo.has(key)) {
+    return memo.get(key) ?? null;
+  }
+  const column = containerContentColumnOf(state, box, pos, memo);
+  memo.set(key, column);
+  return column;
+}
+
+function containerContentColumnOf(
+  state: EditorState,
+  box: SyntaxNode,
+  pos: number,
+  memo: Map<string, number | null>
+): number | null {
   const parent = box.parent;
   if (box.name === "Document") {
     return 0;
@@ -266,12 +288,12 @@ function containerContentColumn(state: EditorState, box: SyntaxNode, pos: number
     return null;
   }
   if (box.name === "BulletList" || box.name === "OrderedList") {
-    return containerContentColumn(state, parent, pos);
+    return containerContentColumn(state, parent, pos, memo);
   }
   if (box.name === "ListItem") {
     const mark = listMarkOf(box);
-    const here = containerContentColumn(state, parent, pos);
-    const there = mark && containerContentColumn(state, parent, mark.from);
+    const here = containerContentColumn(state, parent, pos, memo);
+    const there = mark && containerContentColumn(state, parent, mark.from, memo);
     if (mark === null || here === null || there === null) {
       return null;
     }
@@ -328,8 +350,9 @@ function inMeasuredIndent(
   if (fence?.name !== "FencedCode" || open?.name !== "CodeMark" || fence.parent === null) {
     return false;
   }
-  const content = containerContentColumn(state, fence.parent, codeText.from);
-  const openContent = containerContentColumn(state, fence.parent, fence.from);
+  const memo = new Map<string, number | null>();
+  const content = containerContentColumn(state, fence.parent, codeText.from, memo);
+  const openContent = containerContentColumn(state, fence.parent, fence.from, memo);
   if (content === null || openContent === null) {
     return true;
   }

@@ -879,6 +879,25 @@ describe("indent / outdent across tab-indented lines", () => {
     }
   });
 
+  it("Shift-Tab measures a fence under a deep item chain in linear work", () => {
+    // Each item reads its parent's content column on two lines; without reuse
+    // 40 nested items would cost 2^40 and hang here.
+    const depth = 40;
+    const items = Array.from({ length: depth }, (_, k) => `${" ".repeat(4 + 2 * k)}- c${k}`);
+    const pad = " ".repeat(6 + 2 * (depth - 1));
+    const doc = `- A\n  - B\n${items.join("\n")}\n${pad}~~~\n${pad}\tx\n${pad}~~~`;
+    const before = codeLiterals(doc);
+    expect(before).toEqual(["\tx\n"]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    view.dispatch({ selection: at(view, 2, 4) });
+    try {
+      expect(outdentListItem(view)).toBe(true);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("Tab widens a quoted fence-run code line's tab when its byte would close the fence", () => {
     // `\t~~~` sits exactly 4 columns past the quote's content. Moved 2 columns
     // right with its byte kept, the tab would narrow to 2 and close the fence,
