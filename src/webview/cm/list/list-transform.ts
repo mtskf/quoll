@@ -252,16 +252,24 @@ function shiftMarkerLine(state: EditorState, mark: SyntaxNode, delta: number): P
   return shift === null ? null : { from: shift.from, to: shift.to, insert: shift.insert };
 }
 
-/** True when a whitespace char at `col` on `codeText`'s line is still
- *  indentation the parser measures, so a tab there must keep its width (be
+/** True when the whitespace char at `pos` (column `col`) on `codeText`'s line
+ *  is indentation the parser measures, so a tab there must keep its width (be
  *  expanded when it would re-stop) rather than its bytes. Past that, a tab in
  *  code is literal content and is kept byte-for-byte. Two places measure it:
  *  - the fence's own indent, which CommonMark strips from each code line.
  *    Inside a blockquote the fence and code lines can put their `>` at
  *    different columns, so absolute columns say nothing: never the indent there;
- *  - a line whose text is a closing-fence run: it stays code only while its
- *    indent is 4+ columns, so a narrowed tab would close the fence early. */
-function inMeasuredIndent(state: EditorState, codeText: SyntaxNode, col: number): boolean {
+ *  - a line whose text is a closing-fence run: it stays code only while it is
+ *    4+ columns past its container's content. That is a threshold, so the tab
+ *    keeps its bytes when the line, shifted by `delta` with its bytes kept from
+ *    `pos`, still clears it. */
+function inMeasuredIndent(
+  state: EditorState,
+  codeText: SyntaxNode,
+  pos: number,
+  col: number,
+  delta: number
+): boolean {
   const fence = codeText.parent;
   const open = fence?.firstChild;
   if (fence?.name !== "FencedCode" || open?.name !== "CodeMark") {
@@ -269,15 +277,41 @@ function inMeasuredIndent(state: EditorState, codeText: SyntaxNode, col: number)
   }
   const line = state.doc.lineAt(codeText.from);
   const offset = codeText.from - line.from;
-  const run = /^(`{3,}|~{3,})$/.exec(line.text.slice(offset).trim())?.[1];
-  if (
-    run !== undefined &&
-    run[0] === state.doc.sliceString(open.from, open.from + 1) &&
-    run.length >= open.to - open.from
-  ) {
+  const quote = offset > 0 ? line.text.lastIndexOf(">", offset - 1) : -1;
+  if (quote < 0 && col < columnAt(state, fence.from)) {
     return true;
   }
-  return !line.text.slice(0, offset).includes(">") && col < columnAt(state, fence.from);
+  const text = line.text.slice(offset);
+  const run = /^(`{3,}|~{3,})$/.exec(text.trim())?.[1];
+  if (
+    run === undefined ||
+    run[0] !== state.doc.sliceString(open.from, open.from + 1) ||
+    run.length < open.to - open.from
+  ) {
+    return false;
+  }
+  const box = fence.parent;
+  const mark = box?.name === "ListItem" ? listMarkOf(box) : null;
+  let content: number;
+  if (box?.name === "Blockquote" && quote >= 0) {
+    // CommonMark takes one column of padding after the `>`.
+    content = columnAt(state, line.from + quote + 1) + 1;
+  } else if (mark) {
+    const markerLine = state.doc.lineAt(mark.from);
+    content = contentColumnFromMarkerLine(
+      markerLine.text,
+      mark.to - markerLine.from,
+      state.tabSize
+    );
+  } else {
+    return true;
+  }
+  const runFrom = codeText.from + text.length - text.trimStart().length;
+  let shifted = col + delta;
+  for (let p = pos; p < runFrom; p++) {
+    shifted += line.text[p - line.from] === "\t" ? state.tabSize - (shifted % state.tabSize) : 1;
+  }
+  return shifted - (content + delta) < 4;
 }
 
 /** Expand tabs whose width changes across nested list and quote prefixes to preserve indentation.
@@ -327,7 +361,7 @@ function shiftLine(
   while (i < line.length && col < payloadCol) {
     const pos = line.from + i;
     const node = item.resolve(pos, 1);
-    if (node.name === "CodeText" && !inMeasuredIndent(state, node, col)) {
+    if (node.name === "CodeText" && !inMeasuredIndent(state, node, pos, col, delta)) {
       break;
     }
 

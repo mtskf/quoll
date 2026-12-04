@@ -829,6 +829,54 @@ describe("indent / outdent across tab-indented lines", () => {
     });
   });
 
+  it("Shift-Tab and Tab keep a quoted fence-run code line's tab as a byte while it stays code", () => {
+    // `\t~~~` after the quote padding is a closing-fence run that stays code
+    // only while 4+ columns past the quote's content. Shifted with its byte
+    // kept it still clears that, so the byte stays and the round trip
+    // restores the literal.
+    const doc = "- A\n  - B\n\n    > ~~~\n    >\t\t~~~\n    > x\n    > ~~~";
+    const before = codeLiterals(doc);
+    expect(before).toEqual(["  \t~~~\nx\n"]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    const runNode = () => {
+      settledView(view);
+      const line = view.state.doc.line(5);
+      return syntaxTree(view.state).resolveInner(line.from + line.text.indexOf("~"), 1).name;
+    };
+    view.dispatch({ selection: at(view, 2, 4) });
+    try {
+      expect(outdentListItem(view)).toBe(true);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+      expect(runNode()).toBe("CodeText");
+      view.dispatch({ selection: at(view, 2, 2) });
+      expect(indentListItem(view)).toBe(true);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+      expect(runNode()).toBe("CodeText");
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("Tab widens a quoted fence-run code line's tab when its byte would close the fence", () => {
+    // `\t~~~` sits exactly 4 columns past the quote's content. Moved 2 columns
+    // right with its byte kept, the tab would narrow to 2 and close the fence,
+    // so it keeps its width instead (the literal cannot stay a tab here).
+    const view = mount(
+      "- A\n- B\n\n  > ~~~\n  >\t\t~~~\n  > x\n  > ~~~",
+      EditorSelection.cursor(0),
+      {
+        tabSize: 4,
+      }
+    );
+    view.dispatch({ selection: at(view, 2, 2) });
+    try {
+      expect(indentListItem(view)).toBe(true);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(["    ~~~\nx\n"]);
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("Shift-Tab keeps a fence-like code line of an unclosed fence as code", () => {
     const view = mount("- A\n  - I1\n\t~~~\n\t\t~~~\n\t\t- I4", EditorSelection.cursor(0), {
       tabSize: 4,
