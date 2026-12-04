@@ -10,7 +10,8 @@
 //     characters (Codex H1) so `>\tquote` and `>  quote` also hide
 //     cleanly, not just the single-space `> quote`.
 //     EXCEPT on a row of quoted code (fence rows included): there the
-//     innermost mark hides only the delimiter the parser consumed, so the
+//     innermost mark hides `>` plus a space, or a whole tab on a continuation
+//     line, while an opener keeps its tab — see `delimiterEnd` for why. The
 //     code and fence indentation stay. An outer mark hides the gap up to
 //     the next `>` except the continuation padding of any list between the
 //     two quotes (meaningful, and visible unquoted; measured in columns with
@@ -32,10 +33,12 @@ import type { SyntaxNode, Tree } from "@lezer/common";
 import { absorbStructuralWhitespace, HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
 import type { DecorationProvider } from "./types.js";
 
-/** End of the quote delimiter exactly as Lezer consumes it: `>` plus one
- *  space, or on a continuation line one space or tab. The opener (the mark
- *  that starts its Blockquote) takes only a space, so a tab after it is the
- *  following block's indentation. */
+/** End of the quote delimiter a code row hides: `>` plus one space, or on a
+ *  continuation line one space or tab. A tab is one column of padding and
+ *  the rest of its width indentation (CommonMark; patched into
+ *  @lezer/markdown), which a byte range cannot split: a continuation hides
+ *  the whole tab, an opener (the mark that starts its Blockquote) keeps it.
+ *  Showing just its leftover columns is a TODO (partial-tab quote padding). */
 function delimiterEnd(state: EditorState, mark: SyntaxNode): number {
   const next = state.doc.sliceString(mark.to, mark.to + 1);
   const isOpener = mark.parent?.name === "Blockquote" && mark.parent.from === mark.from;
@@ -51,8 +54,9 @@ const TAB_STOP = 4;
 const listPadCache = new WeakMap<Tree, Map<number, number>>();
 
 /** Continuation padding, in columns, that the lists between a quote and the
- *  next inner one take on every following row: from that quote's delimiter
- *  end to the content of `item` (the innermost of those lists), both measured
+ *  next inner one take on every following row: from that quote's content column
+ *  (`>` plus one padding column of a space or tab) to the content of `item`
+ *  (the innermost of those lists), both measured
  *  on `item`'s marker row, so nesting and tabs (4-column stops) count exactly
  *  as Lezer counts them. Content = the marker plus 1–4 columns of
  *  whitespace, or one column when 5+ columns or nothing follow. Reads the
@@ -84,7 +88,10 @@ function listPadding(state: EditorState, tree: Tree, item: SyntaxNode): number {
     for (let q = text.lastIndexOf(">", markerEnd); q >= 0; q = text.lastIndexOf(">", q - 1)) {
       const quote = tree.resolve(line.from + q, 1);
       if (quote.name === "QuoteMark" && quote.from === line.from + q) {
-        const base = countColumn(text, TAB_STOP, delimiterEnd(state, quote) - line.from);
+        // The quote's content column: `>` plus one column of a space or tab
+        // (a tab's byte ends past it, at its stop, so not delimiterEnd's column).
+        const padded = text[q + 1] === " " || text[q + 1] === "\t" ? 1 : 0;
+        const base = countColumn(text, TAB_STOP, q + 1) + padded;
         pad = Math.max(0, markerCol + gap - base);
         break;
       }

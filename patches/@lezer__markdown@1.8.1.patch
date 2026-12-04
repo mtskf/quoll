@@ -1,8 +1,18 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..7b5db5e64cff2ed493d51dde6feeea550b60b984 100644
+index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..9ebd7b5bfb7d3635bd98a243c7201f21200d8801 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -268,8 +268,9 @@ const DefaultSkipMarkup = {
+@@ -262,14 +262,18 @@ const DefaultSkipMarkup = {
+     [Type.Blockquote](bl, cx, line) {
+         if (line.next != 62 /* '>' */)
+             return false;
++        if (line.indent >= line.baseIndent + 4) return false;
+         line.markers.push(elt(Type.QuoteMark, cx.lineStart + line.pos, cx.lineStart + line.pos + 1));
+-        line.moveBase(line.pos + (space(line.text.charCodeAt(line.pos + 1)) ? 2 : 1));
++        // CommonMark takes one column of a tab after `>` as padding (Quoll patch).
++        if (line.text.charCodeAt(line.pos + 1) == 9) { line.basePos = line.pos + 2; line.baseIndent = line.indent + 2; }
++        else line.moveBase(line.pos + (space(line.text.charCodeAt(line.pos + 1)) ? 2 : 1));
+         bl.end = cx.lineStart + line.text.length;
          return true;
      },
      [Type.ListItem](bl, _cx, line) {
@@ -13,7 +23,28 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..7b5db5e64cff2ed493d51dde6feeea55
          line.moveBaseColumn(line.baseIndent + bl.value);
          return true;
      },
-@@ -525,7 +526,7 @@ const DefaultBlockParsers = {
+@@ -426,7 +430,8 @@ const DefaultBlockParsers = {
+                 for (let m of line.markers)
+                     pendingMarks.push(m);
+             }
+-            else if (line.indent < base) {
++            // Each line's own base, as `codeStart` below (Quoll patch).
++            else if (line.indent < line.baseIndent + 4) {
+                 break;
+             }
+             else {
+@@ -504,7 +509,9 @@ const DefaultBlockParsers = {
+             return false;
+         cx.startContext(Type.Blockquote, line.pos);
+         cx.addNode(Type.QuoteMark, cx.lineStart + line.pos, cx.lineStart + line.pos + 1);
+-        line.moveBase(line.pos + size);
++        // CommonMark takes one column of a tab after `>` as padding (Quoll patch).
++        if (line.text.charCodeAt(line.pos + 1) == 9) { line.basePos = line.pos + 2; line.baseIndent = line.indent + 2; }
++        else line.moveBase(line.pos + size);
+         return null;
+     },
+     HorizontalRule(cx, line) {
+@@ -525,7 +532,7 @@ const DefaultBlockParsers = {
          cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
          cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
          line.moveBaseColumn(newBase);
@@ -22,7 +53,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..7b5db5e64cff2ed493d51dde6feeea55
          return null;
      },
      OrderedList(cx, line) {
-@@ -538,7 +539,7 @@ const DefaultBlockParsers = {
+@@ -538,7 +545,7 @@ const DefaultBlockParsers = {
          cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
          cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
          line.moveBaseColumn(newBase);
@@ -31,7 +62,16 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..7b5db5e64cff2ed493d51dde6feeea55
          return null;
      },
      ATXHeading(cx, line) {
-@@ -1573,7 +1574,7 @@ function parseURL(text, start, offset) {
+@@ -1478,6 +1485,8 @@ const DefaultInline = {
+         return cx.append(new InlineDelimiter(next == 95 ? EmphasisUnderscore : EmphasisAsterisk, start, pos, (canOpen ? 1 /* Mark.Open */ : 0 /* Mark.None */) | (canClose ? 2 /* Mark.Close */ : 0 /* Mark.None */)));
+     },
+     HardBreak(cx, next, start) {
++        // Quoll patch: measure each space run only once (performance only).
++        if (next == 32 && cx.char(start - 1) == 32) return -1;
+         if (next == 92 /* '\\' */ && cx.char(start + 1) == 10 /* '\n' */)
+             return cx.append(elt(Type.HardBreak, start, start + 2));
+         if (next == 32) {
+@@ -1573,7 +1582,7 @@ function parseURL(text, start, offset) {
                  return elt(Type.URL, start + offset, pos + 1 + offset);
              if (ch == 60 && !esc || ch == 10 /* '<\n' */)
                  return false;
@@ -40,7 +80,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..7b5db5e64cff2ed493d51dde6feeea55
          }
          return null;
      }
-@@ -2133,7 +2134,7 @@ function hasPipe(str, start) {
+@@ -2133,7 +2142,7 @@ function hasPipe(str, start) {
      }
      return false;
  }
@@ -50,10 +90,20 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..7b5db5e64cff2ed493d51dde6feeea55
      constructor() {
          // Null means we haven't seen the second line yet, false means this
 diff --git a/dist/index.js b/dist/index.js
-index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..31a2f636c85f3d0382677e6a06ce9b30427891c3 100644
+index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..d15a1dff0c899939017407538510dd989d8cf0ff 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -266,8 +266,9 @@ const DefaultSkipMarkup = {
+@@ -260,14 +260,18 @@ const DefaultSkipMarkup = {
+     [Type.Blockquote](bl, cx, line) {
+         if (line.next != 62 /* '>' */)
+             return false;
++        if (line.indent >= line.baseIndent + 4) return false;
+         line.markers.push(elt(Type.QuoteMark, cx.lineStart + line.pos, cx.lineStart + line.pos + 1));
+-        line.moveBase(line.pos + (space(line.text.charCodeAt(line.pos + 1)) ? 2 : 1));
++        // CommonMark takes one column of a tab after `>` as padding (Quoll patch).
++        if (line.text.charCodeAt(line.pos + 1) == 9) { line.basePos = line.pos + 2; line.baseIndent = line.indent + 2; }
++        else line.moveBase(line.pos + (space(line.text.charCodeAt(line.pos + 1)) ? 2 : 1));
+         bl.end = cx.lineStart + line.text.length;
          return true;
      },
      [Type.ListItem](bl, _cx, line) {
@@ -64,7 +114,28 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..31a2f636c85f3d0382677e6a06ce9b30
          line.moveBaseColumn(line.baseIndent + bl.value);
          return true;
      },
-@@ -523,7 +524,7 @@ const DefaultBlockParsers = {
+@@ -424,7 +428,8 @@ const DefaultBlockParsers = {
+                 for (let m of line.markers)
+                     pendingMarks.push(m);
+             }
+-            else if (line.indent < base) {
++            // Each line's own base, as `codeStart` below (Quoll patch).
++            else if (line.indent < line.baseIndent + 4) {
+                 break;
+             }
+             else {
+@@ -502,7 +507,9 @@ const DefaultBlockParsers = {
+             return false;
+         cx.startContext(Type.Blockquote, line.pos);
+         cx.addNode(Type.QuoteMark, cx.lineStart + line.pos, cx.lineStart + line.pos + 1);
+-        line.moveBase(line.pos + size);
++        // CommonMark takes one column of a tab after `>` as padding (Quoll patch).
++        if (line.text.charCodeAt(line.pos + 1) == 9) { line.basePos = line.pos + 2; line.baseIndent = line.indent + 2; }
++        else line.moveBase(line.pos + size);
+         return null;
+     },
+     HorizontalRule(cx, line) {
+@@ -523,7 +530,7 @@ const DefaultBlockParsers = {
          cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
          cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
          line.moveBaseColumn(newBase);
@@ -73,7 +144,7 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..31a2f636c85f3d0382677e6a06ce9b30
          return null;
      },
      OrderedList(cx, line) {
-@@ -536,7 +537,7 @@ const DefaultBlockParsers = {
+@@ -536,7 +543,7 @@ const DefaultBlockParsers = {
          cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
          cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
          line.moveBaseColumn(newBase);
@@ -82,7 +153,16 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..31a2f636c85f3d0382677e6a06ce9b30
          return null;
      },
      ATXHeading(cx, line) {
-@@ -1571,7 +1572,7 @@ function parseURL(text, start, offset) {
+@@ -1476,6 +1483,8 @@ const DefaultInline = {
+         return cx.append(new InlineDelimiter(next == 95 ? EmphasisUnderscore : EmphasisAsterisk, start, pos, (canOpen ? 1 /* Mark.Open */ : 0 /* Mark.None */) | (canClose ? 2 /* Mark.Close */ : 0 /* Mark.None */)));
+     },
+     HardBreak(cx, next, start) {
++        // Quoll patch: measure each space run only once (performance only).
++        if (next == 32 && cx.char(start - 1) == 32) return -1;
+         if (next == 92 /* '\\' */ && cx.char(start + 1) == 10 /* '\n' */)
+             return cx.append(elt(Type.HardBreak, start, start + 2));
+         if (next == 32) {
+@@ -1571,7 +1580,7 @@ function parseURL(text, start, offset) {
                  return elt(Type.URL, start + offset, pos + 1 + offset);
              if (ch == 60 && !esc || ch == 10 /* '<\n' */)
                  return false;
@@ -91,7 +171,7 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..31a2f636c85f3d0382677e6a06ce9b30
          }
          return null;
      }
-@@ -2131,7 +2132,7 @@ function hasPipe(str, start) {
+@@ -2131,7 +2140,7 @@ function hasPipe(str, start) {
      }
      return false;
  }

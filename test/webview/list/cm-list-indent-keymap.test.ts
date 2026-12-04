@@ -903,16 +903,15 @@ describe("indent / outdent across tab-indented lines", () => {
   });
 
   // The padding tab leaves 3 columns, so `~~~` sits 5 columns past the quote
-  // content: indented code to CommonMark, a fence to lezer. The parsers
-  // disagree on where the blocks end (in the second doc CommonMark closes the
-  // indented code at the backtick fence), so no indent is measured there: body
-  // tabs keep their bytes and a closing-shaped line keeps its tabs' width.
+  // content: an opener-shaped line that is indented code, to lezer as to
+  // CommonMark (in the second doc the backtick fence closes it). Indented
+  // code is not a fence, so its tabs keep their width.
   it.each([
     ["- A\n- B\n\n  >\n   >\t  ~~~\n  >     \tx\n  >     ~~~", [" ~~~\n\tx\n~~~\n"]],
     ["- A\n- B\n\n  >\n   >\t  ~~~\n  > ```\n  > \tx\n  > ```", [" ~~~\n", "\tx\n"]],
     ["- A\n- B\n\n  >\n   >\t  ~~~\n  > \t  ~~~", [" ~~~\n  ~~~\n"]],
   ])(
-    "Tab keeps the literals of a quoted lezer fence that CommonMark reads as indented code: %j",
+    "Tab keeps the literals of quoted indented code that looks like a fence opener: %j",
     (doc, literals) => {
       expect(codeLiterals(doc)).toEqual(literals);
       const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
@@ -920,6 +919,42 @@ describe("indent / outdent across tab-indented lines", () => {
       try {
         expect(indentListItem(view)).toBe(true);
         expect(itemDepth(view, 2)).toBe(2);
+        expect(codeLiterals(view.state.doc.toString())).toEqual(literals);
+      } finally {
+        view.destroy();
+      }
+    }
+  );
+
+  // A continuation `>` followed by a tab: CommonMark takes one column of the
+  // tab as quote padding and leaves the rest as indentation. In the first pair
+  // that makes the `~~~` line code 4 columns deep (not a closing fence), so
+  // `\tx` stays code; in the second it makes the `~~~` opener indented code,
+  // whose 4 columns the next line's tab supplies.
+  it.each([
+    ["Tab", "- A\n- B\n\n  > ~~~\n   >\t ~~~\n  > \tx\n  > ~~~", ["    ~~~\n\tx\n"], 2],
+    [
+      "Shift-Tab",
+      "- A\n  - B\n\n    > ~~~\n       >\t ~~~\n      > \tx\n    > ~~~",
+      ["    ~~~\n\tx\n"],
+      1,
+    ],
+    ["Tab", "- A\n- B\n\n  >\n   >\t  ~~~\n  > \tx\n  >     ~~~", [" ~~~\nx\n~~~\n"], 2],
+    [
+      "Shift-Tab",
+      "- A\n  - B\n\n    >\n       >\t  ~~~\n      > \tx\n    >     ~~~",
+      [" ~~~\nx\n~~~\n"],
+      1,
+    ],
+  ])(
+    "%s keeps the literals when a quote-padding tab leaves code indentation: %j",
+    (key, doc, literals, depth) => {
+      expect(codeLiterals(doc)).toEqual(literals);
+      const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+      view.dispatch({ selection: at(view, 2, key === "Tab" ? 2 : 4) });
+      try {
+        expect(key === "Tab" ? indentListItem(view) : outdentListItem(view)).toBe(true);
+        expect(itemDepth(view, 2)).toBe(depth);
         expect(codeLiterals(view.state.doc.toString())).toEqual(literals);
       } finally {
         view.destroy();

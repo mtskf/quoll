@@ -66,17 +66,18 @@ const CALLOUT_MARKER_RE = /^\[!(note|tip|important|warning|caution)\](?:[-+])?(?
  *  classification can never disagree with the rendered blocks:
  *   - up to 3 spaces of initial indent (a 4th space is a top-level indented code
  *     block, never a blockquote);
- *   - one or more `>` markers. Each consumes at most ONE *literal* space as its
- *     delimiter (a TAB is never the delimiter — Lezer counts a tab wholly as
- *     content indent). A further `>` reached while the running indent is still
- *     below the 4-column code threshold opens a NESTED blockquote;
+ *   - one or more `>` markers. Each takes one column of padding: a space, or
+ *     the first column of a tab, whose remaining width is content indent
+ *     (CommonMark; patched into @lezer/markdown). A further `>` reached while
+ *     the running indent is still below the 4-column code threshold opens a
+ *     NESTED blockquote;
  *   - the remaining content indent, in columns with tabs advanced to the next
  *     4-column tab stop. 4+ columns is an indented code block, so the `[!TYPE]`
  *     inside it is code, not a marker.
  *
- *  Column-accurate tab handling is why `>\t[!NOTE]` is a callout (a 3-column
- *  indent → a Paragraph) while `>\t\t…` (6 columns) and `   >\t…` (a tab from
- *  column 4 → 8 = 4 columns) are indented CodeBlocks and are NOT, and why a tab
+ *  Column-accurate tab handling is why `>\t[!NOTE]` and `   >\t[!NOTE]` are
+ *  callouts (a 2- or 3-column indent → a Paragraph) while `>\t\t…` (6 columns)
+ *  is an indented CodeBlock and is NOT, and why a tab
  *  BETWEEN markers (`  >\t> [!NOTE]`) still opens a nested callout — each verified
  *  against Lezer across a broad prefix battery. Pure — the sole input is the
  *  first line's text. */
@@ -107,11 +108,14 @@ function matchCalloutMarker(
   for (;;) {
     i += 1; // consume the `>` marker
     column += 1;
+    let indentStart = column;
     if (lineText[i] === " ") {
-      i += 1; // one optional literal-space delimiter (a tab is content indent)
+      i += 1; // a space is the padding
       column += 1;
+      indentStart = column;
+    } else if (lineText[i] === "\t") {
+      indentStart = column + 1; // a tab's first column is the padding; the loop counts the tab
     }
-    const indentStart = column;
     for (; i < lineText.length && (lineText[i] === " " || lineText[i] === "\t"); i++) {
       column += lineText[i] === "\t" ? 4 - (column % 4) : 1;
     }

@@ -173,14 +173,22 @@ describe("blockquote reveal provider", () => {
     expect(renderedLine(doc, "code")).toBe("          code");
   });
 
-  it("HIDE reads an off-screen list opener's row once per tree, however long its prefix", () => {
-    // Lezer accepts any number of spaces before a continuation `>` after a
-    // paragraph, so the opener row `<run>> - item` is unbounded. It is read
-    // on the first build only; later builds of the same tree skip it.
+  it("HIDE reads an off-screen list opener's row once per tree", () => {
+    // The opener row `<run>> - item` is read on the first build only; later
+    // builds of the same tree skip it. The parser rejects a continuation `>`
+    // 4+ columns past its container base (cm-lezer-quote-padding.test.ts), so
+    // the run stays under 4 spaces and the row still opens a list in the quote.
     const reads = (run: number): number[] => {
       const doc = `> intro\n${" ".repeat(run)}> - item\n>   > \`\`\`\n>   >   code\n>   > \`\`\`\n\nparagraph`;
       const body = doc.indexOf(">   >   code");
       const c = ctx(doc, EditorSelection.single(doc.length), { from: body, to: body + 12 });
+      const item = c.tree.resolve(doc.indexOf("- item"), 1);
+      expect([item.name, item.parent?.name, item.parent?.parent?.name]).toEqual([
+        "ListMark",
+        "ListItem",
+        "BulletList",
+      ]);
+      expect(item.parent?.parent?.parent?.name).toBe("Blockquote");
       let read = 0;
       const slice = c.state.doc.sliceString.bind(c.state.doc);
       c.state.doc.sliceString = (from: number, to?: number, sep?: string) => {
@@ -197,7 +205,7 @@ describe("blockquote reveal provider", () => {
       return perBuild;
     };
     const [firstShort, againShort] = reads(1);
-    const [, againLong] = reads(1_000_000);
+    const [, againLong] = reads(3);
     expect(firstShort).toBeGreaterThan(againShort ?? 0);
     expect(againLong).toBe(againShort);
   });
@@ -292,11 +300,30 @@ describe("blockquote reveal provider", () => {
     expect(measure(1_000_000)).toEqual(measure(5));
   });
 
-  it("HIDE keeps a TAB that the quote OPENER leaves as code indentation", () => {
-    // Lezer's opener takes only a space as delimiter, so `>\tcode` opens an
-    // indented CodeBlock that starts after the tab: the tab is the code's.
+  it("HIDE keeps a quote OPENER's TAB on a code row", () => {
+    // The tab gives one column of padding (CommonMark), so its 2 leftover
+    // columns and the 5 spaces make indented code. A byte range cannot show
+    // only the leftover columns, so the opener keeps its tab as before.
+    const doc = ">\t     code\n\nparagraph";
+    expect(renderedLine(doc, "code")).toBe("\t     code");
+  });
+
+  it("HIDE keeps a list's padding after a tab-padded outer quote on a nested code row", () => {
+    // The outer quote's content is column 2 (`>` plus the tab's first column),
+    // the list item's content column 6, so the body row keeps 4 columns of
+    // list padding before the inner quote.
+    const doc = ">\t- > ~~~\n>      > body\n>      > ~~~\n\nparagraph";
+    expect(renderedLine(doc, "body")).toBe("    body");
+    expect(renderedLine("> x\n>\t- > ~~~\n>     > body\n>     > ~~~\n\nparagraph", "body")).toBe(
+      "    body"
+    );
+  });
+
+  it("a quote OPENER's TAB leaving 3 columns opens a paragraph, not code", () => {
+    // `>` at column 3: the tab runs to column 8, one column is padding, and
+    // 3 columns of indentation are not code (stock lezer read indented code).
     const doc = "   >\tcode\n\nparagraph";
-    expect(renderedLine(doc, "code")).toBe("   \tcode");
+    expect(renderedLine(doc, "code")).toBe("   code");
   });
 
   it("HIDE takes a TAB delimiter on a quoted fenced-code CONTINUATION line", () => {
