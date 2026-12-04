@@ -91,9 +91,11 @@ interface TitleGap {
  *  from that walk, not the Link's children, because Lezer nests a mark inside
  *  the deepest element spanning it, so a newline inside the title puts it
  *  under `LinkTitle`. A mark the walk did not touch lies wholly outside
- *  `visible`, so no hide covers it; the one shared span is a viewport opening
- *  inside the whitespace after such a mark, which both providers hide while
- *  the link is hidden. */
+ *  `visible`, so no hide covers it. The one exception is the whitespace after
+ *  such a mark when the viewport opens inside it: the visible rest of that
+ *  whitespace is hidden here with the title, even on the caret's row, where
+ *  blockquote-reveal would have shown it. This is the same edge as the
+ *  indentation above: a row seen only in part hides from the viewport start. */
 function hideTitleGap(
   state: BuildContext["state"],
   { from, to, quoteMarkEnds }: TitleGap,

@@ -538,6 +538,39 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     expect(hides).toContainEqual({ from: title, to: title + 3, kind: "hide", class: undefined });
   });
 
+  it("reads no whitespace after a quote mark past a viewport that ends inside it", () => {
+    // The viewport opens at the end of row 2's `>` and ends inside the long
+    // run of spaces after it.
+    const doc = `> [t](u\n>${" ".repeat(100_000)}"x") tail`;
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const row = base.state.doc.line(2);
+    const visible = { from: row.from + 1, to: row.from + 2 };
+    const slice = vi.spyOn(base.state.doc, "sliceString");
+    const hides = decosOf(linkReveal.build({ ...base, visibleRanges: [visible] })).filter(
+      (d) => d.kind === "hide"
+    );
+    expect(hides).toEqual([]);
+    expect(readsOutside(slice, row.from + 1, row.from + 100_001, visible)).toEqual([]);
+  });
+
+  it("hides the visible rest of an unvisited quote mark's whitespace", () => {
+    // The viewport opens at the second space after row 2's `>`: the mark lies
+    // outside the walk, so the row hides from the viewport start, the space
+    // included (the partly-seen-row edge documented in hideTitleGap).
+    const doc = '> [t](u\n>  "x") tail';
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const row = base.state.doc.line(2);
+    const hides = decosOf(
+      linkReveal.build({ ...base, visibleRanges: [{ from: row.from + 2, to: row.to }] })
+    ).filter((d) => d.kind === "hide");
+    expect(hides).toContainEqual({
+      from: row.from + 2,
+      to: row.from + 6,
+      kind: "hide",
+      class: undefined,
+    });
+  });
+
   it("clips a single-line title's hide to a viewport inside it", () => {
     const doc = '[t](u "abc") tail';
     const base = ctx(doc, EditorSelection.single(doc.length));
