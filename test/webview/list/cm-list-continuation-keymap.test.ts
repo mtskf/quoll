@@ -713,6 +713,21 @@ describe("continueListOnEnter — split keeps the item's children nested", () =>
       view.destroy();
     }
   });
+
+  it("preserves a follower's quoted code literal when renumbering widens its marker", () => {
+    const doc = "8. first\n9. second\n   > ~~~\n   >\t\tx\n   > ~~~";
+    const view = mount(doc, at("8. fi".length));
+    try {
+      const before = codeLiterals(doc);
+      expect(before).toEqual(["   \tx\n"]);
+      expect(continueListOnEnter(view)).toBe(true);
+      const after = view.state.doc.toString();
+      expect(after).toContain("\n10. second\n");
+      expect(codeLiterals(after)).toEqual(before);
+    } finally {
+      view.destroy();
+    }
+  });
 });
 
 describe("continueListOnEnter — empty marker line exits the list", () => {
