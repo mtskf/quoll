@@ -1269,12 +1269,12 @@ describe("calloutTypeForLine — [!TYPE] admonition marker grammar", () => {
     expect(calloutTypeForLine(">\t[!warning]")).toBe("warning"); // case-insensitive still
     expect(calloutTypeForLine("> \t[!TIP]")).toBe("tip"); // space+tab → col 4 → Paragraph
     expect(calloutTypeForLine(">\t\t[!NOTE]")).toBeNull(); // 2 tabs → CodeBlock, not a callout
-    // A tab is content indent, never the quote's delimiter space (unlike a
-    // literal space) — so with 3 leading spaces the `>`-tab reaches column 4,
-    // a 4-column indent → an indented CodeBlock, not a callout. This is the case
-    // a naive "expand tabs to spaces then reuse the space regex" gets wrong
-    // (it would grant the tab a bogus delimiter space and return "note").
-    expect(calloutTypeForLine("   >\t[!NOTE]")).toBeNull(); // 3 spaces + >\t → col 4 → CodeBlock
+    // A tab's first column is the quote's padding and the rest of its width is
+    // content indent (CommonMark) — so with 3 leading spaces the tab runs from
+    // column 4 to 8: one column of padding leaves a 3-column indent → a
+    // Paragraph → a callout. With 4 more columns it is indented code.
+    expect(calloutTypeForLine("   >\t[!NOTE]")).toBe("note"); // 3 spaces + >\t → 3-col indent
+    expect(calloutTypeForLine("   >\t [!NOTE]")).toBeNull(); // + 1 space → 4-col indent → CodeBlock
     expect(calloutTypeForLine("  >\t[!NOTE]")).toBe("note"); // 2 spaces + >\t → col 3 → Paragraph
     // A tab BETWEEN quote markers still opens a nested blockquote (Lezer parses
     // `  >\t> [!NOTE]` as Blockquote > Blockquote > Paragraph), so the outermost
@@ -1330,6 +1330,17 @@ describe("block-style — callout admonition classes", () => {
     const out = lines(buildBlockquoteRule(ctx(">     [!NOTE]")));
     expect(out[0]?.cls).toContain("quoll-blockquote");
     expect(out[0]?.cls).not.toContain("quoll-callout");
+  });
+
+  it("a tab-padded `>` classifies as the parser reads it", () => {
+    // The tab's first column is padding: `   >\t[!NOTE]` is a Paragraph (3
+    // columns of indent), so a callout; one more space makes it indented code.
+    expect(lines(buildBlockquoteRule(ctx("   >\t[!NOTE]\n> body")))[0]?.cls).toContain(
+      "quoll-callout-note"
+    );
+    expect(lines(buildBlockquoteRule(ctx("   >\t [!NOTE]\n> body")))[0]?.cls).not.toContain(
+      "quoll-callout"
+    );
   });
 
   it("a plain quote is unchanged (no callout class)", () => {

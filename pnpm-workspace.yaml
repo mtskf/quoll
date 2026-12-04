@@ -57,16 +57,23 @@ allowBuilds:
   esbuild: false
   keytar: false
 
-# Three @lezer/markdown 1.8.1 changes, in dist/ (index.js + index.cjs):
+# Four @lezer/markdown 1.8.1 changes, in dist/ (index.js + index.cjs):
 #  - `esc` stays set after an escaped backslash in an angle destination, so
 #    `[t](<a\\>) then >)` swallows the prose up to the later `>`;
 #  - `blankFirstLine` ends a bare-marker item at ANY blank line before its body is
 #    attached, so `9. \n   first\n\n   second` drops `second` from the item;
+#  - a tab after `>` is taken whole as quote padding on a continuation line and not
+#    at all on an opener (CommonMark: one column), and IndentedCode measures later
+#    lines from the opener's base, so quoted fences close early and list Tab /
+#    Shift-Tab change their code;
 #  - PERFORMANCE ONLY: the GFM table `delimiterLine` regex is respelled without
 #    its overlapping quantifiers (quadratic on a long indent). Drop this hunk at any
 #    bump once upstream's spelling is linear; it changes no parse result.
 # Delete this entry, the patch file and the exact pin in package.json only once an
-# upstream release fixes the first two (test/markdown/url-decode.test.ts and the
-# bare-marker block in test/markdown/gfm-parser.test.ts pass unpatched).
+# upstream release fixes the first three: test/markdown/url-decode.test.ts, the
+# bare-marker block in test/markdown/gfm-parser.test.ts, and the parse tests in
+# test/webview/cm-lezer-quote-padding.test.ts (not its patched-source literal block)
+# with the quote-padding cases in test/webview/list/cm-list-indent-keymap.test.ts
+# pass unpatched.
 patchedDependencies:
   '@lezer/markdown@1.8.1': patches/@lezer__markdown@1.8.1.patch

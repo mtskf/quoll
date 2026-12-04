@@ -83,7 +83,10 @@ function listPadding(state: EditorState, tree: Tree, item: SyntaxNode): number {
     for (let q = text.lastIndexOf(">", markerEnd); q >= 0; q = text.lastIndexOf(">", q - 1)) {
       const quote = tree.resolve(line.from + q, 1);
       if (quote.name === "QuoteMark" && quote.from === line.from + q) {
-        const base = countColumn(text, TAB_STOP, delimiterEnd(state, quote) - line.from);
+        // The quote's content column: `>` plus one column of a space or tab
+        // (a tab's byte ends past it, at its stop, so not delimiterEnd's column).
+        const padded = text[q + 1] === " " || text[q + 1] === "\t" ? 1 : 0;
+        const base = countColumn(text, TAB_STOP, q + 1) + padded;
         pad = Math.max(0, markerCol + gap - base);
         break;
       }

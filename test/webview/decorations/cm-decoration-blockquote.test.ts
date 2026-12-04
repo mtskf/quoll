@@ -300,6 +300,14 @@ describe("blockquote reveal provider", () => {
     expect(renderedLine(doc, "code")).toBe("     code");
   });
 
+  it("HIDE keeps a list's padding after a tab-padded outer quote on a nested code row", () => {
+    // The outer quote's content is column 2 (`>` plus the tab's first column),
+    // the list item's content column 6, so the body row keeps 4 columns of
+    // list padding before the inner quote.
+    const doc = ">\t- > ~~~\n>     > body\n>     > ~~~\n\nparagraph";
+    expect(renderedLine(doc, "body")).toBe("    body");
+  });
+
   it("a quote OPENER's TAB leaving 3 columns opens a paragraph, not code", () => {
     // `>` at column 3: the tab runs to column 8, one column is padding, and
     // 3 columns of indentation are not code (stock lezer read indented code).
