@@ -102,3 +102,21 @@ export function pointInExclusionZone(
   }
   return false;
 }
+
+/** Returns `true` when the line [`lineFrom`, `lineTo`] lies WHOLLY inside a zone —
+ *  the "this row is hidden" question, for a consumer that styles a line's box. A
+ *  zone that ends mid-line (a titled callout conceals only `> [!TYPE] `, leaving its
+ *  title visible) does not cover the line. Agrees with `pointInExclusionZone` on
+ *  every whole-line zone (frontmatter, an untitled callout marker row). */
+export function lineInExclusionZone(
+  lineFrom: number,
+  lineTo: number,
+  zones: readonly { from: number; to: number }[]
+): boolean {
+  for (const z of zones) {
+    if (lineFrom >= z.from && lineFrom < z.to && lineTo <= z.to) {
+      return true;
+    }
+  }
+  return false;
+}

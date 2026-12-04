@@ -77,9 +77,10 @@
 // quote (calloutTypeForOutermost) so a nested `> >` inner marker never double-emits
 // a second type class — the container type wins. When the caret is INSIDE the block
 // the `[!TYPE]` marker row is REVEALED and gets `quoll-callout-marker` (header
-// weight); when OUTSIDE, the marker StateField conceals the whole row and this
-// module migrates the rounded `-open` corner onto the first
-// VISIBLE body line via the same-source `calloutMarkerConceal` predicate. The
+// weight); when OUTSIDE, the marker StateField conceals the marker — a titled row
+// stays visible as the title row (still `quoll-callout-marker`), while an untitled
+// row is hidden whole and this module migrates the rounded `-open` corner onto the
+// first VISIBLE body line via the same-source `calloutMarkerConceal` span. The
 // `[!TYPE]` marker stays literal editable text (decoration-only, byte-identical
 // round-trip); an unrecognised token (`[!FOO]`) matches nothing → generic panel.
 //
@@ -108,9 +109,10 @@
 // contribute to quollSyntaxExclusionZones: frontmatter-field (its span is
 // `---`-fenced, so it never parses as FencedCode / Blockquote — this gate is
 // indeed cheap insurance for it) and callout-marker-conceal (concealed `[!TYPE]`
-// rows ARE Blockquote syntax — the point-exclusion here is load-bearing: it skips
-// the concealed row and migrates the rounded `-open` corner to the first visible
-// body line; see callout-marker-conceal.ts:7-13). A shared union helper
+// rows ARE Blockquote syntax — the exclusion here is load-bearing: it skips an
+// untitled concealed row, whose zone covers the whole line, and the corner migrates
+// to the first visible body line; a TITLED row's zone ends at the title, so
+// `lineInExclusionZone` keeps styling it; see callout-marker-conceal.ts header). A shared union helper
 // (Codex Conf 86) is deferred — it would also touch list-hang-indent, out of
 // this PR's 1-purpose scope.
 //
@@ -163,7 +165,7 @@ import {
   hasBlockquoteAncestor,
 } from "./callout.js";
 import { quollSyntaxExclusionZones } from "./orchestrator.js";
-import { pointInExclusionZone } from "./shared.js";
+import { lineInExclusionZone } from "./shared.js";
 import type { BuildContext } from "./types.js";
 
 /** Persistent Lezer node type — the `.node` of an iterate cursor. Derived from
@@ -386,7 +388,7 @@ function buildBlockLineDecorations(
       const toLine = doc.lineAt(clampTo - 1).number;
       for (let n = fromLine; n <= toLine; n++) {
         const line = doc.line(n);
-        if (pointInExclusionZone(line.from, zones)) {
+        if (lineInExclusionZone(line.from, line.to, zones)) {
           continue;
         }
         const classes = classesForLine(n);
@@ -559,18 +561,20 @@ function buildBlockquoteRuleWithBoundaryInfo(
     // (unknown / plain / nested-inner) → no callout class → the generic Phase-1 panel.
     const calloutType = calloutTypeForOutermost(doc, node.node);
     // When the caret is OUTSIDE the callout, the marker StateField conceals the
-    // `[!TYPE]` row (collapsed to zero height, whole line published to the exclusion
-    // facet). `markerConcealed` is derived from the SAME single-source predicate the
-    // StateField uses, on the SAME state, so the two can never disagree.
-    const markerConcealed = calloutMarkerConceal(doc, ctx.selection, node.node) !== null;
-    // Migrate the rounded edge off a concealed boundary fence OR a concealed callout
-    // marker onto the adjacent visible line. Start one line inward when the marker
-    // is concealed (it collapses to zero height), then walk past any remaining
+    // `[!TYPE]` marker. An UNTITLED row is hidden whole (collapsed to zero height,
+    // whole line published to the exclusion facet); a TITLED row hides only the
+    // marker and stays visible as the title row. `markerRowHidden` is derived from
+    // the SAME single-source span the StateField uses, on the SAME state, so the two
+    // can never disagree.
+    const markerRowHidden = calloutMarkerConceal(doc, ctx.selection, node.node)?.hidesLine === true;
+    // Migrate the rounded edge off a concealed boundary fence OR a hidden callout
+    // marker row onto the adjacent visible line. Start one line inward when the
+    // marker row is hidden (it collapses to zero height), then walk past any remaining
     // concealed rows — a concealed LEADING fence collapses too (the callout body
     // starts with a fenced block; caret outside the callout ⇒ outside the fence), so
     // the visible top edge is the first non-concealed body line. This subsumes the
     // fence-only single step: for a non-callout with a concealed open fence
-    // `markerConcealed` is false → start at nodeFirstLine, then the loop steps once
+    // `markerRowHidden` is false → start at nodeFirstLine, then the loop steps once
     // (identical to the previous single check). closeLine is UNCHANGED.
     //
     // No `hasConcealableMarker` gate is added on blockquoteRule for this: the callout
@@ -578,7 +582,7 @@ function buildBlockquoteRuleWithBoundaryInfo(
     // rebuilds on the exclusion-facet identity change that a conceal↔reveal flip
     // produces (R2). Contrast the fence case, whose conceal is NOT facet-published →
     // it genuinely needs the explicit `hasBoundaryFence` selectionSet gate.
-    let openLine = markerConcealed ? nodeFirstLine + 1 : nodeFirstLine;
+    let openLine = markerRowHidden ? nodeFirstLine + 1 : nodeFirstLine;
     while (openLine < nodeLastLine && isConcealed(openLine)) {
       openLine += 1;
     }
@@ -606,10 +610,11 @@ function buildBlockquoteRuleWithBoundaryInfo(
         }
         if (calloutType !== null) {
           out.push(CALLOUT_CLASS, calloutClassForType(calloutType));
-          // The concealed marker line is skipped by buildBlockLineDecorations
-          // (facet-excluded), so this only fires on a REVEALED marker row — the
-          // `!markerConcealed` guard keeps the header class off the migrated row.
-          if (n === nodeFirstLine && !markerConcealed) {
+          // A hidden marker row is skipped by buildBlockLineDecorations
+          // (facet-excluded), so this only fires on a VISIBLE marker row (revealed,
+          // or concealed down to its title) — the `!markerRowHidden` guard keeps the
+          // header class off the migrated row.
+          if (n === nodeFirstLine && !markerRowHidden) {
             out.push(CALLOUT_MARKER_CLASS);
           }
         }

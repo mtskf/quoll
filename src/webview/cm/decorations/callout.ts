@@ -24,16 +24,19 @@ type SyntaxNode = Tree["topNode"];
  *  with the per-type `calloutClassForType` class that supplies the accent value. */
 export const CALLOUT_CLASS = "quoll-callout";
 
-/** Class on the FIRST line of a callout (the `[!TYPE]` marker line) when it is
- *  REVEALED (caret inside the block). Drives the header font-weight in cm/theme.ts.
- *  When the marker row is CONCEALED it is skipped by block-style and this class is
- *  not emitted — the StateField's zero-height class takes over. */
+/** Class on the FIRST line of a callout (the `[!TYPE]` marker line) whenever that
+ *  row is visible: REVEALED (caret inside the block), or concealed down to its title
+ *  text. Drives the header font-weight in cm/theme.ts. When an untitled marker row is
+ *  concealed it is skipped by block-style and this class is not emitted — the
+ *  StateField's zero-height class takes over. */
 export const CALLOUT_MARKER_CLASS = "quoll-callout-marker";
 
-/** Class on a CONCEALED marker line (caret OUTSIDE the callout block). Emitted by
- *  the callout-marker-conceal StateField, which replaces the whole marker row and
- *  collapses it to zero height via this class — the theme copies the five
- *  zero-height props of `.quoll-fenced-code-fence-hidden`. */
+/** Class on a CONCEALED UNTITLED marker line (caret OUTSIDE the callout block, and
+ *  nothing but the marker on the row). Emitted by the callout-marker-conceal
+ *  StateField, which replaces the whole marker row and collapses it to zero height
+ *  via this class — the theme copies the five zero-height props of
+ *  `.quoll-fenced-code-fence-hidden`. A titled row hides only its marker and stays
+ *  visible, so it never carries this class. */
 export const CALLOUT_MARKER_HIDDEN_CLASS = "quoll-callout-marker-hidden";
 
 /** The five GitHub/Obsidian admonition types. A `[!TYPE]` first line inside a
@@ -78,6 +81,17 @@ const CALLOUT_MARKER_RE = /^\[!(note|tip|important|warning|caution)\](?:[-+])?(?
  *  against Lezer across a broad prefix battery. Pure — the sole input is the
  *  first line's text. */
 export function calloutTypeForLine(lineText: string): CalloutType | null {
+  return matchCalloutMarker(lineText)?.type ?? null;
+}
+
+/** The `[!TYPE]` match of a blockquote first line (see `calloutTypeForLine` for the
+ *  prefix grammar), with `quoteStart` = the offset of the first `>` (past the 0-3
+ *  spaces of initial indent) and `markerEnd` = the offset just past the marker, its
+ *  optional fold suffix and the whitespace after it — i.e. where the title text
+ *  starts (`lineText.length` when there is no title). */
+function matchCalloutMarker(
+  lineText: string
+): { type: CalloutType; quoteStart: number; markerEnd: number } | null {
   let i = 0;
   let column = 0;
   // Up to 3 spaces of initial indent (spaces only; a leading tab reaches column 4
@@ -88,6 +102,7 @@ export function calloutTypeForLine(lineText: string): CalloutType | null {
   if (lineText[i] !== ">") {
     return null;
   }
+  const quoteStart = i;
   let contentIndent = 0;
   for (;;) {
     i += 1; // consume the `>` marker
@@ -110,7 +125,16 @@ export function calloutTypeForLine(lineText: string): CalloutType | null {
     return null; // indented code block, not a marker
   }
   const m = CALLOUT_MARKER_RE.exec(lineText.slice(i));
-  return m === null ? null : (m[1].toLowerCase() as CalloutType);
+  if (m === null) {
+    return null;
+  }
+  // Skip the same whitespace class the marker's `(?=\s|$)` lookahead accepts, so a
+  // marker followed only by e.g. a no-break space is untitled, not a blank title.
+  let markerEnd = i + m[0].length;
+  while (markerEnd < lineText.length && /\s/.test(lineText[markerEnd])) {
+    markerEnd += 1;
+  }
+  return { type: m[1].toLowerCase() as CalloutType, quoteStart, markerEnd };
 }
 
 /** True when `node` sits inside another Blockquote (a nested `> >` inner node).
@@ -151,28 +175,48 @@ export function calloutBlockRevealed(
   return intersectsAnySelection(selection, doc.lineAt(node.from).from, doc.lineAt(node.to - 1).to);
 }
 
-/** The marker line span `{from, to}` to CONCEAL for callout `node`, or null when
- *  the marker row must stay visible. null when: `node` is not an outermost callout
- *  (calloutTypeForOutermost null); OR the callout is marker-ONLY (no body line —
- *  concealing it would vanish the whole block, since the marker is the sole row);
- *  OR the block is revealed (a selection intersects it). Otherwise the first line's
- *  span. The SINGLE source of truth both block-style.ts and the StateField call so
- *  the `-open` corner migration and the conceal can never disagree. */
+/** The span a callout conceals while the caret is outside it, plus `hidesLine`.
+ *  Untitled (nothing but whitespace after the marker): `hidesLine` is true and the
+ *  span is the whole first line, which collapses to zero height. Titled: `hidesLine`
+ *  is false and the span runs from the first `>` to where the title text starts (past
+ *  the `[!TYPE]` match, its optional `+`/`-` fold suffix and the whitespace after it);
+ *  the row stays visible as the callout's title row. The 0-3 spaces of indent before
+ *  `>` stay visible, exactly as blockquote-reveal leaves them on the body rows, so the
+ *  title lines up with the body. null when `node` is not an outermost callout, or the
+ *  callout is marker-ONLY (no body line — concealing would leave nothing to show).
+ *  Selection-INDEPENDENT; the ONE computation the conceal StateField's replace, its
+ *  exclusion zone and block-style's corner migration all derive from. */
+export function calloutConcealSpan(
+  doc: Text,
+  node: SyntaxNode
+): { from: number; to: number; hidesLine: boolean } | null {
+  if (hasBlockquoteAncestor(node)) {
+    return null;
+  }
+  const firstLine = doc.lineAt(node.from);
+  const match = matchCalloutMarker(firstLine.text);
+  if (match === null || doc.lineAt(node.to - 1).number === firstLine.number) {
+    return null; // not a callout, or marker-only: NEVER conceal a bodyless callout
+  }
+  const hidesLine = match.markerEnd === firstLine.length;
+  return {
+    from: hidesLine ? firstLine.from : firstLine.from + match.quoteStart,
+    to: firstLine.from + match.markerEnd,
+    hidesLine,
+  };
+}
+
+/** {@link calloutConcealSpan} for the CURRENT selection: null when the block is
+ *  revealed (a selection intersects it). The predicate block-style.ts calls, so the
+ *  `-open` corner migration and the StateField's conceal can never disagree. */
 export function calloutMarkerConceal(
   doc: Text,
   selection: EditorSelection,
   node: SyntaxNode
-): { from: number; to: number } | null {
-  if (calloutTypeForOutermost(doc, node) === null) {
+): { from: number; to: number; hidesLine: boolean } | null {
+  const span = calloutConcealSpan(doc, node);
+  if (span === null || calloutBlockRevealed(doc, selection, node)) {
     return null;
   }
-  const firstLine = doc.lineAt(node.from);
-  const lastLine = doc.lineAt(node.to - 1);
-  if (lastLine.number === firstLine.number) {
-    return null; // marker-only callout: NEVER conceal a bodyless callout
-  }
-  if (calloutBlockRevealed(doc, selection, node)) {
-    return null;
-  }
-  return { from: firstLine.from, to: firstLine.to };
+  return span;
 }

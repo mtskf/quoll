@@ -638,7 +638,7 @@ export const blockStyleThemeSpec = {
   // nested/continuation `> > inner` open never carries it and no transparent strip splits
   // the parent panel — replacing the old rendered-sibling `:not(.quoll-blockquote + …)`
   // gate that CM virtualisation could misfire at the render edge. Callouts inherit this
-  // (their lines carry -blockquote-open too), and a concealed-marker callout migrates the
+  // (their lines carry -blockquote-open too), and a hidden untitled-marker callout migrates the
   // outer class onto the first visible body line exactly as -open migrates. The outer class
   // co-occurs with the base -open on the same line, so the compensated radii layer on top.
   ".cm-line.quoll-blockquote-outer-open": blockEdgeGapCorner("top"),
@@ -670,8 +670,9 @@ export const blockStyleThemeSpec = {
   },
   // Callout admonitions (classification in decorations/callout.ts). An OUTERMOST
   // blockquote whose first line is `[!TYPE]` carries `quoll-callout
-  // quoll-callout-{type}` on every line (+ `quoll-callout-marker` on the REVEALED
-  // marker row; the row is concealed when the caret is outside the block).
+  // quoll-callout-{type}` on every line (+ `quoll-callout-marker` on the marker row
+  // whenever it is visible: revealed, or a titled row concealed down to its title; an
+  // untitled marker row is hidden whole when the caret is outside the block).
   // The callout reuses the blockquote panel WHOLESALE — the plain shared
   // --quoll-surface-fill background and the body-column alignment (the transparent
   // 6px/2px border + `background-clip: padding-box`, both inherited from
@@ -691,14 +692,15 @@ export const blockStyleThemeSpec = {
   // (note=blue, tip=green, important=purple, warning=amber, caution=red).
   ".cm-line.quoll-callout": { boxShadow: calloutAccentBar },
   ...calloutRuleSet(".cm-line"),
-  // The REVEALED marker line (the `[!TYPE]` line, caret inside the block) reads as
-  // a header — the accent bar + this weighted marker line carry the callout type,
+  // The VISIBLE marker line (the `[!TYPE]` line revealed with the caret inside the
+  // block, or a titled row concealed down to its title) reads as a header — the accent bar + this weighted marker line carry the callout type,
   // so no per-type emoji badge is painted (it was redundant on the minimal axis).
   ".cm-line.quoll-callout-marker": {
     fontWeight: "600",
   },
-  // A CONCEALED marker line (caret OUTSIDE the callout): the callout-marker-conceal
-  // StateField replaces the whole `[!TYPE]` row and tags it with this class.
+  // A CONCEALED UNTITLED marker line (caret OUTSIDE the callout): the
+  // callout-marker-conceal StateField replaces the whole `[!TYPE]` row and tags it with
+  // this class (a titled row hides only its marker and never carries it).
   // Collapse it to zero height so no blank padded row remains — the `-open` corner
   // rides the first visible body line instead. Copies the five zero-height
   // props of `.quoll-fenced-code-fence-hidden` below. Placed NEXT to that rule but
