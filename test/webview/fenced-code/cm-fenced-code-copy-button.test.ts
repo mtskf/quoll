@@ -192,6 +192,7 @@ describe("fencedCodeBody", () => {
   });
   it.each([
     ["  ~~~\n  x\n  ", "x\n\n", "x\n"],
+    ["- ~~~\n  x\n  ", "x\n\n", "x\n"],
     [">\t~~~\n> x\n>\t\noutside", "x\n\n", "x\n"],
     ["> ~~~\n> x\n", "x\n", "x"],
   ])("preserves real body rows in an unclosed fence: %j", (doc, literal, payload) => {

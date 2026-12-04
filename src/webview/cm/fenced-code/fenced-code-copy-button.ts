@@ -156,9 +156,10 @@ export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string
         .join("\n");
     }
     // Drop the synthetic row only when the last raw CodeText includes the
-    // document's terminating newline; stripping indent can expose a real blank
-    // row. Quoted bodies already exclude the final empty document line above.
-    if (!closeMark && rawText.endsWith("\n")) {
+    // document's terminating newline and reaches EOF; a stripped container
+    // prefix or indent after it can be a real blank row. Quoted bodies already
+    // exclude the final empty document line above.
+    if (!closeMark && rawText.endsWith("\n") && codeTexts.at(-1)?.to === doc.length) {
       body = body.slice(0, -1);
     }
   }
