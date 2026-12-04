@@ -116,21 +116,26 @@ describe("calloutMarkerConceal — pure predicate", () => {
   });
 });
 
+/** Titled marker rows and their title text — shared by the predicate and field
+ *  tests so both cover every spelling (indent, no space after `>`, tab, fold
+ *  suffixes, inline markup, a no-break space before the title). */
+const TITLED_MARKERS: ReadonlyArray<[string, string]> = [
+  ["> [!WARNING] タイトル", "タイトル"],
+  [">[!NOTE] Title", "Title"],
+  ["  > [!NOTE] Title", "Title"],
+  ["   > [!NOTE] Title", "Title"],
+  [">\t[!TIP]   Spaced title", "Spaced title"],
+  ["> [!WARNING]+ heads up", "heads up"],
+  ["> [!WARNING]- heads up", "heads up"],
+  ["> [!TIP] **title**", "**title**"],
+  ["> [!NOTE]\u00a0Title", "Title"],
+];
+
 describe("calloutMarkerConceal — a titled marker hides only the marker", () => {
   // REV-20261203-15: the title text after `[!TYPE]` (and its optional fold suffix) is
   // the callout's title row, so caret-outside hides [first `>`, title start) only. Any
   // 0-3 spaces of indent before `>` stay, as they do on the body rows.
-  const cases: Array<[string, string]> = [
-    ["> [!WARNING] タイトル", "タイトル"],
-    [">[!NOTE] Title", "Title"],
-    ["  > [!NOTE] Title", "Title"],
-    [">\t[!TIP]   Spaced title", "Spaced title"],
-    ["> [!WARNING]+ heads up", "heads up"],
-    ["> [!WARNING]- heads up", "heads up"],
-    ["> [!TIP] **title**", "**title**"],
-    ["> [!NOTE]\u00a0Title", "Title"],
-  ];
-  for (const [markerRow, title] of cases) {
+  for (const [markerRow, title] of TITLED_MARKERS) {
     it(`${JSON.stringify(markerRow)} hides from the first \`>\` up to the title`, () => {
       const doc = `${markerRow}\n> body\n\npara`;
       const state = stateFor(doc, doc.indexOf("para") + 1);
@@ -197,13 +202,7 @@ describe("calloutMarkerConcealField — StateField", () => {
   });
 
   it("a titled marker: one replace up to the title, no hidden line class, zone ≡ replace", () => {
-    for (const [markerRow, title] of [
-      ["> [!WARNING] タイトル", "タイトル"],
-      [">[!NOTE] Title", "Title"],
-      ["   > [!NOTE] Title", "Title"],
-      ["> [!WARNING]+ heads up", "heads up"],
-      ["> [!WARNING]- heads up", "heads up"],
-    ]) {
+    for (const [markerRow, title] of TITLED_MARKERS) {
       const doc = `${markerRow}\n> body\n\npara`;
       const state = fieldState(doc, doc.indexOf("para") + 1);
       const from = markerRow.indexOf(">");
