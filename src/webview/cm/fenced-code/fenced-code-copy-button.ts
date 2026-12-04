@@ -13,7 +13,7 @@
 // code for pasting into a terminal or another editor, not the document's bytes.
 
 import { syntaxTree } from "@codemirror/language";
-import type { EditorState, Line, Text } from "@codemirror/state";
+import { countColumn, type EditorState, type Text } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -47,31 +47,37 @@ function stripLeadingSpaces(text: string, max: number): string {
   return text.slice(i);
 }
 
-/** Absolute offset of a blockquote open-fence line's content margin — the point
- *  past the `> ` continuation prefix (nested `> > ` included) where the fence's
- *  own indent begins. Consumes CommonMark blockquote markers greedily: each `>`
- *  (after up to 3 spaces of indentation) plus one optional following space; the
- *  residual spaces from here to the fence mark are the fence indent. */
-function blockquoteContentMargin(line: Line): number {
-  const { text } = line;
+/** Column of a blockquote open-fence line's content margin — past the `>`
+ *  markers (nested ones included) where the fence's own indent begins. Walks
+ *  CommonMark's quote prefix in columns (4-column tab stops, as Lezer): each `>`
+ *  after under 4 columns of indent, then one column of padding — a space, or
+ *  the first column of a tab whose remaining width is the next indent. */
+function blockquoteContentColumn(text: string): number {
   let i = 0;
+  let col = 0;
+  let content = 0;
   for (;;) {
     let j = i;
-    let spaces = 0;
-    while (spaces < 3 && text[j] === " ") {
+    let c = col;
+    while ((text[j] === " " || text[j] === "\t") && c - content < 4) {
+      c = text[j] === "\t" ? c + 4 - (c % 4) : c + 1;
       j++;
-      spaces++;
     }
-    if (text[j] !== ">") {
-      break;
+    if (text[j] !== ">" || c - content >= 4) {
+      return content;
     }
     j++; // the `>` marker
+    c++;
+    content = c + 1;
     if (text[j] === " ") {
-      j++; // one optional space is part of the marker, not the code
+      j++; // a space is the padding
+      c++;
+    } else if (text[j] !== "\t") {
+      content = c; // no padding; a tab's first column is the padding, and the next scan counts its width
     }
     i = j;
+    col = c;
   }
-  return line.from + i;
 }
 
 /** How many leading spaces to strip from each body line so the copied payload is
@@ -90,7 +96,8 @@ function fenceIndentToStrip(doc: Text, node: SyntaxNode): number {
     return node.from - openLine.from;
   }
   if (parent.name === "Blockquote") {
-    return Math.max(0, node.from - blockquoteContentMargin(openLine));
+    const fenceCol = countColumn(openLine.text, 4, node.from - openLine.from);
+    return Math.max(0, fenceCol - blockquoteContentColumn(openLine.text));
   }
   return 0;
 }

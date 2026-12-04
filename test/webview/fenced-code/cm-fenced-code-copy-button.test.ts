@@ -27,6 +27,7 @@ import {
 } from "../../../src/webview/cm/fenced-code/fenced-code-node.js";
 import { collapseToggleThemeSpec, copyButtonThemeSpec } from "../../../src/webview/cm/theme.js";
 import { fullTree } from "../helpers/full-tree.js";
+import { codeLiterals } from "../helpers/list-structure.js";
 import { settledState } from "../helpers/settled-state.js";
 import { settledMount } from "../helpers/settled-view.js";
 
@@ -160,6 +161,20 @@ describe("fencedCodeBody", () => {
     // line pins the fence indent at 3 regardless.
     const { state, node } = firstFencedCode(">    ```js\n>\n>    code();\n>    ```\n");
     expect(fencedCodeBody(state, node)).toBe("\ncode();");
+  });
+
+  it.each([
+    // `>` at column 3: the tab runs to column 8, one column is padding, so the
+    // fence is indented 3 columns and 3 body spaces are its indent.
+    ["   >\t~~~\n   >    body\n   > ~~~\n", "body\n"],
+    ["   >\t~~~\n   >     body\n   > ~~~\n", " body\n"],
+    // `>` at column 0: the tab runs to column 4, leaving a 2-column fence indent.
+    [">\t~~~\n>   body\n> ~~~\n", "body\n"],
+  ])("measures a tab-padded quote fence's indent in columns: %j", (doc, body) => {
+    // The CommonMark literal is the oracle; the payload drops its last newline.
+    expect(codeLiterals(doc)).toEqual([body]);
+    const { state, node } = firstFencedCode(doc);
+    expect(`${fencedCodeBody(state, node)}\n`).toBe(body);
   });
 });
 
