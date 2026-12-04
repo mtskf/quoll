@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..9493b2242207bd8f808139a783290474753bcaa4 100644
+index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..9ebd7b5bfb7d3635bd98a243c7201f21200d8801 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -262,14 +262,18 @@ const DefaultSkipMarkup = {
@@ -62,7 +62,16 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..9493b2242207bd8f808139a783290474
          return null;
      },
      ATXHeading(cx, line) {
-@@ -1573,7 +1580,7 @@ function parseURL(text, start, offset) {
+@@ -1478,6 +1485,8 @@ const DefaultInline = {
+         return cx.append(new InlineDelimiter(next == 95 ? EmphasisUnderscore : EmphasisAsterisk, start, pos, (canOpen ? 1 /* Mark.Open */ : 0 /* Mark.None */) | (canClose ? 2 /* Mark.Close */ : 0 /* Mark.None */)));
+     },
+     HardBreak(cx, next, start) {
++        // Quoll patch: measure each space run only once (performance only).
++        if (next == 32 && cx.char(start - 1) == 32) return -1;
+         if (next == 92 /* '\\' */ && cx.char(start + 1) == 10 /* '\n' */)
+             return cx.append(elt(Type.HardBreak, start, start + 2));
+         if (next == 32) {
+@@ -1573,7 +1582,7 @@ function parseURL(text, start, offset) {
                  return elt(Type.URL, start + offset, pos + 1 + offset);
              if (ch == 60 && !esc || ch == 10 /* '<\n' */)
                  return false;
@@ -71,7 +80,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..9493b2242207bd8f808139a783290474
          }
          return null;
      }
-@@ -2133,7 +2140,7 @@ function hasPipe(str, start) {
+@@ -2133,7 +2142,7 @@ function hasPipe(str, start) {
      }
      return false;
  }
@@ -81,7 +90,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..9493b2242207bd8f808139a783290474
      constructor() {
          // Null means we haven't seen the second line yet, false means this
 diff --git a/dist/index.js b/dist/index.js
-index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..04f51727d25aa66dcb6edb651783501320e56370 100644
+index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..d15a1dff0c899939017407538510dd989d8cf0ff 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -260,14 +260,18 @@ const DefaultSkipMarkup = {
@@ -144,7 +153,16 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..04f51727d25aa66dcb6edb6517835013
          return null;
      },
      ATXHeading(cx, line) {
-@@ -1571,7 +1578,7 @@ function parseURL(text, start, offset) {
+@@ -1476,6 +1483,8 @@ const DefaultInline = {
+         return cx.append(new InlineDelimiter(next == 95 ? EmphasisUnderscore : EmphasisAsterisk, start, pos, (canOpen ? 1 /* Mark.Open */ : 0 /* Mark.None */) | (canClose ? 2 /* Mark.Close */ : 0 /* Mark.None */)));
+     },
+     HardBreak(cx, next, start) {
++        // Quoll patch: measure each space run only once (performance only).
++        if (next == 32 && cx.char(start - 1) == 32) return -1;
+         if (next == 92 /* '\\' */ && cx.char(start + 1) == 10 /* '\n' */)
+             return cx.append(elt(Type.HardBreak, start, start + 2));
+         if (next == 32) {
+@@ -1571,7 +1580,7 @@ function parseURL(text, start, offset) {
                  return elt(Type.URL, start + offset, pos + 1 + offset);
              if (ch == 60 && !esc || ch == 10 /* '<\n' */)
                  return false;
@@ -153,7 +171,7 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..04f51727d25aa66dcb6edb6517835013
          }
          return null;
      }
-@@ -2131,7 +2138,7 @@ function hasPipe(str, start) {
+@@ -2131,7 +2140,7 @@ function hasPipe(str, start) {
      }
      return false;
  }

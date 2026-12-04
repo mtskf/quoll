@@ -183,12 +183,22 @@ describe("fencedCodeBody", () => {
     [">\t~~~\n >\t  body\n> ~~~\n", " body\n"],
     ["1. >\t~~~\n   >         body\n   > ~~~\n", "     body\n"],
     ["> ```\n>\t    return 1\n> ```\n", "      return 1\n"],
+    ["> ~~~\n>\n> ~~~\n", "\n"],
   ])("measures a tab-padded quote fence's indent in columns: %j", (doc, body) => {
     // The CommonMark literal is the oracle; the payload drops its last newline.
     expect(codeLiterals(doc)).toEqual([body]);
     const { state, node } = firstFencedCode(doc);
     expect(`${fencedCodeBody(state, node)}\n`).toBe(body);
   });
+  it.each([
+    [">\t~~~\n> x\n>\t\noutside", "x\n\n", "x\n"],
+    ["> ~~~\n> x\n", "x\n", "x"],
+  ])("preserves real body rows in an unclosed quoted fence: %j", (doc, literal, payload) => {
+    expect(codeLiterals(doc)).toEqual([literal]);
+    const { state, node } = firstFencedCode(doc);
+    expect(fencedCodeBody(state, node)).toBe(payload);
+  });
+
   it("preserves residual quote-tab columns on a body line without CodeText", () => {
     const doc = "> ~~~\n> x\n>\t\n> ~~~\n";
     expect(codeLiterals(doc)).toEqual(["x\n  \n"]);

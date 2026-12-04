@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { type Tree, TreeFragment } from "@lezer/common";
-import { Line } from "@lezer/markdown";
+import { InlineContext, Line } from "@lezer/markdown";
 import { Parser as CmarkParser } from "commonmark";
 import { describe, expect, it, vi } from "vitest";
 import { gfmParser } from "../../src/markdown/gfm-parser.js";
@@ -211,6 +211,40 @@ describe("lezer reads a tab after `>` as CommonMark does", () => {
     }
   });
 
+  it("measures a lazy paragraph's space run in linear operations", () => {
+    const spy = vi.spyOn(InlineContext.prototype, "char");
+    try {
+      const count = (n: number) => {
+        spy.mockClear();
+        gfmParser.parse(`> intro\n${" ".repeat(n)}> - item`);
+        return spy.mock.calls.length;
+      };
+      const small = count(2000);
+      const large = count(4000);
+      expect(small).toBeGreaterThan(0);
+      expect(large).toBeLessThan(3 * small);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    ["a  \nb", 1],
+    ["a \nb", 0],
+    ["a     b", 0],
+    [`a${" ".repeat(5000)}\nb`, 1],
+  ])("preserves HardBreak results: %j", (doc, expected) => {
+    let breaks = 0;
+    gfmParser.parse(doc).iterate({
+      enter(node) {
+        if (node.name === "HardBreak") {
+          breaks++;
+        }
+      },
+    });
+    expect(breaks).toBe(expected);
+  });
+
   it("an incremental reparse across the close threshold matches a fresh parse", () => {
     // The paragraph must stay long (about 200+ chars): only then does the
     // reparse reuse its tree, which is what makes this an incremental test.
@@ -262,6 +296,7 @@ describe("@lezer/markdown quote-padding patch", () => {
     expect(dist).toContain("else if (line.indent < line.baseIndent + 4) {");
     expect(dist).not.toContain("else if (line.indent < base) {");
     expect(dist).toContain("if (line.indent >= line.baseIndent + 4) return false;");
+    expect(dist).toContain("if (next == 32 && cx.char(start - 1) == 32) return -1;");
     // Earlier hunks, so a regenerated patch cannot drop them silently.
     expect(dist).toContain("bl.blankFirstLine = false;");
     expect(dist).toContain("esc = !esc && ch == 92;");

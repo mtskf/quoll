@@ -112,7 +112,11 @@ export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string
   let body = "";
   if (node.parent?.name === "Blockquote") {
     const lines: string[] = [];
-    const lastLine = closeMark ? doc.lineAt(closeMark.from).number - 1 : doc.lineAt(node.to).number;
+    let lastLine = closeMark ? doc.lineAt(closeMark.from).number - 1 : doc.lineAt(node.to).number;
+    // The final empty document line is synthetic, not a quoted body row.
+    if (!closeMark && lastLine === doc.lines && doc.line(lastLine).length === 0) {
+      lastLine--;
+    }
     let textIndex = 0;
     for (let n = doc.lineAt(node.from).number + 1; n <= lastLine; n++) {
       const line = doc.line(n);
@@ -150,13 +154,12 @@ export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string
         .map((segment) => stripLeadingSpaces(segment, fenceIndent))
         .join("\n");
     }
-  }
-  // An unclosed fence can include the document's terminating newline (from
-  // CodeText or the final empty document line). Drop that one phantom newline
-  // to match a closed block's payload. Closed blocks retain trailing blank body
-  // lines, including residual spaces from quote-padding tabs.
-  if (node.getChildren("CodeMark").length < 2 && body.endsWith("\n")) {
-    body = body.slice(0, -1);
+    // Unclosed CodeText can include the document's terminating newline. Drop
+    // that synthetic row; quoted bodies already exclude the final empty document
+    // line above and must retain real blank rows when the quote ends implicitly.
+    if (!closeMark && body.endsWith("\n")) {
+      body = body.slice(0, -1);
+    }
   }
   return body;
 }
