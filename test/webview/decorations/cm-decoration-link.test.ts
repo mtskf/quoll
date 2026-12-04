@@ -524,6 +524,19 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     expect(readsOutside(slice, row.from, indent, { from, to: from + 1 })).toEqual([]);
   });
 
+  it("reads no source for a link that only touches the viewport's edge", () => {
+    for (const [doc, visible] of [
+      ["[a](b)END", { from: 6, to: 9 }],
+      ["END[a](b)", { from: 0, to: 3 }],
+    ] as const) {
+      const base = ctx(doc, EditorSelection.single(0));
+      const slice = vi.spyOn(base.state.doc, "sliceString");
+      const decos = decosOf(linkReveal.build({ ...base, visibleRanges: [visible] }));
+      expect(decos).toEqual([]);
+      expect(slice.mock.calls).toEqual([]);
+    }
+  });
+
   it("reads no source for a link off screen on a partly visible row", () => {
     const doc = `${"[a](b) ".repeat(1_000)}END`;
     const base = ctx(doc, EditorSelection.single(0));

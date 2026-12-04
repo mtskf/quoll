@@ -164,7 +164,10 @@ export const linkReveal: DecorationProvider = {
             }
             return;
           }
-          if (node.name !== "Link") {
+          // The walk also enters a Link that only touches the range's edge;
+          // none of its decorations could show (emit is half-open), so skip it
+          // before reading any of its source.
+          if (node.name !== "Link" || node.to <= range.from || node.from >= range.to) {
             return;
           }
           // Inline-form Link has a destination; reference-form does not.
