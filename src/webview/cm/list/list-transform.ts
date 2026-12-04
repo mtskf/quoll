@@ -252,27 +252,55 @@ function shiftMarkerLine(state: EditorState, mark: SyntaxNode, delta: number): P
   return shift === null ? null : { from: shift.from, to: shift.to, insert: shift.insert };
 }
 
-/** The column where `box`'s content starts on the line holding `pos`: past a
- *  Blockquote's `>` and its one padding column, or a ListItem's content column.
- *  Null for any other container, or a quote line without its `>`. */
+/** The column where `box`'s content starts on the line holding `pos`, read
+ *  through its container chain as CommonMark does: a Blockquote's content is
+ *  past its own `>` on that line plus one padding column; a ListItem's content
+ *  sits as far past its parent's content as it does on its marker line. Null
+ *  when the line lacks a quote's `>` (lazy) or the chain holds anything else. */
 function containerContentColumn(state: EditorState, box: SyntaxNode, pos: number): number | null {
+  const parent = box.parent;
+  if (box.name === "Document") {
+    return 0;
+  }
+  if (parent === null) {
+    return null;
+  }
+  if (box.name === "BulletList" || box.name === "OrderedList") {
+    return containerContentColumn(state, parent, pos);
+  }
   if (box.name === "ListItem") {
     const mark = listMarkOf(box);
-    if (mark === null) {
+    const here = containerContentColumn(state, parent, pos);
+    const there = mark && containerContentColumn(state, parent, mark.from);
+    if (mark === null || here === null || there === null) {
       return null;
     }
     const markerLine = state.doc.lineAt(mark.from);
-    return contentColumnFromMarkerLine(markerLine.text, mark.to - markerLine.from, state.tabSize);
+    const own = contentColumnFromMarkerLine(
+      markerLine.text,
+      mark.to - markerLine.from,
+      state.tabSize
+    );
+    return here + own - there;
   }
   if (box.name !== "Blockquote") {
     return null;
   }
-  const line = state.doc.lineAt(pos);
-  const quote = line.text.lastIndexOf(">", pos - line.from - 1);
-  if (pos === line.from || quote < 0) {
-    return null;
+  // Each enclosing quote puts one `>` in the line's prefix, outermost first.
+  let depth = 0;
+  for (let n: SyntaxNode | null = box; n !== null; n = n.parent) {
+    depth += n.name === "Blockquote" ? 1 : 0;
   }
-  const padding = line.text[quote + 1] === " " || line.text[quote + 1] === "\t" ? 1 : 0;
+  const line = state.doc.lineAt(pos);
+  const prefix = line.text.slice(0, pos - line.from);
+  let quote = -1;
+  for (let k = 0; k < depth; k++) {
+    quote = prefix.indexOf(">", quote + 1);
+    if (quote < 0) {
+      return null;
+    }
+  }
+  const padding = prefix[quote + 1] === " " || prefix[quote + 1] === "\t" ? 1 : 0;
   return columnAt(state, line.from + quote + 1) + padding;
 }
 
@@ -280,8 +308,9 @@ function containerContentColumn(state: EditorState, box: SyntaxNode, pos: number
  *  is indentation the parser measures, so a tab there must keep its width (be
  *  expanded when it would re-stop) rather than its bytes. Past that, a tab in
  *  code is literal content and is kept byte-for-byte. Columns are read from
- *  the fence's container content, since a quote's `>` can sit at a different
- *  column on each line. Two places measure it:
+ *  the fence's container content on each line (`containerContentColumn`),
+ *  since a quote's `>`, and so a list inside it, can sit at a different column
+ *  on each line. Two places measure it:
  *  - the fence's own indent, which CommonMark strips from each code line;
  *  - a line whose text is a closing-fence run: it stays code only while it is
  *    4+ columns past the container content. That is a threshold, so the tab

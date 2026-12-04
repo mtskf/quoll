@@ -833,35 +833,47 @@ describe("indent / outdent across tab-indented lines", () => {
     });
   });
 
-  // Shift-Tab then Tab on B, with the code literal and the run's CodeText
+  // Shift-Tab then Tab on B, with the code literal and line `n`'s CodeText
   // checked after each step:
   // - quoted, no fence indent: `\t~~~` is a closing-fence run that stays code
   //   while 4+ columns past the quote's content; shifted with its byte kept it
   //   still clears that, so the byte stays;
   // - quoted, one column of fence indent: CommonMark strips that column from
   //   the tab, so the tab keeps its width (the quote-relative fence indent);
-  // - unquoted: the same threshold against the item's content column.
+  // - unquoted: the same threshold against the item's content column;
+  // - a list inside a quote whose `>` sits at another column on the opener:
+  //   columns are read through the container chain on each line.
   it.each([
-    ["- A\n  - B\n\n    > ~~~\n    >\t\t~~~\n    > x\n    > ~~~", "  \t~~~\nx\n"],
-    ["- A\n  - B\n\n    >  ~~~\n    > \t  ~~~\n    > x\n    >  ~~~", "   ~~~\nx\n"],
-    ["- A\n  - B\n\n    ~~~\n    \t\t~~~\n    x\n    ~~~", "\t\t~~~\nx\n"],
-  ])("Shift-Tab and Tab keep a fence-run code line's literal in %j", (doc, literal) => {
+    ["- A\n  - B\n\n    > ~~~\n    >\t\t~~~\n    > x\n    > ~~~", "  \t~~~\nx\n", 5],
+    ["- A\n  - B\n\n    >  ~~~\n    > \t  ~~~\n    > x\n    >  ~~~", "   ~~~\nx\n", 5],
+    ["- A\n  - B\n\n    >  ~~~\n    > \tx\n    >  ~~~", " x\n", 5],
+    ["- A\n  - B\n\n    ~~~\n    \t\t~~~\n    x\n    ~~~", "\t\t~~~\nx\n", 5],
+    [
+      "- A\n  - B\n\n    > - a\n     >     ~~~\n    >     \tx\n    >     y\n     >     ~~~",
+      "\tx\ny\n",
+      6,
+    ],
+    [
+      "- A\n  - B\n\n    > - a\n    >    ~~~\n     >   \t  ~~~\n     >    y\n    >    ~~~",
+      "    ~~~\ny\n",
+      6,
+    ],
+  ])("Shift-Tab and Tab keep a code line's literal in %j", (doc, literal, n) => {
     expect(codeLiterals(doc)).toEqual([literal]);
     const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
-    const runNode = () => {
+    const codeNode = () => {
       settledView(view);
-      const line = view.state.doc.line(5);
-      return syntaxTree(view.state).resolveInner(line.from + line.text.indexOf("~"), 1).name;
+      return syntaxTree(view.state).resolveInner(view.state.doc.line(n).to - 1, 1).name;
     };
     view.dispatch({ selection: at(view, 2, 4) });
     try {
       expect(outdentListItem(view)).toBe(true);
       expect(codeLiterals(view.state.doc.toString())).toEqual([literal]);
-      expect(runNode()).toBe("CodeText");
+      expect(codeNode()).toBe("CodeText");
       view.dispatch({ selection: at(view, 2, 2) });
       expect(indentListItem(view)).toBe(true);
       expect(codeLiterals(view.state.doc.toString())).toEqual([literal]);
-      expect(runNode()).toBe("CodeText");
+      expect(codeNode()).toBe("CodeText");
     } finally {
       view.destroy();
     }

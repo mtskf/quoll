@@ -706,7 +706,9 @@ describe("continueListOnEnter — split keeps the item's children nested", () =>
       const before = codeLiterals(doc);
       expect(before).toEqual(["   \treturn\n"]);
       expect(continueListOnEnter(view)).toBe(true);
-      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+      const after = view.state.doc.toString();
+      expect(codeLiterals(after)).toEqual(before);
+      expect(blockOwner(after, "```")).toEqual(["Blockquote", after.indexOf("10. cd")]);
       expect(undo(view)).toBe(true);
       expect(view.state.doc.toString()).toBe(doc);
     } finally {
@@ -724,6 +726,7 @@ describe("continueListOnEnter — split keeps the item's children nested", () =>
       const after = view.state.doc.toString();
       expect(after).toContain("\n10. second\n");
       expect(codeLiterals(after)).toEqual(before);
+      expect(blockOwner(after, "~~~")).toEqual(["Blockquote", after.indexOf("10. second")]);
     } finally {
       view.destroy();
     }
