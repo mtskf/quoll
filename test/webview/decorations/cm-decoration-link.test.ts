@@ -1,7 +1,7 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { Decoration, type DecorationSet } from "@codemirror/view";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_HREF_LENGTH } from "../../../src/shared/protocol.js";
 import { linkReveal } from "../../../src/webview/cm/decorations/link-reveal.js";
 import type { BuildContext } from "../../../src/webview/cm/decorations/types.js";
@@ -390,6 +390,8 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     ['> [t](u\n"x")\n\np', "> t\n\n\np"],
     ['[t](u "a\nb")\n\np', "t\n\n\np"],
     ['[t](u\n"x"\n)\n\np', "t\n\n\n\np"],
+    ['> [t](u "a\n> b")\n\np', "> t\n> \n\np"],
+    ["[t](u \n  )\n\np", "t\n\n\np"],
   ])("hides the title row by row while the caret is outside: %j", (doc, shown) => {
     expect(rendered(doc, doc.length)).toBe(shown);
     const decos = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(doc.length))));
@@ -401,5 +403,20 @@ describe("linkReveal — a title wrapped onto the next line", () => {
   it("reveals the whole source while the caret is inside", () => {
     const doc = '> [t](u\n> "x")\n\np';
     expect(rendered(doc, doc.indexOf("t"))).toBe(doc);
+  });
+
+  it("reads only the rows that meet the visible range", () => {
+    // A title thousands of rows long must not cost a row read per rebuild
+    // while only its first row is on screen.
+    const doc = `[t](u "${"a\n".repeat(10_000)}")\n\np`;
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const visibleRanges = [{ from: 0, to: 20 }];
+    const line = vi.spyOn(base.state.doc, "line");
+    const decos = decosOf(linkReveal.build({ ...base, visibleRanges }));
+    expect(line.mock.calls.length).toBeLessThan(20);
+    // Every hide stays within the rows on screen.
+    for (const d of decos) {
+      expect(d.from).toBeLessThan(base.state.doc.lineAt(20).to + 1);
+    }
   });
 });

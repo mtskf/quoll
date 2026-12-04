@@ -73,15 +73,37 @@ const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
  *  a continuation row starts after its last `>` quote mark and the whitespace
  *  that mark absorbs: those belong to blockquote-reveal, which hides or
  *  reveals them by the caret's row, so this hide never overlaps its own.
- *  `quoteMarkEnds` holds the `to` of each QuoteMark child of the link. */
+ *  Only rows meeting `visible` are read, so a long title far off screen costs
+ *  nothing. The marks come from a tree walk rather than the Link's children
+ *  because Lezer nests a mark inside the deepest element spanning it: a
+ *  newline inside the title puts it under `LinkTitle`. */
 function hideTitleGap(
   state: BuildContext["state"],
+  tree: BuildContext["tree"],
   from: number,
   to: number,
-  quoteMarkEnds: readonly number[],
+  visible: { from: number; to: number },
   emit: (from: number, to: number, deco: Decoration) => void
 ): void {
-  for (let line = state.doc.lineAt(from); ; line = state.doc.line(line.number + 1)) {
+  const lo = Math.max(from, visible.from);
+  const hi = Math.min(to, visible.to);
+  if (lo > hi) {
+    return;
+  }
+  const first = state.doc.lineAt(lo);
+  const last = state.doc.lineAt(hi);
+  const quoteMarkEnds: number[] = [];
+  tree.iterate({
+    from: first.from,
+    to: Math.min(to, last.to),
+    enter: (node) => {
+      if (node.name === "QuoteMark") {
+        quoteMarkEnds.push(node.to);
+      }
+    },
+  });
+  for (let n = first.number; n <= last.number; n++) {
+    const line = state.doc.line(n);
     let start = Math.max(from, line.from);
     for (const markEnd of quoteMarkEnds) {
       if (markEnd > start && markEnd <= line.to) {
@@ -89,9 +111,6 @@ function hideTitleGap(
       }
     }
     emit(start, Math.min(to, line.to), HIDE);
-    if (line.to >= to) {
-      return;
-    }
   }
 }
 
@@ -119,9 +138,6 @@ export const linkReveal: DecorationProvider = {
           }
           let contentStart: number | null = null;
           let contentEnd: number | null = null;
-          // Continuation rows of a quoted link carry their `>` marks as Link
-          // children; the title gap must step around them (hideTitleGap).
-          const quoteMarkEnds: number[] = [];
           const sub = node.node.cursor();
           if (!sub.firstChild()) {
             return;
@@ -137,8 +153,6 @@ export const linkReveal: DecorationProvider = {
               } else if (ch === "]") {
                 contentEnd = sub.from;
               }
-            } else if (sub.name === "QuoteMark") {
-              quoteMarkEnds.push(sub.to);
             }
           } while (sub.nextSibling());
           const revealed = intersectsAnySelection(ctx.selection, node.from, node.to);
@@ -165,7 +179,7 @@ export const linkReveal: DecorationProvider = {
               // `see text "My title" end`. When REVEALED the source shows as
               // is, so no mark is needed for that gap.
               if (!revealed && sub2.name === "LinkMark" && sub2.from > destination.to) {
-                hideTitleGap(ctx.state, destination.to, sub2.from, quoteMarkEnds, emit);
+                hideTitleGap(ctx.state, ctx.tree, destination.to, sub2.from, range, emit);
               }
               emit(sub2.from, sub2.to, revealed ? REVEAL_MARK : HIDE);
             }
