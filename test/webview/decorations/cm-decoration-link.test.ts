@@ -466,6 +466,20 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     expect(slice.mock.calls.length).toBeLessThan(20);
   });
 
+  it("reads no indentation before a viewport that opens inside it", () => {
+    const doc = `[t](u "a\n${" ".repeat(100_000)}b")\n\np`;
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const row = base.state.doc.line(2);
+    const from = row.from + 99_998;
+    const slice = vi.spyOn(base.state.doc, "sliceString");
+    const hides = decosOf(
+      linkReveal.build({ ...base, visibleRanges: [{ from, to: from + 1 }] })
+    ).filter((d) => d.kind === "hide");
+    // The row is not scanned from its start; the hide starts at the viewport.
+    expect(hides).toEqual([{ from, to: doc.indexOf(")"), kind: "hide", class: undefined }]);
+    expect(slice.mock.calls.length).toBeLessThan(20);
+  });
+
   it("reads no source for a link off screen on a partly visible row", () => {
     const doc = `${"[a](b) ".repeat(1_000)}END`;
     const base = ctx(doc, EditorSelection.single(0));

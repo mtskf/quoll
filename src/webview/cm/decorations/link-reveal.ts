@@ -74,8 +74,11 @@ const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
  *  marks and the whitespace they absorb: those belong to blockquote-reveal,
  *  which hides or reveals them by the caret's row.
  *
- *  Viewport-only: only rows meeting `visible` are read, and a hide never
- *  starts before `visible.from`. `quoteMarkEnds` is the ascending `to` of every
+ *  Viewport-only: only rows meeting `visible` are read, a hide never starts
+ *  before `visible.from`, and no whitespace is scanned outside `visible`. So a
+ *  row that CodeMirror shows only from mid-row (a long line split by a line
+ *  gap) is not scanned from its start: its hide starts where the viewport does,
+ *  which hides any indentation left on screen at that edge. `quoteMarkEnds` is the ascending `to` of every
  *  QuoteMark the provider's walk touched in `visible` — from that walk, not
  *  the Link's children, because Lezer nests a mark inside the deepest element
  *  spanning it, so a newline inside the title puts it under `LinkTitle`. A
@@ -101,16 +104,18 @@ function hideTitleGap(
   const last = state.doc.lineAt(hi).number;
   for (let n = state.doc.lineAt(lo).number; n <= last; n++) {
     const line = state.doc.line(n);
-    // Whitespace scans stop where nothing more could be shown, so a long
-    // indentation running off screen is not read.
+    // Whitespace scans stay inside `visible` (see the header).
     const limit = Math.min(to, line.to, visible.to);
-    let start = from > line.from ? from : skipBlanks(state, line.from, limit);
+    let start =
+      from > line.from || line.from < visible.from
+        ? Math.max(from, visible.from)
+        : skipBlanks(state, line.from, limit);
     for (; k < quoteMarkEnds.length && quoteMarkEnds[k] <= line.to; k++) {
       if (quoteMarkEnds[k] > start) {
         start = skipBlanks(state, quoteMarkEnds[k], limit);
       }
     }
-    emit(Math.max(start, visible.from), Math.min(to, line.to), HIDE);
+    emit(start, Math.min(to, line.to), HIDE);
   }
 }
 
