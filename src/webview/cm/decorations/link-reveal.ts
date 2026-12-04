@@ -66,6 +66,14 @@ import type { BuildContext, DecorationProvider } from "./types.js";
  *  for the same RangeSet dedup benefit shared.ts uses for REVEAL_MARK. */
 const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
 
+/** The span between a link's destination and its closing `)`, with the quote
+ *  marks that fall inside it. */
+interface TitleGap {
+  from: number;
+  to: number;
+  quoteMarkEnds: number[];
+}
+
 /** Hide the gap `[from, to)` between a link's destination and its closing `)`
  *  one row at a time. This provider runs in a ViewPlugin, where CodeMirror
  *  rejects a replace over a line break, so a title wrapped onto later lines
@@ -79,30 +87,25 @@ const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
  *  line gap) is neither scanned from its start nor hidden past the viewport:
  *  its hide starts where the viewport does, hiding any indentation left on
  *  screen at that edge. `quoteMarkEnds` is the ascending `to` of every
- *  QuoteMark the provider's walk touched in `visible` — from that walk, not
- *  the Link's children, because Lezer nests a mark inside the deepest element
- *  spanning it, so a newline inside the title puts it under `LinkTitle`. A
- *  mark the walk did not touch lies wholly outside `visible`, so no hide covers
- *  it; the one shared span is a viewport opening inside the whitespace after
- *  such a mark, which both providers hide while the link is hidden.
- *
- *  Gaps arrive in document order and never overlap, so `k` — the first mark
- *  not yet passed — carries from one gap to the next: each mark is examined
- *  once per visible range. Returns the advanced `k`. */
+ *  QuoteMark inside this gap that the provider's walk touched in `visible` —
+ *  from that walk, not the Link's children, because Lezer nests a mark inside
+ *  the deepest element spanning it, so a newline inside the title puts it
+ *  under `LinkTitle`. A mark the walk did not touch lies wholly outside
+ *  `visible`, so no hide covers it; the one shared span is a viewport opening
+ *  inside the whitespace after such a mark, which both providers hide while
+ *  the link is hidden. */
 function hideTitleGap(
   state: BuildContext["state"],
-  from: number,
-  to: number,
+  { from, to, quoteMarkEnds }: TitleGap,
   visible: { from: number; to: number },
-  quoteMarkEnds: readonly number[],
-  k: number,
   emit: (from: number, to: number, deco: Decoration) => void
-): number {
+): void {
   const lo = Math.max(from, visible.from);
   const hi = Math.min(to, visible.to);
   if (lo > hi) {
-    return k;
+    return;
   }
+  let k = 0;
   const last = state.doc.lineAt(hi).number;
   for (let n = state.doc.lineAt(lo).number; n <= last; n++) {
     const line = state.doc.line(n);
@@ -118,7 +121,6 @@ function hideTitleGap(
     }
     emit(start, end, HIDE);
   }
-  return k;
 }
 
 /** First position at or after `pos` that is not a space or tab, or `limit`
@@ -146,15 +148,20 @@ export const linkReveal: DecorationProvider = {
         }
       };
       // Title gaps wait until the walk is done: a Link is entered before the
-      // quote marks inside it, and hideTitleGap needs them.
-      const quoteMarkEnds: number[] = [];
-      const titleGaps: Array<[from: number, to: number]> = [];
+      // quote marks inside it, and hideTitleGap needs them. Each mark goes to
+      // the gap it falls in (only the latest gap can hold it: Links do not
+      // overlap and the walk is in document order), so a gap only ever sees
+      // its own marks.
+      const titleGaps: TitleGap[] = [];
       ctx.tree.iterate({
         from: range.from,
         to: range.to,
         enter: (node) => {
           if (node.name === "QuoteMark") {
-            quoteMarkEnds.push(node.to);
+            const gap = titleGaps.at(-1);
+            if (gap !== undefined && node.from >= gap.from && node.to <= gap.to) {
+              gap.quoteMarkEnds.push(node.to);
+            }
             return;
           }
           if (node.name !== "Link") {
@@ -204,7 +211,7 @@ export const linkReveal: DecorationProvider = {
               // `see text "My title" end`. When REVEALED the source shows as
               // is, so no mark is needed for that gap.
               if (!revealed && sub2.name === "LinkMark" && sub2.from > destination.to) {
-                titleGaps.push([destination.to, sub2.from]);
+                titleGaps.push({ from: destination.to, to: sub2.from, quoteMarkEnds: [] });
               }
               emit(sub2.from, sub2.to, revealed ? REVEAL_MARK : HIDE);
             }
@@ -267,9 +274,8 @@ export const linkReveal: DecorationProvider = {
           }
         },
       });
-      let k = 0;
-      for (const [from, to] of titleGaps) {
-        k = hideTitleGap(ctx.state, from, to, range, quoteMarkEnds, k, emit);
+      for (const gap of titleGaps) {
+        hideTitleGap(ctx.state, gap, range, emit);
       }
     }
     return buildSortedRangeSet(out, (entry) => [entry.from, entry.to, entry.deco]);

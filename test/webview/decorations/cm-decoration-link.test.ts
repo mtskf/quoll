@@ -335,6 +335,21 @@ function charsRead(slice: { mock: { calls: unknown[][] } }): number {
   );
 }
 
+/** The `sliceString` requests that touch `[lo, hi)` but reach outside the
+ *  visible `[from, to)`: a viewport-only build makes none. */
+function readsOutside(
+  slice: { mock: { calls: unknown[][] } },
+  lo: number,
+  hi: number,
+  visible: { from: number; to: number }
+): unknown[][] {
+  return slice.mock.calls.filter(([a, b]) => {
+    const from = a as number;
+    const to = (b as number | undefined) ?? Number.MAX_SAFE_INTEGER;
+    return from < hi && to > lo && (from < visible.from || to > visible.to);
+  });
+}
+
 /** The source as rendered with this provider's hides applied. */
 function rendered(doc: string, caret: number): string {
   const hides = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(caret)))).filter(
@@ -406,6 +421,8 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     ["[t](u \n  )\n\np", "t\n  \n\np"],
     // An indented `>` inside the title is title text, not a quote mark.
     ['[t](u "a\n    > b")\n\np', "t\n    \n\np"],
+    // Two wrapped titles in one quote: each keeps its own rows' `> `.
+    ['> [a](u\n> "x") [b](v\n> "y")\n\np', "> a\n>  b\n> \n\np"],
   ])("hides the title row by row while the caret is outside: %j", (doc, shown) => {
     expect(rendered(doc, doc.length)).toBe(shown);
     const decos = decosOf(linkReveal.build(ctx(doc, EditorSelection.single(doc.length))));
@@ -487,6 +504,8 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     ).filter((d) => d.kind === "hide");
     expect(hides).toEqual([]);
     expect(charsRead(slice)).toBeLessThan(100);
+    const indent = row.from + 100_000;
+    expect(readsOutside(slice, row.from, indent, { from: row.from, to: row.from + 1 })).toEqual([]);
   });
 
   it("reads no indentation before a viewport that opens inside it", () => {
@@ -501,6 +520,8 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     // The row is not scanned from its start; the hide is the viewport's span.
     expect(hides).toEqual([{ from, to: from + 1, kind: "hide", class: undefined }]);
     expect(charsRead(slice)).toBeLessThan(100);
+    const indent = row.from + 100_000;
+    expect(readsOutside(slice, row.from, indent, { from, to: from + 1 })).toEqual([]);
   });
 
   it("reads no source for a link off screen on a partly visible row", () => {
