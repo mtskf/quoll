@@ -82,7 +82,7 @@ function listPadding(state: EditorState, tree: Tree, item: SyntaxNode): number {
     const gap = spaceCols >= 1 && spaceCols <= 4 && i < text.length ? spaceCols : 1;
     // The quote this padding follows owns the last `>` before the marker.
     for (let q = text.lastIndexOf(">", markerEnd); q >= 0; q = text.lastIndexOf(">", q - 1)) {
-      const quote = tree.resolveInner(line.from + q, 1);
+      const quote = tree.resolve(line.from + q, 1);
       if (quote.name === "QuoteMark" && quote.from === line.from + q) {
         const base = countColumn(text, TAB_STOP, delimiterEnd(state, quote) - line.from);
         pad = Math.max(0, markerCol + gap - base);
@@ -124,21 +124,23 @@ function codeRowQuotes(state: EditorState, tree: Tree, line: Line): number[] | n
   return innermostItem.map((item) => (item === null ? 0 : listPadding(state, tree, item)));
 }
 
-/** The QuoteMarks of a row's container prefix, outer to inner. Walks the
- *  row once from its start: whitespace, quote marks and list markers make up
- *  the prefix; the first other character ends it. Each step resolves one
- *  position locally, so the cost is linear in the prefix and independent of
- *  the enclosing block's size. */
-function prefixQuoteMarks(state: EditorState, tree: Tree, line: Line): SyntaxNode[] {
+/** The first `depth` QuoteMarks of a row's container prefix, outer to inner.
+ *  Walks the row once from its start: whitespace, quote marks and list
+ *  markers make up the prefix; the walk stops at the first other character
+ *  or once `depth` marks are found, so it never reads the code's own
+ *  indentation. `tree.resolve` (not `resolveInner`) climbs only from the
+ *  previous, adjacent node, keeping each step O(1) amortised: QuoteMarks and
+ *  ListMarks live in the Markdown tree, never in a mounted code tree. */
+function prefixQuoteMarks(state: EditorState, tree: Tree, line: Line, depth: number): SyntaxNode[] {
   const marks: SyntaxNode[] = [];
   let pos = line.from;
-  while (pos < line.to) {
+  while (pos < line.to && marks.length < depth) {
     const ch = state.doc.sliceString(pos, pos + 1);
     if (ch === " " || ch === "\t") {
       pos += 1;
       continue;
     }
-    const node = tree.resolveInner(pos, 1);
+    const node = tree.resolve(pos, 1);
     if (node.from !== pos || (node.name !== "QuoteMark" && node.name !== "ListMark")) {
       break;
     }
@@ -163,10 +165,10 @@ function codeRowHideEnds(
   pads: readonly number[]
 ): Map<number, number> {
   const ends = new Map<number, number>();
-  const marks = prefixQuoteMarks(state, tree, line);
-  const last = marks[marks.length - 1];
-  const prefixEnd = last === undefined ? line.from : absorbStructuralWhitespace(state, last.to);
-  const row = state.doc.sliceString(line.from, prefixEnd);
+  const marks = prefixQuoteMarks(state, tree, line, pads.length);
+  // Columns are needed only for the gaps before inner marks: up to the last
+  // mark's start (nothing at all for a single quote).
+  const row = state.doc.sliceString(line.from, marks[marks.length - 1]?.from ?? line.from);
   const cols: number[] = [0];
   for (let i = 0; i < row.length; i++) {
     const col = cols[i] ?? 0;

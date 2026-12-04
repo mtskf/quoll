@@ -202,8 +202,9 @@ describe("blockquote reveal provider", () => {
   });
 
   it("HIDE on a deeply nested code row grows linearly with the nesting depth", () => {
-    // Count syntax-tree resolutions for one caret-off build of a single body
-    // row with N nested quotes; doubling N must roughly double the work.
+    // Count syntax-tree resolutions (resolve + resolveInner) for one caret-off
+    // build of a single body row with N nested quotes; doubling N must
+    // roughly double the work.
     const resolutions = (depth: number): number => {
       const q = "> ".repeat(depth);
       const doc = `${q}\`\`\`\n${q}code\n${q}\`\`\`\n\nparagraph`;
@@ -214,15 +215,43 @@ describe("blockquote reveal provider", () => {
       });
       let calls = 0;
       const resolveInner = c.tree.resolveInner.bind(c.tree);
+      const resolve = c.tree.resolve.bind(c.tree);
       c.tree.resolveInner = (pos: number, side?: -1 | 0 | 1) => {
         calls += 1;
         return resolveInner(pos, side);
+      };
+      c.tree.resolve = (pos: number, side?: -1 | 0 | 1) => {
+        calls += 1;
+        return resolve(pos, side);
       };
       const hides = tagsOf(blockquoteReveal.build(c)).filter((t) => t.kind === "replace");
       expect(hides).toHaveLength(depth);
       return calls;
     };
     expect(resolutions(64)).toBeLessThanOrEqual(2.5 * resolutions(32));
+  });
+
+  it("HIDE on a single-quote code row reads no further than the quote, however deep the indent", () => {
+    // Only the code's own indentation grows; the hide still ends after `> `
+    // and the row is read no further than for a short indent.
+    const measure = (indent: number): { hide: string; read: number } => {
+      const doc = `> \`\`\`\n> ${" ".repeat(indent)}code\n> \`\`\`\n\nparagraph`;
+      const body = doc.indexOf("\n") + 1;
+      const c = ctx(doc, EditorSelection.single(doc.length), { from: body, to: body + 1 });
+      let read = 0;
+      const slice = c.state.doc.sliceString.bind(c.state.doc);
+      c.state.doc.sliceString = (from: number, to?: number, sep?: string) => {
+        const out = slice(from, to, sep);
+        read += out.length;
+        return out;
+      };
+      const hide = tagsOf(blockquoteReveal.build(c))
+        .map((t) => `${t.from - body}-${t.to - body}`)
+        .join(",");
+      return { hide, read };
+    };
+    expect(measure(4).hide).toBe("0-2");
+    expect(measure(100_000)).toEqual(measure(4));
   });
 
   it("HIDE reads a bounded slice of an off-screen list opener", () => {
