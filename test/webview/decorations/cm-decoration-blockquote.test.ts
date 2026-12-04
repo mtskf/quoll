@@ -292,12 +292,12 @@ describe("blockquote reveal provider", () => {
     expect(measure(1_000_000)).toEqual(measure(5));
   });
 
-  it("HIDE takes a quote OPENER's TAB on a code row and keeps the code's spaces", () => {
+  it("HIDE keeps a quote OPENER's TAB on a code row", () => {
     // The tab gives one column of padding (CommonMark), so its 2 leftover
-    // columns and the 5 spaces make indented code; the parser consumes the
-    // tab's byte as the delimiter, so the hide takes it.
+    // columns and the 5 spaces make indented code. A byte range cannot show
+    // only the leftover columns, so the opener keeps its tab as before.
     const doc = ">\t     code\n\nparagraph";
-    expect(renderedLine(doc, "code")).toBe("     code");
+    expect(renderedLine(doc, "code")).toBe("\t     code");
   });
 
   it("HIDE keeps a list's padding after a tab-padded outer quote on a nested code row", () => {
