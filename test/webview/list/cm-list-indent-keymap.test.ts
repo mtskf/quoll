@@ -919,6 +919,22 @@ describe("indent / outdent across tab-indented lines", () => {
     }
   });
 
+  it("Tab keeps a code tab before a fence-like run followed by U+00A0 (not a closing run)", () => {
+    // CommonMark allows only spaces and tabs after a closing run, so this line
+    // is ordinary code and its tab is a literal byte.
+    const doc = "- A\n- B\n\n  > ~~~\n  >\t\t~~~\u00a0\n  > x\n  > ~~~";
+    const before = codeLiterals(doc);
+    expect(before).toEqual(["\t~~~\u00a0\nx\n"]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    view.dispatch({ selection: at(view, 2, 2) });
+    try {
+      expect(indentListItem(view)).toBe(true);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("Shift-Tab keeps a fence-like code line of an unclosed fence as code", () => {
     const view = mount("- A\n  - I1\n\t~~~\n\t\t~~~\n\t\t- I4", EditorSelection.cursor(0), {
       tabSize: 4,

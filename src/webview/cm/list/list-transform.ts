@@ -344,15 +344,19 @@ function inMeasuredIndent(
   }
   const line = state.doc.lineAt(codeText.from);
   const text = line.text.slice(codeText.from - line.from);
-  const run = /^(`{3,}|~{3,})$/.exec(text.trim())?.[1];
+  // CommonMark allows only spaces and tabs around a closing run (`trim()`
+  // would also take U+00A0 and other Unicode spaces).
+  const match = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/.exec(text);
+  const run = match?.[2];
   if (
+    match === null ||
     run === undefined ||
     run[0] !== state.doc.sliceString(open.from, open.from + 1) ||
     run.length < open.to - open.from
   ) {
     return false;
   }
-  const runFrom = codeText.from + text.length - text.trimStart().length;
+  const runFrom = codeText.from + match[1].length;
   let shifted = col + delta;
   for (let p = pos; p < runFrom; p++) {
     shifted += line.text[p - line.from] === "\t" ? state.tabSize - (shifted % state.tabSize) : 1;
