@@ -10,7 +10,8 @@
 //   - HIDE (Decoration.replace) otherwise. Each child's exact [from, to)
 //     range, plus the gap between the destination and the closing `)` —
 //     where an optional link title (`"…"` / `'…'` / `(…)`) lives — so the
-//     title never renders as prose (single-line gaps only; see build()).
+//     title never renders as prose. A gap that wraps onto later lines hides
+//     row by row (see hideTitleGap).
 // Additionally, when HIDDEN, emits a Decoration.mark "quoll-link-clickable"
 // over the link's inline content range (`[text]` interior — the substring
 // between `[` and `]`) IF a click on the destination would DO something.
@@ -57,13 +58,84 @@ import { classifyLinkTarget } from "../link-target.js";
 import { buildSortedRangeSet } from "../sorted-range-set.js";
 
 import { HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
-import type { DecorationProvider } from "./types.js";
+import type { BuildContext, DecorationProvider } from "./types.js";
 
 /** Marker applied to the link's inline content range while HIDDEN so the
  *  user sees a pointer cursor. CSS rule lives in src/webview/styles.css
  *  (`.quoll-link-clickable { cursor: pointer; }`). Sharing the instance
  *  for the same RangeSet dedup benefit shared.ts uses for REVEAL_MARK. */
 const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
+
+/** The span between a link's destination and its closing `)`, with the quote
+ *  marks that fall inside it. */
+interface TitleGap {
+  from: number;
+  to: number;
+  quoteMarkEnds: number[];
+}
+
+/** Hide the gap `[from, to)` between a link's destination and its closing `)`
+ *  one row at a time. This provider runs in a ViewPlugin, where CodeMirror
+ *  rejects a replace over a line break, so a title wrapped onto later lines
+ *  (`[t](u\n"x")`) cannot go as one range. Each row keeps its line break and
+ *  its leading indentation, and a continuation row starts after its `>` quote
+ *  marks and the whitespace they absorb: those belong to blockquote-reveal,
+ *  which hides or reveals them by the caret's row.
+ *
+ *  Viewport-only: every hide lies inside `visible`, and no source outside it
+ *  is read. So a row CodeMirror shows only in part (a long line split by a
+ *  line gap) is neither scanned from its start nor hidden past the viewport:
+ *  its hide starts where the viewport does, hiding any indentation left on
+ *  screen at that edge. `quoteMarkEnds` is the ascending `to` of every
+ *  QuoteMark inside this gap that the provider's walk touched in `visible` —
+ *  from that walk, not the Link's children, because Lezer nests a mark inside
+ *  the deepest element spanning it, so a newline inside the title puts it
+ *  under `LinkTitle`. A mark the walk did not touch lies wholly outside
+ *  `visible`, so no hide covers it. The one exception is the whitespace after
+ *  such a mark when the viewport opens inside it: the visible rest of that
+ *  whitespace is hidden here with the title, even on the caret's row, where
+ *  blockquote-reveal would have shown it. This is the same edge as the
+ *  indentation above: a row seen only in part hides from the viewport start. */
+function hideTitleGap(
+  state: BuildContext["state"],
+  { from, to, quoteMarkEnds }: TitleGap,
+  visible: { from: number; to: number },
+  emit: (from: number, to: number, deco: Decoration) => void
+): void {
+  const lo = Math.max(from, visible.from);
+  const hi = Math.min(to, visible.to);
+  if (lo > hi) {
+    return;
+  }
+  let k = 0;
+  const last = state.doc.lineAt(hi).number;
+  for (let n = state.doc.lineAt(lo).number; n <= last; n++) {
+    const line = state.doc.line(n);
+    const end = Math.min(to, line.to, visible.to);
+    let start =
+      from > line.from || line.from < visible.from
+        ? Math.max(from, visible.from)
+        : skipBlanks(state, line.from, end);
+    for (; k < quoteMarkEnds.length && quoteMarkEnds[k] <= line.to; k++) {
+      // `>=`: a mark ending exactly where the viewport opens still owns the
+      // whitespace after it.
+      if (quoteMarkEnds[k] >= start) {
+        start = skipBlanks(state, quoteMarkEnds[k], end);
+      }
+    }
+    emit(start, end, HIDE);
+  }
+}
+
+/** First position at or after `pos` that is not a space or tab, or `limit`
+ *  if the run reaches it (`pos` itself when already past it). */
+function skipBlanks(state: BuildContext["state"], pos: number, limit: number): number {
+  let p = pos;
+  while (p < limit && /[ \t]/.test(state.doc.sliceString(p, p + 1))) {
+    p += 1;
+  }
+  return p;
+}
 
 export const linkReveal: DecorationProvider = {
   build(ctx): DecorationSet {
@@ -74,11 +146,32 @@ export const linkReveal: DecorationProvider = {
     // from→to before insertion.
     const out: Array<{ from: number; to: number; deco: Decoration }> = [];
     for (const range of ctx.visibleRanges) {
+      const emit = (from: number, to: number, deco: Decoration): void => {
+        if (from < to && from < range.to && range.from < to) {
+          out.push({ from, to, deco });
+        }
+      };
+      // Title gaps wait until the walk is done: a Link is entered before the
+      // quote marks inside it, and hideTitleGap needs them. Each mark goes to
+      // the gap it falls in (only the latest gap can hold it: Links do not
+      // overlap and the walk is in document order), so a gap only ever sees
+      // its own marks.
+      const titleGaps: TitleGap[] = [];
       ctx.tree.iterate({
         from: range.from,
         to: range.to,
         enter: (node) => {
-          if (node.name !== "Link") {
+          if (node.name === "QuoteMark") {
+            const gap = titleGaps.at(-1);
+            if (gap !== undefined && node.from >= gap.from && node.to <= gap.to) {
+              gap.quoteMarkEnds.push(node.to);
+            }
+            return;
+          }
+          // The walk also enters a Link that only touches the range's edge;
+          // none of its decorations could show (emit is half-open), so skip it
+          // before reading any of its source.
+          if (node.name !== "Link" || node.to <= range.from || node.from >= range.to) {
             return;
           }
           // Inline-form Link has a destination; reference-form does not.
@@ -114,11 +207,6 @@ export const linkReveal: DecorationProvider = {
           if (!sub2.firstChild()) {
             return;
           }
-          const emit = (from: number, to: number, deco: Decoration): void => {
-            if (from < to && from < range.to && range.from < to) {
-              out.push({ from, to, deco });
-            }
-          };
           do {
             // Every LinkMark plus the destination URL — never a URL inside
             // the label, which is label text the user must still see.
@@ -128,18 +216,9 @@ export const linkReveal: DecorationProvider = {
               // `(…)`) and its surrounding whitespace. The title is link
               // metadata, not prose, so leaving it would render
               // `see text "My title" end`. When REVEALED the source shows as
-              // is, so no mark is needed for that gap. A gap that crosses a
-              // line break (a title wrapped onto the next line, possibly past
-              // a `>` quote mark) stays visible: this provider runs in a
-              // ViewPlugin, where CodeMirror rejects a replace over a line
-              // break, and hiding it would also swallow the quote mark.
-              if (
-                !revealed &&
-                sub2.name === "LinkMark" &&
-                sub2.from > destination.to &&
-                ctx.state.doc.lineAt(destination.to).to >= sub2.from
-              ) {
-                emit(destination.to, sub2.from, HIDE);
+              // is, so no mark is needed for that gap.
+              if (!revealed && sub2.name === "LinkMark" && sub2.from > destination.to) {
+                titleGaps.push({ from: destination.to, to: sub2.from, quoteMarkEnds: [] });
               }
               emit(sub2.from, sub2.to, revealed ? REVEAL_MARK : HIDE);
             }
@@ -202,6 +281,9 @@ export const linkReveal: DecorationProvider = {
           }
         },
       });
+      for (const gap of titleGaps) {
+        hideTitleGap(ctx.state, gap, range, emit);
+      }
     }
     return buildSortedRangeSet(out, (entry) => [entry.from, entry.to, entry.deco]);
   },
