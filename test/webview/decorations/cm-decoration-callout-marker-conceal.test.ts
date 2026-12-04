@@ -11,6 +11,7 @@ import {
 import { calloutMarkerConcealField } from "../../../src/webview/cm/decorations/callout-marker-conceal.js";
 import { quollSyntaxReveal } from "../../../src/webview/cm/decorations/index.js";
 import { quollSyntaxExclusionZones } from "../../../src/webview/cm/decorations/orchestrator.js";
+import { touchesStructuralReparse } from "../../../src/webview/cm/structural-guard.js";
 import { fullTree } from "../helpers/full-tree.js";
 import { settledState } from "../helpers/settled-state.js";
 import { settledMount } from "../helpers/settled-view.js";
@@ -400,7 +401,10 @@ describe("calloutMarkerConcealField — bounded recompute ≡ full recompute", (
   });
 
   // `> [!NOTE]` is 9 bytes. One edit per case so the oracle compares the state with
-  // the title present (typing) and the state with it gone (deleting).
+  // the title present (typing) and the state with it gone (deleting). Both edits touch
+  // a `>` line, which `touchesStructuralReparse` treats as structural, so they pin the
+  // full-rebuild arm's title-span transitions, NOT computeBoundedRecords (the rigid
+  // shift case below is the bounded one).
   it("type a title onto an untitled marker line (whole-row span → title span)", () => {
     checkEquivalence(`${CALLOUT}\n\nafter`, [{ changes: { from: 9, insert: " Title" } }]);
   });
@@ -410,9 +414,12 @@ describe("calloutMarkerConcealField — bounded recompute ≡ full recompute", (
   });
 
   it("an edit above an indented titled callout shifts its marker span rigidly", () => {
-    checkEquivalence("para\n\n  > [!NOTE] Title\n  > body", [
-      { changes: { from: 0, insert: "more " } },
-    ]);
+    const doc = "para\n\n  > [!NOTE] Title\n  > body";
+    const edit = { changes: { from: 0, insert: "more " } };
+    // Non-vacuity: this edit is NOT structural, and checkEquivalence rules out a
+    // starved frontier, so the live field takes computeBoundedRecords' rigid-shift arm.
+    expect(touchesStructuralReparse(stateFor(doc, 0).update(edit))).toBe(false);
+    checkEquivalence(doc, [edit]);
   });
 
   it("introduce a callout from scratch", () => {
