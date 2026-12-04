@@ -9,10 +9,10 @@
 //     whitespace) — review fix #5 absorbs ALL consecutive space/tab
 //     characters (Codex H1) so `>\tquote` and `>  quote` also hide
 //     cleanly, not just the single-space `> quote`.
-//     EXCEPT for the innermost mark on a line of quoted code (the mark
-//     sits inside FencedCode / CodeBlock, or opens an indented CodeBlock):
-//     there the whitespace past the delimiter is the code's own
-//     indentation, so HIDE stops at the delimiter the parser consumed.
+//     EXCEPT for the innermost mark on a row of quoted code (fence rows
+//     included): there HIDE stops at the delimiter the parser consumed, so
+//     the rest of the row (code indentation, fence indentation, list
+//     padding) renders exactly as the same code does unquoted.
 //   - REVEAL = Decoration.mark over [mark.from, mark.to) with the
 //     "quoll-syntax-reveal" class.
 //
@@ -38,15 +38,19 @@ function delimiterEnd(state: EditorState, mark: SyntaxNode): number {
 }
 
 /** HIDE end for a QuoteMark. Whitespace after the mark is quote structure
- *  (absorbed) unless the mark is the innermost one on a line of quoted code:
- *  continuation lines put the mark inside the FencedCode / CodeBlock node,
- *  and an indented block's first line has the CodeBlock as next sibling. An
- *  outer mark followed by another QuoteMark on the same line still absorbs
- *  the gap up to it. */
+ *  (absorbed) unless the mark is the innermost one on a row of quoted code:
+ *  body and closing-fence rows put the mark inside the FencedCode /
+ *  CodeBlock node, and a block's first row (fence opener or indented code)
+ *  has that node as next sibling. An outer mark followed by another
+ *  QuoteMark on the same line still absorbs the gap up to it. */
 function hideEnd(state: EditorState, mark: SyntaxNode): number {
   const parent = mark.parent?.name;
   const next = mark.nextSibling;
-  const inCode = parent === "FencedCode" || parent === "CodeBlock" || next?.name === "CodeBlock";
+  const inCode =
+    parent === "FencedCode" ||
+    parent === "CodeBlock" ||
+    next?.name === "FencedCode" ||
+    next?.name === "CodeBlock";
   const lineEnd = state.doc.lineAt(mark.from).to;
   const outerMark = next?.name === "QuoteMark" && next.from <= lineEnd;
   return inCode && !outerMark

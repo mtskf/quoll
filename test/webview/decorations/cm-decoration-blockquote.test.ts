@@ -73,8 +73,8 @@ describe("blockquote reveal provider", () => {
 
   // Code inside a quote: the whitespace after the delimiter is the code's own
   // indentation, so HIDE takes only `>` plus ONE delimiter space. Asserted on
-  // the rendered text (doc minus every HIDE range) of the `return 1` line.
-  function renderedLine(doc: string, lineText: string): string {
+  // the rendered text (doc minus every HIDE range), line by line.
+  function renderedLines(doc: string): string[] {
     const caret = doc.length; // caret on the trailing paragraph line
     const set = blockquoteReveal.build(ctx(doc, EditorSelection.single(caret)));
     let shown = "";
@@ -85,7 +85,19 @@ describe("blockquote reveal provider", () => {
       pos = r.to;
     }
     shown += doc.slice(pos);
-    const line = shown.split("\n").find((l) => l.includes(lineText));
+    return shown.split("\n");
+  }
+
+  function renderedLineAt(doc: string, index: number): string {
+    const line = renderedLines(doc)[index];
+    if (line === undefined) {
+      throw new Error(`no rendered line ${index}`);
+    }
+    return line;
+  }
+
+  function renderedLine(doc: string, lineText: string): string {
+    const line = renderedLines(doc).find((l) => l.includes(lineText));
     if (line === undefined) {
       throw new Error(`no rendered line contains ${lineText}`);
     }
@@ -125,6 +137,22 @@ describe("blockquote reveal provider", () => {
     // Continuation lines consume a space OR tab as the delimiter.
     const doc = "> ```\n>\t    return 1\n> ```\n\nparagraph";
     expect(renderedLine(doc, "return 1")).toBe("    return 1");
+  });
+
+  it("HIDE keeps an indented fence's opener, body and closer aligned", () => {
+    // Both fence rows and the body keep the 2-space fence indent, as the
+    // same fence renders unquoted, so the revealed fences line up.
+    const doc = ">   ```\n>   code\n>   ```\n\nparagraph";
+    expect(renderedLines(doc).slice(0, 3)).toEqual(["  ```", "  code", "  ```"]);
+  });
+
+  it("HIDE in a quoted LIST's fenced code hides only the quote delimiter", () => {
+    // The list padding stays, exactly as an unquoted list's code renders.
+    const doc = "> - item\n>   ```\n>   def f():\n>       return 1\n>   ```\n\nparagraph";
+    expect(renderedLineAt(doc, 1)).toBe("  ```");
+    expect(renderedLine(doc, "def f():")).toBe("  def f():");
+    expect(renderedLine(doc, "return 1")).toBe("      return 1");
+    expect(renderedLineAt(doc, 4)).toBe("  ```");
   });
 
   it("REVEAL: mark range covers only `>` (NOT trailing space) when caret on the line", () => {
