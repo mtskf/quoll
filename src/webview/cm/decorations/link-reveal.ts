@@ -70,13 +70,13 @@ const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
  *  one row at a time. This provider runs in a ViewPlugin, where CodeMirror
  *  rejects a replace over a line break, so a title wrapped onto later lines
  *  (`[t](u\n"x")`) cannot go as one range. Each row keeps its line break, and
- *  a continuation row starts after its last `>` quote mark and the whitespace
- *  that mark absorbs: those belong to blockquote-reveal, which hides or
- *  reveals them by the caret's row, so this hide never overlaps its own.
- *  Only rows meeting `visible` are read, so a long title far off screen costs
- *  nothing. The marks come from a tree walk rather than the Link's children
- *  because Lezer nests a mark inside the deepest element spanning it: a
- *  newline inside the title puts it under `LinkTitle`. */
+ *  a continuation row starts after its `>` quote marks and the whitespace they
+ *  absorb: those belong to blockquote-reveal, which hides or reveals them by
+ *  the caret's row, so this hide never overlaps its own. Only rows meeting
+ *  `visible` are read, and each row's marks are looked up by position, so a
+ *  long title far off screen costs nothing. (Not the Link's children: Lezer
+ *  nests a mark inside the deepest element spanning it, so a newline inside
+ *  the title puts it under `LinkTitle`.) */
 function hideTitleGap(
   state: BuildContext["state"],
   tree: BuildContext["tree"],
@@ -90,27 +90,37 @@ function hideTitleGap(
   if (lo > hi) {
     return;
   }
-  const first = state.doc.lineAt(lo);
-  const last = state.doc.lineAt(hi);
-  const quoteMarkEnds: number[] = [];
-  tree.iterate({
-    from: first.from,
-    to: Math.min(to, last.to),
-    enter: (node) => {
-      if (node.name === "QuoteMark") {
-        quoteMarkEnds.push(node.to);
-      }
-    },
-  });
-  for (let n = first.number; n <= last.number; n++) {
+  const last = state.doc.lineAt(hi).number;
+  for (let n = state.doc.lineAt(lo).number; n <= last; n++) {
     const line = state.doc.line(n);
-    let start = Math.max(from, line.from);
-    for (const markEnd of quoteMarkEnds) {
-      if (markEnd > start && markEnd <= line.to) {
-        start = absorbStructuralWhitespace(state, markEnd);
-      }
+    const end = Math.min(to, line.to);
+    const start = Math.max(from, line.from);
+    emit(start === line.from ? afterQuoteMarks(state, tree, start, end) : start, end, HIDE);
+  }
+}
+
+/** Where a row's content starts once its leading `>` quote marks (each
+ *  optionally indented) and the whitespace they absorb are skipped; `rowStart`
+ *  when it has none. Only a `>` the tree parses as a QuoteMark counts. */
+function afterQuoteMarks(
+  state: BuildContext["state"],
+  tree: BuildContext["tree"],
+  rowStart: number,
+  end: number
+): number {
+  let start = rowStart;
+  let p = rowStart;
+  for (;;) {
+    while (p < end && /[ \t]/.test(state.doc.sliceString(p, p + 1))) {
+      p += 1;
     }
-    emit(start, Math.min(to, line.to), HIDE);
+    const mark =
+      p < end && state.doc.sliceString(p, p + 1) === ">" ? tree.resolveInner(p, 1) : null;
+    if (mark === null || mark.name !== "QuoteMark" || mark.from !== p) {
+      return start;
+    }
+    start = absorbStructuralWhitespace(state, mark.to);
+    p = start;
   }
 }
 

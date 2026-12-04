@@ -406,17 +406,26 @@ describe("linkReveal — a title wrapped onto the next line", () => {
   });
 
   it("reads only the rows that meet the visible range", () => {
-    // A title thousands of rows long must not cost a row read per rebuild
-    // while only its first row is on screen.
-    const doc = `[t](u "${"a\n".repeat(10_000)}")\n\np`;
+    // A quoted title thousands of rows long must cost no row read or syntax
+    // walk per off-screen row while only its first rows are on screen.
+    const doc = `> [t](u "a${"\n> abcd".repeat(10_000)}")\n\np`;
     const base = ctx(doc, EditorSelection.single(doc.length));
-    const visibleRanges = [{ from: 0, to: 20 }];
+    const row2 = base.state.doc.line(2);
+    // On screen: row 1 and part of row 2's title text.
+    const visibleRanges = [{ from: 0, to: row2.from + 4 }];
     const line = vi.spyOn(base.state.doc, "line");
-    const decos = decosOf(linkReveal.build({ ...base, visibleRanges }));
-    expect(line.mock.calls.length).toBeLessThan(20);
-    // Every hide stays within the rows on screen.
-    for (const d of decos) {
-      expect(d.from).toBeLessThan(base.state.doc.lineAt(20).to + 1);
-    }
+    const iterate = vi.spyOn(base.tree, "iterate");
+    const resolveInner = vi.spyOn(base.tree, "resolveInner");
+    const hides = decosOf(linkReveal.build({ ...base, visibleRanges })).filter(
+      (d) => d.kind === "hide"
+    );
+    expect(line.mock.calls.length).toBeLessThan(10);
+    expect(resolveInner.mock.calls.length).toBeLessThan(10);
+    // One walk for the one visible range: no second scan for the quote marks.
+    expect(iterate.mock.calls.length).toBe(1);
+    // The partly visible row hides in full, after its `> `.
+    expect(hides.filter((d) => d.from >= row2.from)).toEqual([
+      { from: row2.from + 2, to: row2.to, kind: "hide", class: undefined },
+    ]);
   });
 });
