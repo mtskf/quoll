@@ -153,6 +153,38 @@ describe("blockquote reveal provider", () => {
     expect(renderedLine(doc, "code2")).toBe("    code2");
   });
 
+  it("HIDE measures list padding in columns: a TAB after the marker and mixed-whitespace rows", () => {
+    // `1.\t` advances from column 4 to 8 (Lezer's 4-column tab stops), so
+    // the item needs 6 continuation columns after `> `. Row 3 writes those 6
+    // columns as 2 spaces + a tab (column 4 → 8); both keep them.
+    const doc =
+      "> 1.\titem\n>       > ```\n>       >   code1\n>   \t>   code2\n>       > ```\n\nparagraph";
+    expect(renderedLine(doc, "code1")).toBe("        code1");
+    expect(renderedLine(doc, "code2")).toBe("  \t  code2");
+  });
+
+  it("HIDE reads a bounded slice of an off-screen list opener", () => {
+    // Growing the whitespace after the off-screen `- ` must change neither
+    // the hide range on the visible row nor how many characters are read.
+    const measure = (run: number): { ranges: string; read: number } => {
+      const doc = `> -${" ".repeat(run)}x\n>   > \`\`\`\n>   >   code\n>   > \`\`\`\n\nparagraph`;
+      const body = doc.indexOf(">   >   code");
+      const c = ctx(doc, EditorSelection.single(doc.length), { from: body, to: body + 12 });
+      let read = 0;
+      const slice = c.state.doc.sliceString.bind(c.state.doc);
+      c.state.doc.sliceString = (from: number, to?: number, sep?: string) => {
+        const out = slice(from, to, sep);
+        read += out.length;
+        return out;
+      };
+      const ranges = tagsOf(blockquoteReveal.build(c))
+        .map((t) => `${t.from - body}-${t.to - body}`)
+        .join(",");
+      return { ranges, read };
+    };
+    expect(measure(1_000_000)).toEqual(measure(5));
+  });
+
   it("HIDE keeps a TAB that the quote OPENER leaves as code indentation", () => {
     // Lezer's opener takes only a space as delimiter, so `>\tcode` opens an
     // indented CodeBlock that starts after the tab: the tab is the code's.

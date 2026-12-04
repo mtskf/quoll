@@ -13,7 +13,8 @@
 //     innermost mark hides only the delimiter the parser consumed, so the
 //     code and fence indentation stay. An outer mark hides the gap up to
 //     the next `>` except the continuation padding of any list between the
-//     two quotes (meaningful, and visible unquoted); the optional indent
+//     two quotes (meaningful, and visible unquoted; measured in columns with
+//     Lezer's 4-column tab stops); the optional indent
 //     before a `>` is insignificant and hides. `quoteMarkHideEnd` is the
 //     single source of truth, shared with list-hang-indent's
 //     `blockquotePrefixCols`.
@@ -24,7 +25,7 @@
 // is decorated independently against the same line range — they share
 // the reveal/hide decision because they share the line.
 
-import { type EditorState, type Line, RangeSetBuilder } from "@codemirror/state";
+import { countColumn, type EditorState, type Line, RangeSetBuilder } from "@codemirror/state";
 import type { Decoration } from "@codemirror/view";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
@@ -41,19 +42,32 @@ function delimiterEnd(state: EditorState, mark: SyntaxNode): number {
   return next === " " || (next === "\t" && !isOpener) ? mark.to + 1 : mark.to;
 }
 
-/** Continuation padding a ListItem requires on its following rows: the
- *  columns from the item's start to its content (marker plus 1–4 spaces; one
- *  space when the marker is followed by 5+ spaces or nothing, as CommonMark
- *  and Lezer count it). Space-indented; a tab counts as one byte. */
+/** Lezer measures indentation with fixed 4-column tab stops. */
+const TAB_STOP = 4;
+
+/** Continuation padding, in columns, that a ListItem requires on its
+ *  following rows: from the item's start to its content, i.e. the marker plus
+ *  1–4 columns of whitespace, or one column when 5+ columns or nothing follow
+ *  (CommonMark / Lezer). Tabs advance to the next 4-column stop. Reads the
+ *  marker's row only up to 5 characters past the marker, which already
+ *  decides the 1–4-or-fallback question. */
 function listPadding(state: EditorState, item: SyntaxNode): number {
   const marker = item.firstChild;
   if (marker === null) {
     return 0;
   }
-  const rest = state.doc.sliceString(marker.to, state.doc.lineAt(marker.to).to);
-  const spaces = /^ */.exec(rest)?.[0].length ?? 0;
-  const gap = spaces >= 1 && spaces <= 4 && spaces < rest.length ? spaces : 1;
-  return marker.to - item.from + gap;
+  const line = state.doc.lineAt(marker.to);
+  const text = state.doc.sliceString(line.from, Math.min(line.to, marker.to + 5));
+  const markerEnd = marker.to - line.from;
+  let i = markerEnd;
+  while (text[i] === " " || text[i] === "\t") {
+    i += 1;
+  }
+  const markerCol = countColumn(text, TAB_STOP, markerEnd);
+  const spaceCols = countColumn(text, TAB_STOP, i) - markerCol;
+  const reachedContent = i < text.length;
+  const gap = spaceCols >= 1 && spaceCols <= 4 && reachedContent ? spaceCols : 1;
+  return markerCol - countColumn(text, TAB_STOP, item.from - line.from) + gap;
 }
 
 /** The quote nesting of a code row, outer to inner: one entry per enclosing
@@ -103,9 +117,9 @@ function quoteLevel(state: EditorState, tree: Tree, line: Line, mark: SyntaxNode
 /** Where the caret-off HIDE of `mark` ends. Prose rows absorb all structural
  *  whitespace. On a code row the innermost mark hides only its delimiter;
  *  an outer mark hides the whitespace up to whatever follows it except the
- *  last `pad` columns, the padding of any list between it and the next
- *  quote (whitespace is interchangeable, so keeping the trailing columns
- *  looks the same as keeping the leading ones). */
+ *  last `pad` columns (4-column tab stops), the padding of any list between
+ *  it and the next quote (whitespace is interchangeable, so keeping the
+ *  trailing columns looks the same as keeping the leading ones). */
 export function quoteMarkHideEnd(state: EditorState, tree: Tree, mark: SyntaxNode): number {
   const line = state.doc.lineAt(mark.from);
   const pads = codeRowQuotes(state, tree, line);
@@ -118,7 +132,16 @@ export function quoteMarkHideEnd(state: EditorState, tree: Tree, mark: SyntaxNod
   if (level >= pads.length - 1 || pad === undefined) {
     return delimiter;
   }
-  return Math.max(delimiter, absorbStructuralWhitespace(state, mark.to) - pad);
+  // Keep the trailing `pad` columns of the gap before what follows (at
+  // least `pad` when a tab straddles the boundary), hide the rest.
+  const next = absorbStructuralWhitespace(state, mark.to);
+  const row = state.doc.sliceString(line.from, next);
+  const nextCol = countColumn(row, TAB_STOP, row.length);
+  let hideTo = next;
+  while (hideTo > delimiter && nextCol - countColumn(row, TAB_STOP, hideTo - line.from) < pad) {
+    hideTo -= 1;
+  }
+  return hideTo;
 }
 
 export const blockquoteReveal: DecorationProvider = {
