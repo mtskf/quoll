@@ -73,10 +73,10 @@ const CLICKABLE = Decoration.mark({ class: "quoll-link-clickable" });
  *  a continuation row starts after its `>` quote marks and the whitespace they
  *  absorb: those belong to blockquote-reveal, which hides or reveals them by
  *  the caret's row, so this hide never overlaps its own. Only rows meeting
- *  `visible` are read, and each row's marks are looked up by position, so a
- *  long title far off screen costs nothing. (Not the Link's children: Lezer
- *  nests a mark inside the deepest element spanning it, so a newline inside
- *  the title puts it under `LinkTitle`.) */
+ *  `visible` are read, and each row's marks are looked up by position, one
+ *  `resolveInner` per mark rather than a walk of the gap. (Not the Link's
+ *  children: Lezer nests a mark inside the deepest element spanning it, so a
+ *  newline inside the title puts it under `LinkTitle`.) */
 function hideTitleGap(
   state: BuildContext["state"],
   tree: BuildContext["tree"],
