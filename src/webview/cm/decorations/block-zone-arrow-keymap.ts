@@ -17,6 +17,10 @@
 //     which is line.from / line.to of the widget's first / last line).
 //     Adding goal-column tracking is a deliberate future polish — KISS
 //     for the first slice.
+//   - Visual rows: a wrapped line has several rows, and only the row that
+//     borders the zone (last for ArrowDown, first for ArrowUp) may enter it.
+//     CM's own vertical motion decides this — if it stays on the caret's
+//     line, the step is an in-line row move and we pass.
 //   - Pass-through (returns false) on every other shape so CM's default
 //     ArrowUp/Down keymap runs as usual.
 
@@ -42,6 +46,13 @@ function moveAcrossZone(view: EditorView, dir: 1 | -1): boolean {
 
   const head = range.head;
   const line = state.doc.lineAt(head);
+
+  // Not on the row that borders the next line ⇒ the step stays inside this
+  // wrapped line; leave it to the default keymap.
+  const step = view.moveVertically(range, dir === 1).head;
+  if (step >= line.from && step <= line.to) {
+    return false;
+  }
 
   // Compute the first byte of the NEXT line in `dir`. No next line ⇒
   // we're at the doc edge ⇒ defer to defaults (which will no-op).
