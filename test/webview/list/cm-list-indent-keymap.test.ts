@@ -807,7 +807,9 @@ describe("indent / outdent across tab-indented lines", () => {
       try {
         expect(indentListItem(view)).toBe(true);
         expect(itemDepth(view, 2)).toBe(2);
-        expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+        const after = view.state.doc.toString();
+        expect(codeLiterals(after)).toEqual(before);
+        expect(blockOwner(after, "~~~")).toEqual(["Blockquote", after.indexOf("- B")]);
       } finally {
         view.destroy();
       }
@@ -822,21 +824,29 @@ describe("indent / outdent across tab-indented lines", () => {
       try {
         expect(outdentListItem(view)).toBe(true);
         expect(itemDepth(view, 2)).toBe(1);
-        expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+        const after = view.state.doc.toString();
+        expect(codeLiterals(after)).toEqual(before);
+        expect(blockOwner(after, "~~~")).toEqual(["Blockquote", after.indexOf("- B")]);
       } finally {
         view.destroy();
       }
     });
   });
 
-  it("Shift-Tab and Tab keep a quoted fence-run code line's tab as a byte while it stays code", () => {
-    // `\t~~~` after the quote padding is a closing-fence run that stays code
-    // only while 4+ columns past the quote's content. Shifted with its byte
-    // kept it still clears that, so the byte stays and the round trip
-    // restores the literal.
-    const doc = "- A\n  - B\n\n    > ~~~\n    >\t\t~~~\n    > x\n    > ~~~";
-    const before = codeLiterals(doc);
-    expect(before).toEqual(["  \t~~~\nx\n"]);
+  // Shift-Tab then Tab on B, with the code literal and the run's CodeText
+  // checked after each step:
+  // - quoted, no fence indent: `\t~~~` is a closing-fence run that stays code
+  //   while 4+ columns past the quote's content; shifted with its byte kept it
+  //   still clears that, so the byte stays;
+  // - quoted, one column of fence indent: CommonMark strips that column from
+  //   the tab, so the tab keeps its width (the quote-relative fence indent);
+  // - unquoted: the same threshold against the item's content column.
+  it.each([
+    ["- A\n  - B\n\n    > ~~~\n    >\t\t~~~\n    > x\n    > ~~~", "  \t~~~\nx\n"],
+    ["- A\n  - B\n\n    >  ~~~\n    > \t  ~~~\n    > x\n    >  ~~~", "   ~~~\nx\n"],
+    ["- A\n  - B\n\n    ~~~\n    \t\t~~~\n    x\n    ~~~", "\t\t~~~\nx\n"],
+  ])("Shift-Tab and Tab keep a fence-run code line's literal in %j", (doc, literal) => {
+    expect(codeLiterals(doc)).toEqual([literal]);
     const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
     const runNode = () => {
       settledView(view);
@@ -846,11 +856,11 @@ describe("indent / outdent across tab-indented lines", () => {
     view.dispatch({ selection: at(view, 2, 4) });
     try {
       expect(outdentListItem(view)).toBe(true);
-      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+      expect(codeLiterals(view.state.doc.toString())).toEqual([literal]);
       expect(runNode()).toBe("CodeText");
       view.dispatch({ selection: at(view, 2, 2) });
       expect(indentListItem(view)).toBe(true);
-      expect(codeLiterals(view.state.doc.toString())).toEqual(before);
+      expect(codeLiterals(view.state.doc.toString())).toEqual([literal]);
       expect(runNode()).toBe("CodeText");
     } finally {
       view.destroy();

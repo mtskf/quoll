@@ -252,15 +252,39 @@ function shiftMarkerLine(state: EditorState, mark: SyntaxNode, delta: number): P
   return shift === null ? null : { from: shift.from, to: shift.to, insert: shift.insert };
 }
 
+/** The column where `box`'s content starts on the line holding `pos`: past a
+ *  Blockquote's `>` and its one padding column, or a ListItem's content column.
+ *  Null for any other container, or a quote line without its `>`. */
+function containerContentColumn(state: EditorState, box: SyntaxNode, pos: number): number | null {
+  if (box.name === "ListItem") {
+    const mark = listMarkOf(box);
+    if (mark === null) {
+      return null;
+    }
+    const markerLine = state.doc.lineAt(mark.from);
+    return contentColumnFromMarkerLine(markerLine.text, mark.to - markerLine.from, state.tabSize);
+  }
+  if (box.name !== "Blockquote") {
+    return null;
+  }
+  const line = state.doc.lineAt(pos);
+  const quote = line.text.lastIndexOf(">", pos - line.from - 1);
+  if (pos === line.from || quote < 0) {
+    return null;
+  }
+  const padding = line.text[quote + 1] === " " || line.text[quote + 1] === "\t" ? 1 : 0;
+  return columnAt(state, line.from + quote + 1) + padding;
+}
+
 /** True when the whitespace char at `pos` (column `col`) on `codeText`'s line
  *  is indentation the parser measures, so a tab there must keep its width (be
  *  expanded when it would re-stop) rather than its bytes. Past that, a tab in
- *  code is literal content and is kept byte-for-byte. Two places measure it:
- *  - the fence's own indent, which CommonMark strips from each code line.
- *    Inside a blockquote the fence and code lines can put their `>` at
- *    different columns, so absolute columns say nothing: never the indent there;
+ *  code is literal content and is kept byte-for-byte. Columns are read from
+ *  the fence's container content, since a quote's `>` can sit at a different
+ *  column on each line. Two places measure it:
+ *  - the fence's own indent, which CommonMark strips from each code line;
  *  - a line whose text is a closing-fence run: it stays code only while it is
- *    4+ columns past its container's content. That is a threshold, so the tab
+ *    4+ columns past the container content. That is a threshold, so the tab
  *    keeps its bytes when the line, shifted by `delta` with its bytes kept from
  *    `pos`, still clears it. */
 function inMeasuredIndent(
@@ -272,16 +296,19 @@ function inMeasuredIndent(
 ): boolean {
   const fence = codeText.parent;
   const open = fence?.firstChild;
-  if (fence?.name !== "FencedCode" || open?.name !== "CodeMark") {
+  if (fence?.name !== "FencedCode" || open?.name !== "CodeMark" || fence.parent === null) {
     return false;
   }
-  const line = state.doc.lineAt(codeText.from);
-  const offset = codeText.from - line.from;
-  const quote = offset > 0 ? line.text.lastIndexOf(">", offset - 1) : -1;
-  if (quote < 0 && col < columnAt(state, fence.from)) {
+  const content = containerContentColumn(state, fence.parent, codeText.from);
+  const openContent = containerContentColumn(state, fence.parent, fence.from);
+  if (content === null || openContent === null) {
     return true;
   }
-  const text = line.text.slice(offset);
+  if (col < content + columnAt(state, fence.from) - openContent) {
+    return true;
+  }
+  const line = state.doc.lineAt(codeText.from);
+  const text = line.text.slice(codeText.from - line.from);
   const run = /^(`{3,}|~{3,})$/.exec(text.trim())?.[1];
   if (
     run === undefined ||
@@ -289,22 +316,6 @@ function inMeasuredIndent(
     run.length < open.to - open.from
   ) {
     return false;
-  }
-  const box = fence.parent;
-  const mark = box?.name === "ListItem" ? listMarkOf(box) : null;
-  let content: number;
-  if (box?.name === "Blockquote" && quote >= 0) {
-    // CommonMark takes one column of padding after the `>`.
-    content = columnAt(state, line.from + quote + 1) + 1;
-  } else if (mark) {
-    const markerLine = state.doc.lineAt(mark.from);
-    content = contentColumnFromMarkerLine(
-      markerLine.text,
-      mark.to - markerLine.from,
-      state.tabSize
-    );
-  } else {
-    return true;
   }
   const runFrom = codeText.from + text.length - text.trimStart().length;
   let shifted = col + delta;
