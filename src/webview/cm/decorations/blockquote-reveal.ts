@@ -9,6 +9,10 @@
 //     whitespace) — review fix #5 absorbs ALL consecutive space/tab
 //     characters (Codex H1) so `>\tquote` and `>  quote` also hide
 //     cleanly, not just the single-space `> quote`.
+//     EXCEPT on a line of quoted code (the mark sits inside FencedCode /
+//     CodeBlock, or opens an indented CodeBlock): there the whitespace
+//     past the one delimiter space is the code's own indentation, so HIDE
+//     stops after `>` + at most one space/tab.
 //   - REVEAL = Decoration.mark over [mark.from, mark.to) with the
 //     "quoll-syntax-reveal" class.
 //
@@ -18,9 +22,20 @@
 
 import { RangeSetBuilder } from "@codemirror/state";
 import type { Decoration } from "@codemirror/view";
+import type { SyntaxNode } from "@lezer/common";
 
 import { absorbStructuralWhitespace, HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
 import type { DecorationProvider } from "./types.js";
+
+/** True when the whitespace after this QuoteMark belongs to quoted code:
+ *  continuation lines put the mark inside the FencedCode / CodeBlock node,
+ *  and an indented block's first line has the CodeBlock as next sibling. */
+function opensQuotedCode(mark: SyntaxNode): boolean {
+  const parent = mark.parent?.name;
+  return (
+    parent === "FencedCode" || parent === "CodeBlock" || mark.nextSibling?.name === "CodeBlock"
+  );
+}
 
 export const blockquoteReveal: DecorationProvider = {
   build(ctx) {
@@ -38,7 +53,9 @@ export const blockquoteReveal: DecorationProvider = {
           if (revealed) {
             builder.add(node.from, node.to, REVEAL_MARK);
           } else {
-            const hideTo = absorbStructuralWhitespace(ctx.state, node.to);
+            const hideTo = opensQuotedCode(node.node)
+              ? node.to + (/[ \t]/.test(ctx.state.doc.sliceString(node.to, node.to + 1)) ? 1 : 0)
+              : absorbStructuralWhitespace(ctx.state, node.to);
             builder.add(node.from, hideTo, HIDE);
           }
         },

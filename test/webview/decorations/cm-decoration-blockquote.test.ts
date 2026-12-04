@@ -71,6 +71,41 @@ describe("blockquote reveal provider", () => {
     expect(ranges[0]?.to).toBe(3); // `>` + 2 spaces
   });
 
+  // Code inside a quote: the whitespace after the delimiter is the code's own
+  // indentation, so HIDE takes only `>` plus ONE delimiter space. Asserted on
+  // the rendered text (doc minus every HIDE range) of the `return 1` line.
+  function renderedLine(doc: string, lineText: string): string {
+    const caret = doc.length; // caret on the trailing paragraph line
+    const set = blockquoteReveal.build(ctx(doc, EditorSelection.single(caret)));
+    let shown = "";
+    let pos = 0;
+    for (const r of tagsOf(set)) {
+      expect(r.kind).toBe("replace");
+      shown += doc.slice(pos, r.from);
+      pos = r.to;
+    }
+    shown += doc.slice(pos);
+    const line = shown.split("\n").find((l) => l.includes(lineText));
+    if (line === undefined) {
+      throw new Error(`no rendered line contains ${lineText}`);
+    }
+    return line;
+  }
+
+  it("HIDE in a quoted FENCED code block keeps the code's indentation", () => {
+    const doc = "> ```py\n> def f():\n>     return 1\n> ```\n\nparagraph";
+    expect(renderedLine(doc, "def f():")).toBe("def f():");
+    expect(renderedLine(doc, "return 1")).toBe("    return 1");
+    expect(renderedLine(doc, "```py")).toBe("```py");
+  });
+
+  it("HIDE in a quoted INDENTED code block keeps the code's indentation", () => {
+    // `>` + 1 delimiter space + 4 code-block spaces (+ 4 more on line 2).
+    const doc = ">     def f():\n>         return 1\n\nparagraph";
+    expect(renderedLine(doc, "def f():")).toBe("    def f():");
+    expect(renderedLine(doc, "return 1")).toBe("        return 1");
+  });
+
   it("REVEAL: mark range covers only `>` (NOT trailing space) when caret on the line", () => {
     const doc = "> quoted\nparagraph";
     const set = blockquoteReveal.build(ctx(doc, EditorSelection.single(4))); // in "quoted"
