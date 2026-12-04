@@ -124,16 +124,18 @@ export const linkReveal: DecorationProvider = {
       const quoteMarkEnds: number[] = [];
       const titleGaps: Array<[from: number, to: number]> = [];
       ctx.tree.iterate({
-        // From the first visible row's start, so that row's quote marks are
-        // collected even when the range starts mid-row.
+        // Whole rows, so the quote marks of a row the range only partly
+        // covers are still collected: hideTitleGap hides that row in full.
         from: ctx.state.doc.lineAt(range.from).from,
-        to: range.to,
+        to: ctx.state.doc.lineAt(range.to).to,
         enter: (node) => {
           if (node.name === "QuoteMark") {
             quoteMarkEnds.push(node.to);
             return;
           }
-          if (node.name !== "Link") {
+          // A Link only the widened walk reaches is off screen: skip it before
+          // any source read (its children are still walked for quote marks).
+          if (node.name !== "Link" || node.to < range.from || node.from > range.to) {
             return;
           }
           // Inline-form Link has a destination; reference-form does not.

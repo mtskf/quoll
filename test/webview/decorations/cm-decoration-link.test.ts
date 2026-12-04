@@ -440,4 +440,23 @@ describe("linkReveal — a title wrapped onto the next line", () => {
     ).filter((d) => d.kind === "hide");
     expect(hides).toEqual([{ from: row.from + 2, to: row.to, kind: "hide", class: undefined }]);
   });
+  it("keeps a row's quote mark when the visible range ends before it", () => {
+    // The viewport ends in the indentation before a continuation row's `>`.
+    const doc = '> [t](u\n  > "x")\n\np';
+    const row = ctx(doc, EditorSelection.single(0)).state.doc.line(2);
+    const base = ctx(doc, EditorSelection.single(doc.length));
+    const hides = decosOf(
+      linkReveal.build({ ...base, visibleRanges: [{ from: row.from, to: row.from + 1 }] })
+    ).filter((d) => d.kind === "hide");
+    const quoteEnd = row.from + "  > ".length;
+    expect(hides.filter((d) => d.from < quoteEnd && d.to > row.from)).toEqual([]);
+  });
+
+  it("reads no source for a link off screen on a partly visible row", () => {
+    const doc = `${"[a](b) ".repeat(1_000)}END`;
+    const base = ctx(doc, EditorSelection.single(0));
+    const slice = vi.spyOn(base.state.doc, "sliceString");
+    linkReveal.build({ ...base, visibleRanges: [{ from: doc.length - 3, to: doc.length }] });
+    expect(slice.mock.calls.length).toBeLessThan(10);
+  });
 });
