@@ -2,8 +2,8 @@
 // (cm/decorations/block-zone-arrow-keymap.ts), through the REAL production bundle.
 // A wrapped document line has several visual rows; the intercept must only fire from the
 // row that borders the zone (the last row for ArrowDown, the first for ArrowUp). From any
-// other row the keymap passes and CodeMirror moves to the next / previous row of the SAME
-// line. happy-dom has no layout, so visual rows exist only here.
+// other row the keymap passes and CodeMirror moves exactly one row within the SAME line.
+// happy-dom has no layout, so visual rows exist only here.
 
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -20,16 +20,35 @@ const LONG = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
 const TABLE = "| H1 | H2 |\n| -- | -- |\n| a1 | a2 |";
 const IMAGE = "![alt](missing.png)";
 
-const top = (f: Fixture, pos: number) => {
-  const c = f.view.coordsAtPos(pos);
+const topAt = (f: Fixture, pos: number, side: -1 | 1) => {
+  const c = f.view.coordsAtPos(pos, side);
   if (!c) {
     throw new Error(`no coords at ${pos}`);
   }
-  return c.top;
+  // Document-relative, so a scroll that follows the caret does not shift the rows.
+  return c.top - f.view.documentTop;
 };
-/** Precondition: the line really wraps, else every case below is vacuous. */
-const expectWraps = (f: Fixture, from: number, to: number) =>
-  expect(top(f, from)).toBeLessThan(top(f, to));
+/** Distinct visual-row tops of [from, to], measured with the caret already on the line
+ *  (so the heading's revealed syntax is laid out). At least three rows, so a jump that
+ *  skips an interior row is observable. */
+const rowTops = (f: Fixture, from: number, to: number) => {
+  const tops: number[] = [];
+  for (let pos = from; pos <= to; pos++) {
+    const t = topAt(f, pos, 1);
+    if (!tops.some((x) => Math.abs(x - t) < 2)) {
+      tops.push(t);
+    }
+  }
+  tops.sort((a, b) => a - b);
+  expect(tops.length).toBeGreaterThanOrEqual(3);
+  return tops;
+};
+/** The visual row the caret sits on, read with its own association at a wrap boundary. */
+const caretRow = (f: Fixture, tops: readonly number[]) => {
+  const { head, assoc } = f.view.state.selection.main;
+  const t = topAt(f, head, assoc < 0 ? -1 : 1);
+  return tops.findIndex((x) => Math.abs(x - t) < 2);
+};
 
 const ZONES = [
   { name: "table", block: TABLE },
@@ -38,60 +57,39 @@ const ZONES = [
 
 describe("block-zone arrow keymap — wrapped lines (real Chromium, production bundle)", () => {
   for (const z of ZONES) {
-    describe(`zone below (${z.name})`, () => {
+    it(`${z.name} below: ArrowDown walks every row of the line, then enters the zone's first line`, async () => {
       const doc = `# ${LONG}\n${z.block}\n\nafter\n`;
       const lineTo = doc.indexOf("\n");
-      const zoneFrom = lineTo + 1;
-
-      it("ArrowDown from the first visual row stays on the same line, next row", async () => {
-        fixture = await productionPasteFixture(doc);
-        const f = fixture;
-        await f.select(2);
-        expectWraps(f, 2, lineTo);
-        const before = top(f, 2);
+      fixture = await productionPasteFixture(doc);
+      const f = fixture;
+      await f.select(0);
+      const tops = rowTops(f, 0, lineTo);
+      for (let row = 1; row < tops.length; row++) {
         await userEvent.keyboard("{ArrowDown}");
-        const head = f.view.state.selection.main.head;
-        expect(head).toBeLessThanOrEqual(lineTo);
-        expect(top(f, head)).toBeGreaterThan(before);
-      });
-
-      it("ArrowDown from the last visual row enters the zone's first line", async () => {
-        fixture = await productionPasteFixture(doc);
-        const f = fixture;
-        await f.select(lineTo);
-        await userEvent.keyboard("{ArrowDown}");
-        await expect.poll(() => f.view.state.selection.main.head).toBe(zoneFrom);
-      });
+        expect(f.view.state.selection.main.head).toBeLessThanOrEqual(lineTo);
+        expect(caretRow(f, tops)).toBe(row);
+      }
+      await userEvent.keyboard("{ArrowDown}");
+      await expect.poll(() => f.view.state.selection.main.head).toBe(lineTo + 1);
     });
 
-    describe(`zone above (${z.name})`, () => {
-      // A heading, so the long line is neither a pipeless table row nor part of the
-      // image's paragraph.
+    // A heading, so the long line is neither a pipeless table row nor part of the
+    // image's paragraph.
+    it(`${z.name} above: ArrowUp walks every row of the line, then enters the zone's last line`, async () => {
       const doc = `before\n\n${z.block}\n# ${LONG}\n`;
-      const lineFrom = doc.indexOf(LONG);
-      const lineTo = lineFrom + LONG.length;
-      const zoneTo = lineFrom - 3;
-
-      it("ArrowUp from the last visual row stays on the same line, previous row", async () => {
-        fixture = await productionPasteFixture(doc);
-        const f = fixture;
-        await f.select(lineTo);
-        expectWraps(f, lineFrom, lineTo);
-        const before = top(f, lineTo);
+      const lineFrom = doc.indexOf(`# ${LONG}`);
+      const lineTo = lineFrom + 2 + LONG.length;
+      fixture = await productionPasteFixture(doc);
+      const f = fixture;
+      await f.select(lineTo);
+      const tops = rowTops(f, lineFrom, lineTo);
+      for (let row = tops.length - 2; row >= 0; row--) {
         await userEvent.keyboard("{ArrowUp}");
-        const head = f.view.state.selection.main.head;
-        expect(head).toBeGreaterThanOrEqual(lineFrom - 2); // the line starts at `# `
-        expect(top(f, head)).toBeLessThan(before);
-      });
-
-      it("ArrowUp from the first visual row enters the zone's last line", async () => {
-        fixture = await productionPasteFixture(doc);
-        const f = fixture;
-        await f.select(lineFrom);
-        expectWraps(f, lineFrom, lineTo);
-        await userEvent.keyboard("{ArrowUp}");
-        await expect.poll(() => f.view.state.selection.main.head).toBe(zoneTo);
-      });
+        expect(f.view.state.selection.main.head).toBeGreaterThanOrEqual(lineFrom);
+        expect(caretRow(f, tops)).toBe(row);
+      }
+      await userEvent.keyboard("{ArrowUp}");
+      await expect.poll(() => f.view.state.selection.main.head).toBe(lineFrom - 1);
     });
   }
 });
