@@ -902,11 +902,12 @@ describe("indent / outdent across tab-indented lines", () => {
   // The padding tab leaves 3 columns, so `~~~` sits 5 columns past the quote
   // content: indented code to CommonMark, a fence to lezer. The parsers
   // disagree on where the blocks end (in the second doc CommonMark closes the
-  // indented code at the backtick fence), so no indent is measured there and
-  // the body tabs keep their bytes.
+  // indented code at the backtick fence), so no indent is measured there: body
+  // tabs keep their bytes and a closing-shaped line keeps its tabs' width.
   it.each([
     ["- A\n- B\n\n  >\n   >\t  ~~~\n  >     \tx\n  >     ~~~", [" ~~~\n\tx\n~~~\n"]],
     ["- A\n- B\n\n  >\n   >\t  ~~~\n  > ```\n  > \tx\n  > ```", [" ~~~\n", "\tx\n"]],
+    ["- A\n- B\n\n  >\n   >\t  ~~~\n  > \t  ~~~", [" ~~~\n  ~~~\n"]],
   ])(
     "Tab keeps the literals of a quoted lezer fence that CommonMark reads as indented code: %j",
     (doc, literals) => {
