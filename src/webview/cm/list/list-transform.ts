@@ -878,11 +878,14 @@ export type ListEditPlan =
  *  Disjointness: a body line gets one whitespace shift, its item's
  *  content-column shift (`shiftOwnLines`, to the content column read off the
  *  rewritten marker line, which folds a forced child's re-indent and
- *  marker-width change into one shift). A marker line gets up to three
- *  disjoint edits: the pre-marker shift (`shiftMarkerLine`, ending at or
- *  before `mark.from`), the `ListMark` replacement (`mark.from..mark.to`), and,
- *  via `shiftOwnLines`, a content-prefix rewrite from the item's content
- *  column (past `mark.to`; e.g. a quote-padding tab). `renumberRun` is called
+ *  marker-width change into one shift). A non-empty item's marker line gets
+ *  up to three disjoint edits: the pre-marker shift (`shiftMarkerLine`,
+ *  ending at or before `mark.from`), the `ListMark` replacement
+ *  (`mark.from..mark.to`), and, via `shiftOwnLines`, a content-prefix rewrite
+ *  from the item's content column (past `mark.to`; e.g. a quote-padding tab).
+ *  An empty promoted item's marker line gets the pre-marker shift and one
+ *  replacement of the whole marker region through `markerLine.to` (which can
+ *  drop a checkbox), with no `shiftOwnLines` call. `renumberRun` is called
  *  for the DESTINATION run only (the parent's top-level followers touch
  *  different lines than the re-homed forced children). */
 export function planOutdentItem(state: EditorState, headPos: number): ListEditPlan {
