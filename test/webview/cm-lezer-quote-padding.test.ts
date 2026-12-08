@@ -5,7 +5,9 @@
 // rest of its width stays indentation (stock lezer takes the whole tab on a
 // continuation line and none of it on an opener). The IndentedCode hunk
 // measures each line from its own base, which that change would otherwise
-// expose. Drop these hunks once upstream reads quotes like this; this file is
+// expose. A separate IndentedCode hunk keeps a whitespace-only quote line
+// (`>\t\t`) blank, where stock lezer opens empty indented code.
+// Drop these hunks once upstream reads quotes like this; this file is
 // the test to run against the unpatched candidate.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -144,6 +146,18 @@ describe("lezer reads a tab after `>` as CommonMark does", () => {
     ],
   ])("indented code continues by each line's own base: %j", (doc, want) => {
     expect(codeBlocks(doc)).toEqual(want);
+  });
+
+  // A quote line holding only whitespace is blank to CommonMark, however wide
+  // the whitespace: indented code cannot start on it.
+  it.each([
+    [">\t\t", ['Blockquote ">\\t\\t"', 'QuoteMark ">"']],
+    [
+      ">\t\t\n> b",
+      ['Blockquote ">\\t\\t\\n> b"', 'QuoteMark ">"', 'QuoteMark ">"', 'Paragraph "b"'],
+    ],
+  ])("a whitespace-only quote line opens no code block: %j", (doc, want) => {
+    expect(nodes(doc)).toEqual(want);
   });
 
   it("every fence lezer opens in a quote, or a list in a quote, is a fence to CommonMark", () => {
@@ -296,6 +310,7 @@ describe("@lezer/markdown quote-padding patch", () => {
     expect(dist).toContain("else if (line.indent < line.baseIndent + 4) {");
     expect(dist).not.toContain("else if (line.indent < base) {");
     expect(dist).toContain("if (line.indent >= line.baseIndent + 4) return false;");
+    expect(dist).toContain("if (line.next < 0 || line.indent < base)");
     expect(dist).toContain("if (next == 32 && cx.char(start - 1) == 32) return -1;");
     // Earlier hunks, so a regenerated patch cannot drop them silently.
     expect(dist).toContain("bl.blankFirstLine = false;");
