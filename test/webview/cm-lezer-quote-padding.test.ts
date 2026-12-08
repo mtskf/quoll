@@ -5,7 +5,9 @@
 // rest of its width stays indentation (stock lezer takes the whole tab on a
 // continuation line and none of it on an opener). The IndentedCode hunk
 // measures each line from its own base, which that change would otherwise
-// expose. Drop these hunks once upstream reads quotes like this; this file is
+// expose. A separate IndentedCode hunk keeps a whitespace-only quote line
+// (`>\t\t`) blank, where stock lezer opens empty indented code.
+// Drop these hunks once upstream reads quotes like this; this file is
 // the test to run against the unpatched candidate.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
