@@ -1,10 +1,12 @@
+// @vitest-environment happy-dom
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
-import type { DecorationSet } from "@codemirror/view";
-import { TreeBuffer } from "@lezer/common";
+import { type DecorationSet, EditorView } from "@codemirror/view";
+import { type SyntaxNode, TreeBuffer } from "@lezer/common";
 import { describe, expect, it } from "vitest";
 import { blockquoteReveal } from "../../../src/webview/cm/decorations/blockquote-reveal.js";
 import { syntaxRevealProviders } from "../../../src/webview/cm/decorations/index.js";
+import { QuotePaddingWidget } from "../../../src/webview/cm/decorations/quote-padding-widget.js";
 import type {
   BuildContext,
   DecorationProvider,
@@ -78,21 +80,30 @@ describe("blockquote reveal provider", () => {
 
   // Code inside a quote: the innermost quote mark on a code row hides only
   // its delimiter, so the code renders as it does with the quote removed.
-  // Asserted on the rendered text (doc minus every HIDE range), line by line.
+  // Asserted on the rendered text (doc minus every HIDE range, plus the spaces
+  // a QuotePaddingWidget draws in its place), line by line.
   function renderedLines(
     doc: string,
     caret = doc.length, // default: on the trailing paragraph line
     providers: readonly DecorationProvider[] = [blockquoteReveal]
   ): string[] {
     const c = ctx(doc, EditorSelection.single(caret));
-    const hides = providers
-      .flatMap((p) => tagsOf(p.build(c)))
-      .filter((t) => t.kind === "replace")
-      .sort((x, y) => x.from - y.from);
+    const hides: Array<{ from: number; to: number; text: string }> = [];
+    for (const p of providers) {
+      for (const iter = p.build(c).iter(); iter.value !== null; iter.next()) {
+        const spec = iter.value.spec as { class?: string; widget?: unknown };
+        if (spec.class !== undefined) {
+          continue;
+        }
+        const text = spec.widget instanceof QuotePaddingWidget ? " ".repeat(spec.widget.cols) : "";
+        hides.push({ from: iter.from, to: iter.to, text });
+      }
+    }
+    hides.sort((x, y) => x.from - y.from);
     let shown = "";
     let pos = 0;
     for (const r of hides) {
-      shown += doc.slice(pos, Math.max(pos, r.from));
+      shown += doc.slice(pos, Math.max(pos, r.from)) + r.text;
       pos = Math.max(pos, r.to);
     }
     shown += doc.slice(pos);
@@ -300,12 +311,56 @@ describe("blockquote reveal provider", () => {
     expect(measure(1_000_000)).toEqual(measure(5));
   });
 
-  it("HIDE keeps a quote OPENER's TAB on a code row", () => {
+  it("HIDE shows a quote OPENER's TAB as its leftover columns on a code row", () => {
     // The tab gives one column of padding (CommonMark), so its 2 leftover
-    // columns and the 5 spaces make indented code. A byte range cannot show
-    // only the leftover columns, so the opener keeps its tab as before.
+    // columns and the 5 spaces make indented code: 7 columns before `code`.
     const doc = ">\t     code\n\nparagraph";
-    expect(renderedLine(doc, "code")).toBe("\t     code");
+    expect(renderedLine(doc, "code")).toBe("       code");
+  });
+
+  it("HIDE lines up a tab-padded fence opener with its body and closer", () => {
+    const doc = ">\t~~~\n>   body\n>   ~~~\n\nparagraph";
+    expect(renderedLines(doc).slice(0, 3)).toEqual(["  ~~~", "  body", "  ~~~"]);
+  });
+
+  it("HIDE keeps a tab's leftover plus spaces as the list padding between nested quotes", () => {
+    // `>\t  >`: the tab leaves 2 columns after its padding column, the 2
+    // spaces make the 4 columns of list padding (content column 6).
+    const doc = ">\t- > ~~~\n>\t  > body\n>     > ~~~\n\nparagraph";
+    expect(renderedLine(doc, "body")).toBe("    body");
+  });
+
+  it("HIDE shows 4 columns before a closing fence after a tab-padded inner quote", () => {
+    const doc = ">\t- > ~~~\n>\t  >\t~~~\n\nparagraph";
+    // Premise: row 1 is the fence's closing row, inside the FencedCode.
+    const tree = ctx(doc, EditorSelection.single(0)).tree;
+    const names: string[] = [];
+    for (let n: SyntaxNode | null = tree.resolveInner(doc.lastIndexOf("~~~"), 1); n; n = n.parent) {
+      names.push(n.name);
+    }
+    expect(names).toEqual([
+      "CodeMark",
+      "FencedCode",
+      "Blockquote",
+      "ListItem",
+      "BulletList",
+      "Blockquote",
+      "Document",
+    ]);
+    expect(renderedLines(doc)[1]).toBe("    ~~~");
+  });
+
+  it("QuotePaddingWidget draws `cols` spaces and is equal only at the same width", () => {
+    const view = new EditorView();
+    try {
+      const dom = new QuotePaddingWidget(2).toDOM(view);
+      expect(dom.textContent).toBe("  ");
+      expect(dom.className).toBe("quoll-quote-padding");
+    } finally {
+      view.destroy();
+    }
+    expect(new QuotePaddingWidget(2).eq(new QuotePaddingWidget(2))).toBe(true);
+    expect(new QuotePaddingWidget(2).eq(new QuotePaddingWidget(3))).toBe(false);
   });
 
   it("HIDE keeps a list's padding after a tab-padded outer quote on a nested code row", () => {
@@ -328,8 +383,9 @@ describe("blockquote reveal provider", () => {
 
   it("HIDE takes a TAB delimiter on a quoted fenced-code CONTINUATION line", () => {
     // Continuation lines consume a space OR tab as the delimiter.
+    // The tab's first column is padding; its 2 leftover columns stay.
     const doc = "> ```\n>\t    return 1\n> ```\n\nparagraph";
-    expect(renderedLine(doc, "return 1")).toBe("    return 1");
+    expect(renderedLine(doc, "return 1")).toBe("      return 1");
   });
 
   it("HIDE keeps an indented fence's opener, body and closer aligned", () => {

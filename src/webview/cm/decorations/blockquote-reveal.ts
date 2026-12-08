@@ -10,15 +10,20 @@
 //     characters (Codex H1) so `>\tquote` and `>  quote` also hide
 //     cleanly, not just the single-space `> quote`.
 //     EXCEPT on a row of quoted code (fence rows included): there the
-//     innermost mark hides `>` plus a space, or a whole tab on a continuation
-//     line, while an opener keeps its tab — see `delimiterEnd` for why. The
-//     code and fence indentation stay. An outer mark hides the gap up to
-//     the next `>` except the continuation padding of any list between the
-//     two quotes (meaningful, and visible unquoted; measured in columns with
-//     Lezer's 4-column tab stops); the optional indent
-//     before a `>` is insignificant and hides. `quoteMarkHideEnd` is the
-//     single source of truth, shared with list-hang-indent's
-//     `blockquotePrefixCols`.
+//     innermost mark hides `>` plus its delimiter (one space or tab) and
+//     keeps exactly the columns CommonMark leaves after it — the code and
+//     fence indentation, plus a padding tab's leftover (a tab gives one column
+//     of padding; the rest of its width is indentation). An outer mark hides
+//     the gap up to the next `>` except the continuation padding of any list
+//     between the two quotes (meaningful, and visible unquoted; measured in
+//     columns with Lezer's 4-column tab stops); the optional indent before a
+//     `>` is insignificant and hides. A tab is one indivisible byte, so
+//     columns no byte range can keep are drawn by a `QuotePaddingWidget` in
+//     the hidden range's place. `quoteMarkHide` is the single source of
+//     truth, shared with list-hang-indent's `blockquotePrefixCols`.
+//     Known limit: a tab KEPT visible after the widget (e.g. the code's own
+//     indentation in `>\t\tcode`) renders by its display column, not its
+//     source column, so it can show fewer columns than the source indent.
 //   - REVEAL = Decoration.mark over [mark.from, mark.to) with the
 //     "quoll-syntax-reveal" class.
 //
@@ -27,22 +32,28 @@
 // the reveal/hide decision because they share the line.
 
 import { countColumn, type EditorState, type Line, RangeSetBuilder } from "@codemirror/state";
-import type { Decoration } from "@codemirror/view";
+import { Decoration } from "@codemirror/view";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
+import { QuotePaddingWidget } from "./quote-padding-widget.js";
 import { absorbStructuralWhitespace, HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
 import type { DecorationProvider } from "./types.js";
 
-/** End of the quote delimiter a code row hides: `>` plus one space, or on a
- *  continuation line one space or tab. A tab is one column of padding and
- *  the rest of its width indentation (CommonMark; patched into
- *  @lezer/markdown), which a byte range cannot split: a continuation hides
- *  the whole tab, an opener (the mark that starts its Blockquote) keeps it.
- *  Showing just its leftover columns is a TODO (partial-tab quote padding). */
+/** End of the quote delimiter a code row hides: `>` plus one space or tab,
+ *  opener and continuation alike. A tab is one column of padding and the
+ *  rest of its width indentation (CommonMark; patched into @lezer/markdown);
+ *  the hide replaces the whole tab and a `QuotePaddingWidget` draws the
+ *  leftover columns. */
 function delimiterEnd(state: EditorState, mark: SyntaxNode): number {
   const next = state.doc.sliceString(mark.to, mark.to + 1);
-  const isOpener = mark.parent?.name === "Blockquote" && mark.parent.from === mark.from;
-  return next === " " || (next === "\t" && !isOpener) ? mark.to + 1 : mark.to;
+  return next === " " || next === "\t" ? mark.to + 1 : mark.to;
+}
+
+/** A quote mark's caret-off HIDE: replace `[mark.from, to)` and draw `cols`
+ *  columns of spaces in its place (none when `cols` is 0). */
+export interface QuoteHide {
+  to: number;
+  cols: number;
 }
 
 /** Lezer measures indentation with fixed 4-column tab stops. */
@@ -171,23 +182,29 @@ function prefixQuoteMarks(state: EditorState, tree: Tree, line: Line, depth: num
   return marks;
 }
 
-/** Caret-off HIDE ends of every quote mark on a code row, keyed by mark start.
- *  The innermost mark hides only its delimiter. An outer mark hides the
- *  whitespace up to whatever follows it except the last `pad` columns
- *  (4-column tab stops), the padding of any list between it and the next
- *  quote; for spaces, keeping the trailing columns looks the same as keeping
- *  the leading ones. */
-function codeRowHideEnds(
+/** Caret-off HIDEs of every quote mark on a code row, keyed by mark start.
+ *  Each mark replaces its delimiter and leaves `want` columns visible after
+ *  its content column (`>` plus one padding column): the innermost mark a
+ *  padding tab's leftover (0 for a space), an outer mark the padding of any
+ *  list between it and the next quote, capped by the gap up to whatever
+ *  follows. Trailing gap bytes are kept as long as they fit in `want` (for
+ *  spaces, keeping the trailing columns looks the same as keeping the
+ *  leading ones); the columns no kept byte covers are drawn as `cols`. */
+function codeRowHides(
   state: EditorState,
   tree: Tree,
   line: Line,
   pads: readonly number[]
-): Map<number, number> {
-  const ends = new Map<number, number>();
+): Map<number, QuoteHide> {
+  const hides = new Map<number, QuoteHide>();
   const marks = prefixQuoteMarks(state, tree, line, pads.length);
-  // Columns are needed only for the gaps before inner marks: up to the last
-  // mark's start (nothing at all for a single quote).
-  const row = state.doc.sliceString(line.from, marks[marks.length - 1]?.from ?? line.from);
+  // Columns up to the innermost mark's delimiter: the row's container prefix,
+  // never the code's own indentation.
+  const last = marks[marks.length - 1];
+  const row = state.doc.sliceString(
+    line.from,
+    last === undefined ? line.from : delimiterEnd(state, last)
+  );
   const cols: number[] = [0];
   for (let i = 0; i < row.length; i++) {
     const col = cols[i] ?? 0;
@@ -195,49 +212,58 @@ function codeRowHideEnds(
   }
   const colAt = (pos: number): number => cols[pos - line.from] ?? 0;
   marks.forEach((mark, level) => {
-    const delimiter = delimiterEnd(state, mark);
+    const delimEnd = delimiterEnd(state, mark);
+    const contentCol = colAt(mark.to) + (delimEnd > mark.to ? 1 : 0);
     const pad = pads[level];
-    if (level === marks.length - 1 || pad === undefined) {
-      ends.set(mark.from, delimiter);
-      return;
-    }
-    const next = absorbStructuralWhitespace(state, mark.to);
-    let hideTo = next;
-    while (hideTo > delimiter && colAt(next) - colAt(hideTo) < pad) {
+    const innermost = level === marks.length - 1 || pad === undefined;
+    const limit = innermost ? delimEnd : absorbStructuralWhitespace(state, mark.to);
+    const gap = colAt(limit) - contentCol;
+    const want = innermost ? gap : Math.min(pad ?? 0, gap);
+    let hideTo = limit;
+    while (hideTo > delimEnd && colAt(limit) - colAt(hideTo - 1) <= want) {
       hideTo -= 1;
     }
-    ends.set(mark.from, hideTo);
+    hides.set(mark.from, { to: hideTo, cols: want - (colAt(limit) - colAt(hideTo)) });
   });
-  return ends;
+  return hides;
 }
 
-/** Per (tree, line start): the code row's HIDE ends, or null for a prose row.
- *  The ends do not depend on the selection, and a tree is immutable for its
+/** Per (tree, line start): the code row's HIDEs, or null for a prose row.
+ *  They do not depend on the selection, and a tree is immutable for its
  *  document version, so each row is worked out once per version however many
  *  marks it has or how often the viewport rebuilds. */
-const rowHideCache = new WeakMap<Tree, Map<number, Map<number, number> | null>>();
+const rowHideCache = new WeakMap<Tree, Map<number, Map<number, QuoteHide> | null>>();
 
-/** Where the caret-off HIDE of `mark` ends. Prose rows absorb all structural
- *  whitespace; code rows use `codeRowHideEnds`. */
-export function quoteMarkHideEnd(state: EditorState, tree: Tree, mark: SyntaxNode): number {
+/** The caret-off HIDE of `mark`. Prose rows absorb all structural whitespace
+ *  and draw nothing; code rows use `codeRowHides`. */
+export function quoteMarkHide(state: EditorState, tree: Tree, mark: SyntaxNode): QuoteHide {
   const line = state.doc.lineAt(mark.from);
   let rows = rowHideCache.get(tree);
   if (rows === undefined) {
     rows = new Map();
     rowHideCache.set(tree, rows);
   }
-  let ends = rows.get(line.from);
-  if (ends === undefined) {
+  let hides = rows.get(line.from);
+  if (hides === undefined) {
     const pads = codeRowQuotes(state, tree, line);
-    ends = pads === null ? null : codeRowHideEnds(state, tree, line, pads);
-    rows.set(line.from, ends);
+    hides = pads === null ? null : codeRowHides(state, tree, line, pads);
+    rows.set(line.from, hides);
   }
-  if (ends === null) {
-    return absorbStructuralWhitespace(state, mark.to);
+  if (hides === null) {
+    return { to: absorbStructuralWhitespace(state, mark.to), cols: 0 };
   }
-  // A mark the prefix walk did not reach still sits on a code row: hide
-  // only its delimiter rather than risk eating code indentation.
-  return ends.get(mark.from) ?? delimiterEnd(state, mark);
+  const hide = hides.get(mark.from);
+  if (hide !== undefined) {
+    return hide;
+  }
+  // A mark the prefix walk did not reach still sits on a code row: hide only
+  // its delimiter rather than risk eating code indentation, and draw a
+  // padding tab's leftover.
+  const delimEnd = delimiterEnd(state, mark);
+  const text = state.doc.sliceString(line.from, delimEnd);
+  const markEnd = mark.to - line.from;
+  const contentCol = countColumn(text, TAB_STOP, markEnd) + (delimEnd > mark.to ? 1 : 0);
+  return { to: delimEnd, cols: countColumn(text, TAB_STOP, text.length) - contentCol };
 }
 
 export const blockquoteReveal: DecorationProvider = {
@@ -256,7 +282,14 @@ export const blockquoteReveal: DecorationProvider = {
           if (revealed) {
             builder.add(node.from, node.to, REVEAL_MARK);
           } else {
-            builder.add(node.from, quoteMarkHideEnd(ctx.state, ctx.tree, node.node), HIDE);
+            const hide = quoteMarkHide(ctx.state, ctx.tree, node.node);
+            builder.add(
+              node.from,
+              hide.to,
+              hide.cols === 0
+                ? HIDE
+                : Decoration.replace({ widget: new QuotePaddingWidget(hide.cols) })
+            );
           }
         },
       });

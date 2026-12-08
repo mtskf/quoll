@@ -65,7 +65,8 @@
 //     browser-mode layout test (docs/TODO.md) is the pixel-exact gate.
 //   - Blockquote-nested lists (`> - item`): FIXED. Caret-off: the `> ` prefix
 //     width is subtracted via `blockquotePrefixCols` (per-QuoteMark sum, mirroring
-//     blockquote-reveal's per-mark `Decoration.replace`). Leading whitespace before
+//     blockquote-reveal's per-mark `Decoration.replace`, net of the columns its
+//     `QuotePaddingWidget` draws on a quoted code row). Leading whitespace before
 //     the first `>` is NOT hidden by blockquote-reveal and is correctly excluded.
 //     Caret-on: the `> ` is revealed, so 0 is passed and the full hang is kept.
 //     The task-fold-in-blockquote combination (`> - [ ] a` / `>   - b`) remains
@@ -92,7 +93,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
-import { quoteMarkHideEnd } from "../decorations/blockquote-reveal.js";
+import { quoteMarkHide } from "../decorations/blockquote-reveal.js";
 import { toCtx } from "../decorations/build-context.js";
 import { quollSyntaxExclusionZones } from "../decorations/orchestrator.js";
 import { intersectsAnySelection, pointInExclusionZone } from "../decorations/shared.js";
@@ -102,10 +103,12 @@ import { columnAt, isBulletItem, isTaskItem, resolveListItemHang } from "./list-
 
 /** Visual-column width of the blockquote `>`-prefix that blockquote-reveal
  *  HIDES on `line` caret-off. Sums EACH wrapping `QuoteMark`'s hidden width
- *  (`columnAt(quoteMarkHideEnd(qm)) − columnAt(qm.from)`), sharing
- *  blockquote-reveal's HIDE endpoint so the hang subtracts exactly what its
- *  per-`QuoteMark` `Decoration.replace` hides (including the shorter HIDE on a
- *  quoted code row, e.g. `>   -     code`). Summing
+ *  (`columnAt(hide.to) − columnAt(qm.from) − hide.cols` for
+ *  `hide = quoteMarkHide(qm)`), sharing blockquote-reveal's HIDE so the hang
+ *  subtracts exactly what its per-`QuoteMark` `Decoration.replace` removes
+ *  net of the columns its `QuotePaddingWidget` draws back (the shorter HIDE on
+ *  a quoted code row, e.g. `>   -     code`, or a padding tab's leftover on
+ *  `>\t- > ~~~`). Summing
  *  per-mark (not first-start→last-end) EXCLUDES leading whitespace before the
  *  first `>` (CommonMark allows up to 3 leading spaces, which blockquote-reveal
  *  does NOT hide), so `  > - item` reports 2, not 4.
@@ -133,8 +136,8 @@ export function blockquotePrefixCols(
     to: line.to,
     enter: (node) => {
       if (node.name === "QuoteMark" && node.from < markerFrom) {
-        cols +=
-          columnAt(state, quoteMarkHideEnd(state, tree, node.node)) - columnAt(state, node.from);
+        const hide = quoteMarkHide(state, tree, node.node);
+        cols += columnAt(state, hide.to) - columnAt(state, node.from) - hide.cols;
       }
     },
   });
