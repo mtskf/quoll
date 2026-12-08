@@ -146,6 +146,18 @@ describe("lezer reads a tab after `>` as CommonMark does", () => {
     expect(codeBlocks(doc)).toEqual(want);
   });
 
+  // A quote line holding only whitespace is blank to CommonMark, however wide
+  // the whitespace: indented code cannot start on it.
+  it.each([
+    [">\t\t", ['Blockquote ">\\t\\t"', 'QuoteMark ">"']],
+    [
+      ">\t\t\n> b",
+      ['Blockquote ">\\t\\t\\n> b"', 'QuoteMark ">"', 'QuoteMark ">"', 'Paragraph "b"'],
+    ],
+  ])("a whitespace-only quote line opens no code block: %j", (doc, want) => {
+    expect(nodes(doc)).toEqual(want);
+  });
+
   it("every fence lezer opens in a quote, or a list in a quote, is a fence to CommonMark", () => {
     const prefixes = [">", " >", "   >", "    >"];
     const paddings = ["", " ", "\t"];
@@ -296,6 +308,7 @@ describe("@lezer/markdown quote-padding patch", () => {
     expect(dist).toContain("else if (line.indent < line.baseIndent + 4) {");
     expect(dist).not.toContain("else if (line.indent < base) {");
     expect(dist).toContain("if (line.indent >= line.baseIndent + 4) return false;");
+    expect(dist).toContain("if (line.next < 0 || line.indent < base)");
     expect(dist).toContain("if (next == 32 && cx.char(start - 1) == 32) return -1;");
     // Earlier hunks, so a regenerated patch cannot drop them silently.
     expect(dist).toContain("bl.blankFirstLine = false;");
