@@ -122,8 +122,7 @@ describe("fencedCodeBody", () => {
   });
 
   it("strips the blockquote `> ` prefix from a NESTED fence's body lines", () => {
-    // The `>` is a sibling QuoteMark OUTSIDE the CodeText nodes, so the parser's
-    // CodeText boundaries already exclude it — the payload is the code only.
+    // Each row's `> ` marker is container syntax, so the payload is the code only.
     const { state, node } = firstFencedCode("> ```js\n> const x = 1;\n> foo();\n> ```\n");
     expect(fencedCodeBody(state, node)).toBe("const x = 1;\nfoo();");
   });
@@ -140,17 +139,15 @@ describe("fencedCodeBody", () => {
 
   it("keeps a nested body line's OWN code indentation (only the prefix is stripped)", () => {
     // `>     deep();` → the `> ` prefix is structure; the 4 leading spaces are
-    // code. A naive fence-indent strip would corrupt them — the parser doesn't.
+    // code, past the fence's (zero) indent, so they stay.
     const { state, node } = firstFencedCode("> ```js\n>     deep();\n> ```\n");
     expect(fencedCodeBody(state, node)).toBe("    deep();");
   });
 
   it("strips the fence indent from an INDENTED fence inside a blockquote", () => {
-    // `>    ```js` — the `> ` marker plus 3 spaces of fence indent. Lezer strips
-    // only `> `, keeping the 3 inner spaces in the body CodeText; the strip must
-    // measure the fence indent from the blockquote content margin and remove them
-    // so the payload is the code, not the structural indent. (Revert-check: the
-    // old top-level-only guard returns "   const x = 1;".)
+    // `>    ```js` — the `> ` marker plus 3 spaces of fence indent, measured
+    // from the quote's content column. CommonMark removes those 3 columns from
+    // every body row, so the payload is the code, not the structural indent.
     const { state, node } = firstFencedCode(">    ```js\n>    const x = 1;\n>    ```\n");
     expect(fencedCodeBody(state, node)).toBe("const x = 1;");
   });
@@ -201,6 +198,7 @@ describe("fencedCodeBody", () => {
   it.each([
     ["  ~~~\n  x\n  ", "x\n\n", "x\n"],
     ["- ~~~\n  x\n  ", "x\n\n", "x\n"],
+    ["- ~~~\n  x\n\nfoo", "x\n\n", "x\n"],
     [">\t~~~\n> x\n>\t\noutside", "x\n\n", "x\n"],
     ["> ~~~\n> x\n", "x\n", "x"],
   ])("preserves real body rows in an unclosed fence: %j", (doc, literal, payload) => {
