@@ -425,6 +425,11 @@ describe("blockquotePrefixCols — per-QuoteMark hidden width (mirrors blockquot
       expect(prefixColsLine0(line0)).toBe(hidden);
     }
   });
+  it("`>\t- > ~~~` code row: the hidden tab minus the 2 columns its padding widget draws → 2", () => {
+    // The quote's tab (4 columns) is replaced by a widget showing its 2
+    // leftover columns, so the marker moves left by `>` plus 1 column.
+    expect(prefixColsLine0(">\t- > ~~~\n>\t  > body\n>\t  > ~~~")).toBe(2);
+  });
   it("plain `- item`: no blockquote mark → 0", () => {
     expect(prefixColsLine0("- item")).toBe(0);
   });
