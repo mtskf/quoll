@@ -2,6 +2,14 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.96 — 2026-12-09
+
+### Fixed
+
+- Blockquotes that use a tab after `>` are now read the way CommonMark reads them, so code blocks and lists inside them start and end on the right lines.
+- Code inside a blockquote shows its full indentation when a tab follows `>`, instead of losing part of it when the quote marks are hidden.
+- A quote line that holds only whitespace is now treated as a blank line, not as an empty code block.
+
 ## 0.1.95 — 2026-12-04
 
 ### Fixed
