@@ -184,7 +184,15 @@ describe("fencedCodeBody", () => {
     ["1. >\t~~~\n   >         body\n   > ~~~\n", "     body\n"],
     ["> ```\n>\t    return 1\n> ```\n", "      return 1\n"],
     ["> ~~~\n>\n> ~~~\n", "\n"],
-  ])("measures a tab-padded quote fence's indent in columns: %j", (doc, body) => {
+    // A tab straddling a quoted list item's margin leaves its later columns.
+    ["   > - ~~~\n   >\tx\n   >   ~~~", " x\n"],
+    // One empty body row is one empty line, not a newline.
+    ["```\n\n```\n", "\n"],
+    // A list item takes a whole blank row, however wide its whitespace.
+    ["- ~~~\n  x\n    \n  ~~~\n", "x\n\n"],
+    // A top-level fence indent consumes a tab's first column.
+    [" ~~~\n\t", "   \n"],
+  ])("reads each body row's container and fence columns as CommonMark does: %j", (doc, body) => {
     // The CommonMark literal is the oracle; the payload drops its last newline.
     expect(codeLiterals(doc)).toEqual([body]);
     const { state, node } = firstFencedCode(doc);

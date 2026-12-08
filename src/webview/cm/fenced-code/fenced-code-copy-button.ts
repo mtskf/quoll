@@ -35,135 +35,152 @@ import { buildVisibleFencedCodeWidgets } from "./fenced-code-open-widgets.js";
 type Tree = ReturnType<typeof syntaxTree>;
 type SyntaxNode = Tree["topNode"];
 
-/** Strip up to `max` leading ASCII spaces (CommonMark removes up to the opening
- *  fence's indentation from each content line of an indented fenced block). A
- *  no-op for the common unindented fence (`max === 0`); stops early on a line
- *  with fewer leading spaces (e.g. a blank line). */
-function stripLeadingSpaces(text: string, max: number): string {
-  let i = 0;
-  while (i < max && i < text.length && text[i] === " ") {
-    i++;
-  }
-  return text.slice(i);
+const TAB_STOP = 4;
+
+/** A position on one line, in both bytes and columns. A tab can be partly
+ *  consumed: `col` then sits inside the tab at `i`, which starts at `start`. */
+interface Cursor {
+  readonly text: string;
+  i: number;
+  start: number;
+  col: number;
 }
 
-/** Content column of the innermost quote before a line-relative position.
- *  The prefix is container syntax: its last `>` owns one optional padding
- *  column for a following space or tab, measured with 4-column tab stops. */
-function blockquoteContentColumn(text: string, offset: number): number {
-  const quote = text.lastIndexOf(">", offset - 1);
-  const padded = text[quote + 1] === " " || text[quote + 1] === "\t" ? 1 : 0;
-  return countColumn(text, 4, quote) + 1 + padded;
+/** The column just past the character at `c.i`. */
+function charEnd(c: Cursor): number {
+  return c.text[c.i] === "\t" ? c.start + TAB_STOP - (c.start % TAB_STOP) : c.start + 1;
 }
 
-/** How many indentation columns to strip from each body line so the copied payload is
- *  the code, not the fence's structural indent. Container-dependent (see the
- *  {@link fencedCodeBody} header): the whole open-line indent for a top-level
- *  fence; the indent past the blockquote content margin for a blockquote-nested
- *  fence; 0 for a list-nested / other fence (Lezer already stripped it). Measured
- *  on the OPEN line, so a blank / bare-`>` body line never skews the amount. */
-function fenceIndentToStrip(doc: Text, node: SyntaxNode): number {
-  const parent = node.parent;
-  if (parent === null) {
-    return 0;
+/** Consume up to `max` columns of spaces / tabs, splitting a tab when needed. */
+function skipColumns(c: Cursor, max: number): void {
+  let left = max;
+  while (left > 0 && (c.text[c.i] === " " || c.text[c.i] === "\t")) {
+    const end = charEnd(c);
+    const take = Math.min(left, end - c.col);
+    c.col += take;
+    left -= take;
+    if (c.col === end) {
+      c.i++;
+      c.start = end;
+    }
   }
-  const openLine = doc.lineAt(node.from);
-  if (parent.name === "Document") {
-    return node.from - openLine.from;
+}
+
+/** The rest of the line from the cursor; a partly consumed tab's later columns
+ *  become spaces. */
+function rest(c: Cursor): string {
+  return c.col > c.start
+    ? " ".repeat(charEnd(c) - c.col) + c.text.slice(c.i + 1)
+    : c.text.slice(c.i);
+}
+
+/** Consume a quote marker: up to 3 columns of indent, `>`, one padding column. */
+function skipQuoteMark(c: Cursor): void {
+  skipColumns(c, 3);
+  if (c.col === c.start && c.text[c.i] === ">") {
+    c.i++;
+    c.start = c.col = c.col + 1;
+    skipColumns(c, 1);
   }
-  if (parent.name === "Blockquote") {
-    const fenceCol = countColumn(openLine.text, 4, node.from - openLine.from);
-    return Math.max(
-      0,
-      fenceCol - blockquoteContentColumn(openLine.text, node.from - openLine.from)
+}
+
+/** On a list item's opening row: its marker, then 1–4 columns of gap (only 1
+ *  when the gap is wider or nothing follows it). */
+function skipListMarker(c: Cursor, item: SyntaxNode, lineFrom: number): void {
+  const marker = item.firstChild;
+  if (marker === null) {
+    return;
+  }
+  c.i = marker.to - lineFrom;
+  c.start = c.col = countColumn(c.text, TAB_STOP, c.i);
+  const after = { ...c };
+  skipColumns(after, Number.POSITIVE_INFINITY);
+  const gap = after.col - c.col;
+  skipColumns(c, gap >= 1 && gap <= 4 && after.i < c.text.length ? gap : 1);
+}
+
+/** Move past the containers `chain` (outermost first) on document line `n`, the
+ *  way CommonMark reads them: a quote consumes its marker; a list item consumes
+ *  its marker and gap on its opening row, the whole of a blank row, and its
+ *  content margin (`margins[depth]`, in columns) on any other row. */
+function skipContainers(
+  doc: Text,
+  chain: readonly SyntaxNode[],
+  margins: readonly number[],
+  n: number
+): Cursor {
+  const line = doc.line(n);
+  const c: Cursor = { text: line.text, i: 0, start: 0, col: 0 };
+  chain.forEach((node, depth) => {
+    if (node.name === "Blockquote") {
+      skipQuoteMark(c);
+    } else if (doc.lineAt(node.from).number === n) {
+      skipListMarker(c, node, line.from);
+    } else if (/^[ \t]*$/.test(c.text.slice(c.i))) {
+      c.start = c.col = countColumn(c.text, TAB_STOP);
+      c.i = c.text.length;
+    } else {
+      skipColumns(c, margins[depth]);
+    }
+  });
+  return c;
+}
+
+/** Each list item's content margin: its content column on its opening row,
+ *  past the containers outside it there. */
+function listMargins(doc: Text, chain: readonly SyntaxNode[]): number[] {
+  const margins: number[] = [];
+  chain.forEach((node, depth) => {
+    const n = doc.lineAt(node.from).number;
+    margins.push(
+      node.name === "ListItem"
+        ? skipContainers(doc, chain.slice(0, depth + 1), margins, n).col -
+            skipContainers(doc, chain.slice(0, depth), margins, n).col
+        : 0
     );
-  }
-  return 0;
+  });
+  return margins;
 }
 
 /** The code body of a `FencedCode` node — the code between the fences (fence and
- *  language-tag lines excluded), structural continuation prefix removed; "" when
- *  the block has no body. Works for both backtick (```` ``` ````) and tilde
- *  (`~~~`) fences.
+ *  language-tag lines excluded), structural prefixes removed; "" when the block
+ *  has no body. Works for both backtick (```` ``` ````) and tilde (`~~~`) fences.
  *
- *  Directly quoted bodies are rebuilt per document line, including lines with
- *  no CodeText. The quote content column recovers residual quote-padding tabs;
- *  fence indentation is removed in columns at absolute 4-column tab stops.
- *  Partly consumed tabs become spaces, while untouched tabs stay literal tabs.
- *  The closing CodeMark bounds these lines so an oversized node.to cannot include
- *  a trailing line (quoll-lezer-table-to-overshoots-trailing-line).
- *  Other bodies use CodeText, stripping spaces per line for top-level fences.
+ *  Each body row is rebuilt from its document line rather than from lezer's
+ *  CodeText, which cannot start inside a tab: the row's quote markers and list
+ *  margins are consumed in columns ({@link skipContainers}), then up to the
+ *  fence's own indent (its open-line column past those containers). A tab partly
+ *  consumed leaves its later columns as spaces; untouched tabs stay literal.
+ *  This is CommonMark's reading, and commonmark.js is the test oracle.
  *
- *  Fence-indent strip: CommonMark removes the open fence's own indentation from
- *  every body line. Lezer leaves that indentation inside CodeText for a top-level
- *  fence AND for a fence nested directly in a blockquote (the `> ` continuation is
- *  a fixed-width marker, independent of the fence indent, so any extra indent
- *  before the fence leaks into the body), so
- *  {@link fenceIndentToStrip} finishes the CommonMark strip for both — measuring
- *  the fence indent from the container's content margin (the open line only, so a
- *  bare-`>`/blank body line can't skew it) so genuine code indentation past the
- *  fence is preserved. A list-nested fence needs no strip: Lezer already folds an
- *  indented list-fence's inner indent into the continuation margin. */
+ *  The closing CodeMark bounds the rows so an oversized node.to cannot include a
+ *  trailing line (quoll-lezer-table-to-overshoots-trailing-line); an unclosed
+ *  fence runs to node.to, less the synthetic empty line after a final newline. */
 export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string {
   const doc = state.doc;
-  const fenceIndent = fenceIndentToStrip(doc, node);
-  const codeTexts = node.getChildren("CodeText");
-  const closeMark = node.getChildren("CodeMark")[1];
-  let body = "";
-  if (node.parent?.name === "Blockquote") {
-    const lines: string[] = [];
-    let lastLine = closeMark ? doc.lineAt(closeMark.from).number - 1 : doc.lineAt(node.to).number;
-    // The final empty document line is synthetic, not a quoted body row.
-    if (!closeMark && lastLine === doc.lines && doc.line(lastLine).length === 0) {
-      lastLine--;
-    }
-    let textIndex = 0;
-    for (let n = doc.lineAt(node.from).number + 1; n <= lastLine; n++) {
-      const line = doc.line(n);
-      while (textIndex < codeTexts.length && codeTexts[textIndex].to <= line.from) {
-        textIndex++;
-      }
-      const codeText = codeTexts[textIndex];
-      const from =
-        codeText && codeText.from <= line.to ? Math.max(line.from, codeText.from) : line.to;
-      const text =
-        codeText && codeText.from <= line.to
-          ? doc.sliceString(from, Math.min(line.to, codeText.to))
-          : "";
-      const offset = from - line.from;
-      let column = countColumn(line.text, 4, offset);
-      const residual = Math.max(0, column - blockquoteContentColumn(line.text, offset));
-      let strip = Math.max(0, fenceIndent - residual);
-      let prefix = " ".repeat(Math.max(0, residual - fenceIndent));
-      let i = 0;
-      while (i < text.length && strip > 0 && (text[i] === " " || text[i] === "\t")) {
-        const width = text[i] === "\t" ? 4 - (column % 4) : 1;
-        prefix += " ".repeat(Math.max(0, width - strip));
-        strip = Math.max(0, strip - width);
-        column += width;
-        i++;
-      }
-      lines.push(prefix + text.slice(i));
-    }
-    body = lines.join("\n");
-  } else {
-    let rawText = "";
-    for (const codeText of codeTexts) {
-      rawText = doc.sliceString(codeText.from, codeText.to);
-      body += rawText
-        .split("\n")
-        .map((segment) => stripLeadingSpaces(segment, fenceIndent))
-        .join("\n");
-    }
-    // Drop the synthetic row only when the last raw CodeText includes the
-    // document's terminating newline and reaches EOF; a stripped container
-    // prefix or indent after it can be a real blank row. Quoted bodies already
-    // exclude the final empty document line above.
-    if (!closeMark && rawText.endsWith("\n") && codeTexts.at(-1)?.to === doc.length) {
-      body = body.slice(0, -1);
+  const chain: SyntaxNode[] = [];
+  for (let p = node.parent; p !== null; p = p.parent) {
+    if (p.name === "Blockquote" || p.name === "ListItem") {
+      chain.unshift(p);
     }
   }
-  return body;
+  const margins = listMargins(doc, chain);
+  const openLine = doc.lineAt(node.from);
+  const fenceIndent =
+    countColumn(openLine.text, TAB_STOP, node.from - openLine.from) -
+    skipContainers(doc, chain, margins, openLine.number).col;
+  const closeMark = node.getChildren("CodeMark")[1];
+  let lastLine = closeMark ? doc.lineAt(closeMark.from).number - 1 : doc.lineAt(node.to).number;
+  if (!closeMark && lastLine === doc.lines && doc.line(lastLine).length === 0) {
+    lastLine--;
+  }
+  const rows: string[] = [];
+  for (let n = openLine.number + 1; n <= lastLine; n++) {
+    const c = skipContainers(doc, chain, margins, n);
+    skipColumns(c, fenceIndent);
+    rows.push(rest(c));
+  }
+  return rows.join("\n");
 }
 
 /** The current copy payload of the fenced block whose OPEN line begins at
@@ -207,8 +224,8 @@ export function fencedCodeBodyAt(state: EditorState, openFrom: OpenLineOffset): 
  *  range — top-level AND blockquote-/list-NESTED. Read-only surfaces get nothing
  *  (the affordance is interactive, and the read-only editor is a dimmed,
  *  hands-off surface). A nested fence's body carries a `> ` / list-indent
- *  continuation prefix, but {@link fencedCodeBody} strips it (via the parser's
- *  CodeText boundaries), so the copied payload is the code, not the structure. */
+ *  continuation prefix, but {@link fencedCodeBody} strips it per row, so the
+ *  copied payload is the code, not the structure. */
 export function buildCopyButtons(ctx: BuildContext): DecorationSet {
   if (ctx.state.readOnly) {
     return Decoration.none;
