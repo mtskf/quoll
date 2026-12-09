@@ -71,9 +71,24 @@ describe("linkAnchorCompletionSource", () => {
     });
     const pos = state.doc.length;
     expect(syntaxTree(state).length).toBeLessThan(pos);
-    const result = await linkAnchorCompletionSource(new CompletionContext(state, pos, false));
-    expect(result?.from).toBe(pos);
-    expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
+    // The budget is a latency cap, not the behaviour under test: lift it so the
+    // result cannot depend on machine load. A starved clock (every read jumps
+    // past any finite budget) proves the lift holds.
+    const parse = vi.mocked(ensureSyntaxTree);
+    const actual =
+      await vi.importActual<typeof import("@codemirror/language")>("@codemirror/language");
+    parse.mockClear().mockImplementation((s, upto) => actual.ensureSyntaxTree(s, upto, Infinity));
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 60_000));
+    try {
+      const result = await linkAnchorCompletionSource(new CompletionContext(state, pos, false));
+      expect(parse).toHaveBeenNthCalledWith(1, state, state.doc.lineAt(pos).to, expect.any(Number));
+      expect(result?.from).toBe(pos);
+      expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
+    } finally {
+      clock.mockRestore();
+      parse.mockReset();
+    }
   });
 
   it("keeps headings from the caret-line parse when the full parse returns null", async () => {
