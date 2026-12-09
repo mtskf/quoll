@@ -902,6 +902,28 @@ describe("indent / outdent across tab-indented lines", () => {
     }
   });
 
+  it("Tab then Shift-Tab keep the literal of a quoted fence indented past its quote padding", () => {
+    // The fence sits 2 columns past the quote content, and CommonMark strips
+    // those 2 columns from each code line: `> \tx` reads as 2 spaces + `x`.
+    // The tab's width is that measured indent, so it must keep its columns
+    // (not its byte) when the shift moves its tab stop.
+    const doc = "- A\n- B\n\n  >   ~~~\n  > \tx\n  >   ~~~";
+    expect(codeLiterals(doc)).toEqual(["  x\n"]);
+    const view = mount(doc, EditorSelection.cursor(0), { tabSize: 4 });
+    view.dispatch({ selection: at(view, 2, 2) });
+    try {
+      expect(indentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(2);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(["  x\n"]);
+      view.dispatch({ selection: at(view, 2, 4) });
+      expect(outdentListItem(view)).toBe(true);
+      expect(itemDepth(view, 2)).toBe(1);
+      expect(codeLiterals(view.state.doc.toString())).toEqual(["  x\n"]);
+    } finally {
+      view.destroy();
+    }
+  });
+
   // The padding tab leaves 3 columns, so `~~~` sits 5 columns past the quote
   // content: an opener-shaped line that is indented code, to lezer as to
   // CommonMark (in the second doc the backtick fence closes it). Indented
