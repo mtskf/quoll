@@ -93,8 +93,9 @@ const READING_WPM = 200;
  *     the next `---` or `...` fence line. An unterminated opener is left intact
  *     (over-count beats swallowing the whole document).
  *   - Fenced code: a ``` or ~~~ opener (any indent / info string) through the
- *     matching closing fence of the same marker char; an unterminated fence
- *     runs to end-of-document. Fence lines themselves are dropped too. */
+ *     first bare closing fence of the same marker char and at least the
+ *     opener's length (CommonMark), so a shorter inner fence stays code; an
+ *     unterminated fence runs to end-of-document. Fence lines are dropped too. */
 function stripNonProse(text: string): string {
   const lines = text.split("\n");
   let start = 0;
@@ -110,22 +111,24 @@ function stripNonProse(text: string): string {
   }
 
   const out: string[] = [];
-  let fenceChar = "";
+  // The open fence's marker run (e.g. "~~~~"); "" when outside a fence.
+  let fence = "";
   for (let i = start; i < lines.length; i++) {
     const line = lines[i];
-    if (fenceChar === "") {
+    if (fence === "") {
       const opener = /^\s*(```+|~~~+)/.exec(line);
       if (opener) {
-        fenceChar = opener[1][0];
+        fence = opener[1];
         continue;
       }
       out.push(line);
       continue;
     }
-    // Inside a fence: a bare same-marker fence line (no info string) closes it.
+    // Inside a fence: a bare fence line (no info string) of the same marker
+    // char and at least the opener's length closes it.
     const closer = /^\s*(```+|~~~+)\s*\r?$/.exec(line);
-    if (closer && closer[1][0] === fenceChar) {
-      fenceChar = "";
+    if (closer && closer[1][0] === fence[0] && closer[1].length >= fence.length) {
+      fence = "";
     }
   }
   return out.join("\n");

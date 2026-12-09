@@ -158,6 +158,20 @@ describe("countWords", () => {
     expect(countWords("~~~\n```\ncode words here\n~~~\nafter")).toBe(1);
   });
 
+  it.each(["`", "~"])("closes a %s fence only at a closer at least as long as the opener", (c) => {
+    const open = c.repeat(4);
+    // Shorter closer stays code; the real (same-length) closer ends the block.
+    expect(
+      countWords(`Intro\n${open}\n${c.repeat(3)}\ncode words\n${open}\nOutro prose here`)
+    ).toBe(4);
+    // A longer closer also ends the block.
+    expect(countWords(`Intro\n${open}\ncode words\n${c.repeat(5)}\nOutro prose here`)).toBe(4);
+  });
+
+  it("does not mistake a later `---` thematic break for frontmatter", () => {
+    expect(countWords("Intro words\n\n---\n\nMore words")).toBe(4);
+  });
+
   it("strips frontmatter closed by a `...` marker", () => {
     expect(countWords("---\ntitle: My Post\n...\nBody words here")).toBe(3);
   });
