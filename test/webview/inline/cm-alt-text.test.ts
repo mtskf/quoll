@@ -26,6 +26,10 @@ describe("commonMarkAltText", () => {
     expect(commonMarkAltText("~~s~~ ==h==")).toBe("s h");
   });
 
+  it("keeps a multi-backtick run literal (``x`` stays ``x``)", () => {
+    expect(commonMarkAltText("``x``")).toBe("``x``");
+  });
+
   it("decodes a backslash escape (a\\*b -> a*b)", () => {
     expect(commonMarkAltText("a\\*b")).toBe("a*b");
   });

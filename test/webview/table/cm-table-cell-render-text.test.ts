@@ -41,6 +41,25 @@ describe("renderCellInline — text, code spans and escapes", () => {
     expect(html(renderCellInline("a `` b"))).toBe("a `` b");
   });
 
+  // A run of 2+ backticks stays literal as a WHOLE run: the tokenizer must not
+  // peel one backtick off it and open a single-backtick span on the remainder.
+  it.each(["``x``", "``a`b``", "`` x ``"])(
+    "renders the multi-backtick run in %s as literal text (no <code>)",
+    (raw) => {
+      expect(html(renderCellInline(raw))).toBe(raw);
+    }
+  );
+
+  // A single-backtick opener closes only on a run of exactly one backtick
+  // (CommonMark §6.1). A `` run is not a closer, so it stays literal too.
+  it("does not close a single-backtick span on a double-backtick run (`a``)", () => {
+    expect(html(renderCellInline("`a``"))).toBe("`a``");
+  });
+
+  it("skips a double-backtick run to reach the single-backtick closer (`a``b`)", () => {
+    expect(html(renderCellInline("`a``b`"))).toBe("<code>a``b</code>");
+  });
+
   it("decodes escaped pipe `\\|` to a literal `|` in text", () => {
     const nodes = renderCellInline("a\\|b");
     expect(html(nodes)).toBe("a|b");
