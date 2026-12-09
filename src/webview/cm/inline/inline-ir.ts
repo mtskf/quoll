@@ -126,6 +126,29 @@ function isPunct(ch: string): boolean {
   return ASCII_PUNCT.test(ch) || /^[\p{P}\p{S}]$/u.test(ch);
 }
 
+// Exclusive end of the backtick run starting at `start`.
+function backtickRunEnd(s: string, start: number): number {
+  let end = start;
+  while (s[end] === "`") {
+    end++;
+  }
+  return end;
+}
+
+// Index of the first backtick run of length exactly one at or after `from`,
+// or -1. Longer runs are skipped whole — they cannot close a 1-backtick span.
+function findSingleBacktick(s: string, from: number): number {
+  let i = s.indexOf("`", from);
+  while (i !== -1) {
+    const end = backtickRunEnd(s, i);
+    if (end - i === 1) {
+      return i;
+    }
+    i = s.indexOf("`", end);
+  }
+  return -1;
+}
+
 // The full code point (1–2 UTF-16 units) immediately before / after a
 // delimiter run. Returning whole code points — not raw `raw[i]` units — keeps
 // an astral character adjacent to a run from being read as a lone surrogate,
@@ -241,30 +264,34 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       continue;
     }
     // Inline code: `…` (single-backtick run only for this slice; multi-backtick
-    // code spans + CommonMark code normalization are deferred out of C6c scope —
-    // multi-backtick runs fall through to literal text).
+    // code spans + CommonMark code normalization are deferred out of C6c scope).
+    // A run of 2+ backticks is literal text as a WHOLE run — consuming it here
+    // keeps its tail from opening a single-backtick span. A single-backtick
+    // opener closes only on a run of exactly one backtick (CommonMark §6.1).
     if (raw[i] === "`") {
-      let runEnd = i + 1;
-      while (runEnd < raw.length && raw[runEnd] === "`") {
-        runEnd++;
-      }
-      if (runEnd - i === 1) {
-        const closeBacktick = raw.indexOf("`", i + 1);
-        if (closeBacktick > i) {
-          flushText();
-          segments.push({
-            kind: "leaf",
-            leaf: {
-              kind: "code",
-              openFence: { from: i, to: i + 1 },
-              content: { from: i + 1, to: closeBacktick },
-              closeFence: { from: closeBacktick, to: closeBacktick + 1 },
-            },
-            span: { from: i, to: closeBacktick + 1 },
-          });
-          i = closeBacktick + 1;
-          continue;
+      const runEnd = backtickRunEnd(raw, i);
+      if (runEnd - i > 1) {
+        for (let k = i; k < runEnd; k++) {
+          addChar("`", k);
         }
+        i = runEnd;
+        continue;
+      }
+      const closeBacktick = findSingleBacktick(raw, runEnd);
+      if (closeBacktick !== -1) {
+        flushText();
+        segments.push({
+          kind: "leaf",
+          leaf: {
+            kind: "code",
+            openFence: { from: i, to: i + 1 },
+            content: { from: i + 1, to: closeBacktick },
+            closeFence: { from: closeBacktick, to: closeBacktick + 1 },
+          },
+          span: { from: i, to: closeBacktick + 1 },
+        });
+        i = closeBacktick + 1;
+        continue;
       }
     }
     // Emphasis delimiter run: `*` or `_`. Flanking is computed from the source
