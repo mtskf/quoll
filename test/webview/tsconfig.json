@@ -1,6 +1,6 @@
 {
   // Type-check program for the webview unit suite. vitest runs these files
-  // through esbuild transpile-only, so without this gate every type-level
+  // transpile-only, so without this gate every type-level
   // contract in test/webview (e.g. the branded SessionToken) is erased and
   // never enforced. This config type-checks them under the SAME compiler view
   // as the webview SOURCE (mirrors src/webview/tsconfig.json: ESM + bundler
