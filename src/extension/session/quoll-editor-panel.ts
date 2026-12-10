@@ -20,10 +20,14 @@
 //     effect delivery (the two are kept in lockstep by onDidDispose).
 //
 // Hidden-webview resync: webviewPanel.onDidChangeViewState fires when the
-// panel transitions between visible / hidden / focused. Dispatching
-// `viewStateVisible` on the visible-edge lets the core repost the
-// authoritative Document so edits made via the default text editor while the
-// rich editor was hidden land in the webview as soon as it becomes visible.
+// panel transitions between visible / hidden / focused. While the panel is
+// visible, EVERY view-state event dispatches `viewStateVisible` (not just the
+// hidden→visible edge), so the core reposts the authoritative Document (unless
+// the host write lock is held, when it posts nothing). That covers edits made
+// via the default text editor while the rich editor was hidden, and the resync
+// when focus moves between split editors. The full post is deliberate
+// (LEARNING.md "viewStateVisible の full post"; `host-session-core.ts`
+// viewStateVisible arm).
 
 import type {
   CancellationToken,
