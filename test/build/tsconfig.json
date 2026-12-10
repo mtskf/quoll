@@ -1,6 +1,6 @@
 {
   // Type-check program for the build/tooling suite. vitest runs these files
-  // through esbuild transpile-only, so without this gate every type-level
+  // transpile-only, so without this gate every type-level
   // contract in test/build (the `@ts-expect-error` pins on the untyped .mjs
   // imports, the workflow/SBOM parsing helpers) is erased and never enforced.
   //

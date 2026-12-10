@@ -3,7 +3,7 @@
 // Every type-level guarantee in this repo holds only because `compile` runs
 // tsc over the project that owns it — the `@ts-expect-error` pins in
 // test/build, the branded-offset assertions in test/webview, the protocol
-// drift guard in test/extension. Neither vitest (esbuild transpile-only) nor
+// drift guard in test/extension. Neither vitest (transpile-only) nor
 // `pnpm build`'s bundling step type-checks anything on its own, so a project
 // dropped from this chain by a reformat, a bad merge or a "tidy the scripts"
 // pass leaves `pnpm build`, `pnpm test` and CI ALL GREEN while every assertion
