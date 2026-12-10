@@ -144,7 +144,7 @@ describe("reverse swap gates", () => {
 
   /** Drive `run` to a completed reverse swap and pin its order: Quoll opens for
    *  the editor's uri, and the captured source tab closes only AFTER that open
-   *  settles (a failed open must never cost the user their source tab). */
+   *  succeeds (a failed open must never cost the user their source tab). */
   async function expectInPlaceSwap(
     run: () => Promise<void>,
     editor: unknown,
@@ -172,6 +172,18 @@ describe("reverse swap gates", () => {
       const editor = mdEditor();
       const source = placeActiveTab(new TabInputText((editor as TextEditor).document.uri));
       await expectInPlaceSwap(() => reopenTextEditorAsQuoll(editor), editor, source);
+    });
+
+    it("keeps the source text tab open and reports the error when the open fails", async () => {
+      const editor = mdEditor();
+      placeActiveTab(new TabInputText((editor as TextEditor).document.uri));
+      vi.spyOn(commands, "executeCommand").mockRejectedValue(new Error("open failed"));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const error = vi.spyOn(window, "showErrorMessage");
+      const close = vi.spyOn(window.tabGroups, "close");
+      await reopenTextEditorAsQuoll(editor);
+      expect(error).toHaveBeenCalledOnce();
+      expect(close).not.toHaveBeenCalled();
     });
 
     it.each([

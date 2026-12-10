@@ -613,7 +613,7 @@ describe("findSourceTab (which tab the swap closes)", () => {
   it("prefers the active matching Quoll tab", () => {
     const active = tab(new TabInputCustom(uriOf(KEY), VIEW));
     const twin = tab(new TabInputCustom(uriOf(KEY), VIEW));
-    setTabs(active, [[active], [twin]]);
+    setTabs(active, [[twin], [active]]);
     expect(findSourceTab(KEY, "quoll", VIEW)).toBe(active);
   });
 });
