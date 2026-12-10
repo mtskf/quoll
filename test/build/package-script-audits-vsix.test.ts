@@ -2,7 +2,7 @@
 //
 // The audit gate (scripts/audit-vsix.mjs) is authoritative for what the
 // .vsix may ship, but it was originally wired ONLY into CI
-// (.github/workflows/ci.yml) and the local publish path (scripts/deploy.sh).
+// (.github/workflows/ci.yml) and the release workflow (publish.yml).
 // The `package` npm script — the manual-install path a `.vsix` gets built
 // from before `code --install-extension` — skipped it entirely, so a
 // locally-built bundle could leak stale `dist/**/*.map` from a prior

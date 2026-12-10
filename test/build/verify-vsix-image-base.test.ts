@@ -80,11 +80,7 @@ describe("packaging paths pin and verify the image base", () => {
   const read = (rel: string) =>
     readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), "utf8");
 
-  for (const rel of [
-    ".github/workflows/publish.yml",
-    ".github/workflows/ci.yml",
-    "scripts/deploy.sh",
-  ]) {
+  for (const rel of [".github/workflows/publish.yml", ".github/workflows/ci.yml"]) {
     it(rel, () => {
       const source = read(rel);
       const pkg = source.indexOf("vsce package");
