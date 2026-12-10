@@ -603,6 +603,13 @@ describe("findSourceTab (which tab the swap closes)", () => {
     expect(findSourceTab(KEY, "quoll", VIEW)).toBeUndefined();
   });
 
+  it("skips an active same-uri custom tab when the source is text", () => {
+    const custom = tab(new TabInputCustom(uriOf(KEY), VIEW));
+    const text = tab(new TabInputText(uriOf(KEY)));
+    setTabs(custom, [[custom], [text]]);
+    expect(findSourceTab(KEY, "text", VIEW)).toBe(text);
+  });
+
   it("prefers the active matching Quoll tab", () => {
     const active = tab(new TabInputCustom(uriOf(KEY), VIEW));
     const twin = tab(new TabInputCustom(uriOf(KEY), VIEW));

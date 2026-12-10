@@ -104,8 +104,21 @@ describe("reopenActiveQuollTabAsText (forward command wiring)", () => {
 // title-bar cat button, and the TabInputText check is the ONLY gate keeping the
 // Command-Palette toggle off a markdown diff side.
 describe("reverse swap gates", () => {
-  const activeTabGroup = window.tabGroups.activeTabGroup as { activeTab: unknown };
-  let savedActiveTab: unknown;
+  const tabGroups = window.tabGroups as unknown as {
+    activeTabGroup: { activeTab: unknown };
+    all: unknown[];
+  };
+  let saved: { activeTab: unknown; all: unknown[] };
+
+  /** Make `input` the active tab of the only group (viewColumn 1) and return it. */
+  function placeActiveTab(input: unknown): unknown {
+    const group: { viewColumn: number; tabs: unknown[] } = { viewColumn: 1, tabs: [] };
+    const tab = { input, group };
+    group.tabs.push(tab);
+    tabGroups.activeTabGroup.activeTab = tab;
+    tabGroups.all = [group];
+    return tab;
+  }
 
   function mdEditor(scheme = "file") {
     const key = `${scheme}:///a.md`;
@@ -120,20 +133,36 @@ describe("reverse swap gates", () => {
     execute.mock.calls.filter((c) => c[0] === "vscode.openWith");
 
   beforeEach(() => {
-    savedActiveTab = activeTabGroup.activeTab;
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    saved = { activeTab: tabGroups.activeTabGroup.activeTab, all: tabGroups.all };
   });
 
   afterEach(() => {
-    activeTabGroup.activeTab = savedActiveTab;
+    tabGroups.activeTabGroup.activeTab = saved.activeTab;
+    tabGroups.all = saved.all;
     vi.restoreAllMocks();
   });
 
+  /** A completed reverse swap: Quoll opened for the editor's uri, then the
+   *  captured source text tab closed. */
+  function expectSwapped(
+    execute: { mock: { calls: unknown[][] } },
+    editor: unknown,
+    source: unknown,
+    close: unknown
+  ): void {
+    const uri = (editor as TextEditor).document.uri;
+    expect(openWithCalls(execute)).toEqual([["vscode.openWith", uri, "quoll.editMarkdown"]]);
+    expect(close).toHaveBeenCalledExactlyOnceWith(source, true);
+  }
+
   describe("reopenTextEditorAsQuoll", () => {
-    it("opens Quoll for a writable file editor (control)", async () => {
+    it("opens Quoll and closes the source text tab for a writable file editor (control)", async () => {
+      const editor = mdEditor();
+      const source = placeActiveTab(new TabInputText((editor as TextEditor).document.uri));
+      const close = vi.spyOn(window.tabGroups, "close");
       const execute = vi.spyOn(commands, "executeCommand");
-      await reopenTextEditorAsQuoll(mdEditor());
-      expect(openWithCalls(execute)).toHaveLength(1);
+      await reopenTextEditorAsQuoll(editor);
+      expectSwapped(execute, editor, source, close);
     });
 
     it.each([
@@ -158,29 +187,30 @@ describe("reverse swap gates", () => {
       });
       const editor = mdEditor();
       vi.spyOn(window, "activeTextEditor", "get").mockReturnValue(editor);
-      activeTabGroup.activeTab = {
-        input: activeInput((editor as TextEditor).document.uri as never),
-      };
+      const source = placeActiveTab(activeInput((editor as TextEditor).document.uri as never));
+      const close = vi.spyOn(window.tabGroups, "close");
       const execute = vi.spyOn(commands, "executeCommand");
       registerToggleEditor();
       await handler?.();
-      return execute;
+      return { execute, editor, source, close };
     }
 
-    it("swaps an active markdown text tab into Quoll (control)", async () => {
-      const execute = await runToggle((uri: never) => new TabInputText(uri));
-      expect(openWithCalls(execute)).toHaveLength(1);
+    it("swaps an active markdown text tab into Quoll in place (control)", async () => {
+      const { execute, editor, source, close } = await runToggle(
+        (uri: never) => new TabInputText(uri)
+      );
+      expectSwapped(execute, editor, source, close);
     });
 
     it("does not swap when the active text tab is a different document", async () => {
       const other = { toString: () => "file:///b.md", path: "/b.md", scheme: "file" } as never;
-      const execute = await runToggle(() => new TabInputText(other));
+      const { execute } = await runToggle(() => new TabInputText(other));
       expect(openWithCalls(execute)).toHaveLength(0);
     });
 
     it("does not swap when the active tab is a markdown diff", async () => {
       const info = vi.spyOn(window, "showInformationMessage");
-      const execute = await runToggle((uri: never) => new TabInputTextDiff(uri, uri));
+      const { execute } = await runToggle((uri: never) => new TabInputTextDiff(uri, uri));
       expect(openWithCalls(execute)).toHaveLength(0);
       expect(info).toHaveBeenCalledOnce();
     });
