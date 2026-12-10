@@ -1,10 +1,10 @@
 // Pins the local `pnpm package` → audit-vsix wiring.
 //
 // The audit gate (scripts/audit-vsix.mjs) is authoritative for what the
-// .vsix may ship, but it was originally wired ONLY into CI
-// (.github/workflows/ci.yml) and the local publish path (scripts/deploy.sh).
-// The `package` npm script — the manual-install path a `.vsix` gets built
-// from before `code --install-extension` — skipped it entirely, so a
+// .vsix may ship. CI (.github/workflows/ci.yml) and the release workflow
+// (publish.yml) run it, but the `package` npm script — the manual-install
+// path a `.vsix` gets built from before `code --install-extension` —
+// originally skipped it entirely, so a
 // locally-built bundle could leak stale `dist/**/*.map` from a prior
 // watch/dev build (`.vscodeignore` re-includes `!dist/**`; the allowlist
 // permits only `.(cjs|js|css|json)` under dist/).
