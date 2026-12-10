@@ -260,7 +260,7 @@ export class WorkspaceEdit {
 
 // context-handoff-wiring.ts imports Selection + ViewColumn at module load (its
 // reveal path builds `new Selection(start, end)` and targets ViewColumn.Active).
-// esbuild binds a missing named import to `undefined` (throwing only on deref),
+// vitest's module transform binds a missing named import to `undefined` (throwing only on deref),
 // so the current capture-barrier tests pass without these — but the stub's
 // contract is to export every surface a helper under test imports. Added so a
 // future test that exercises the reveal (hasSelection:true) does not fault on an
