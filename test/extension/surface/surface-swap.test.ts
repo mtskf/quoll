@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type Tab, type TextDocument, type Uri, window } from "vscode";
+import {
+  type Tab,
+  TabInputCustom,
+  TabInputText,
+  type TextDocument,
+  type Uri,
+  window,
+} from "vscode";
 import {
   __clearSurfaceMemoryForTest,
   __getRememberedSurfaceForTest,
@@ -11,6 +18,7 @@ import {
   type FinalizeSwapDeps,
   finalizeForwardSwap,
   finalizeSurfaceSwap,
+  findSourceTab,
   runForwardSwitch,
   shouldCloseSourceTab,
 } from "../../../src/extension/surface/surface-swap.js";
@@ -536,5 +544,69 @@ describe("closeSourceTabIfClean (no-save passive restore finalizer)", () => {
       },
     });
     expect(closed).toBe(false);
+  });
+});
+
+// findSourceTab picks the tab the swap will CLOSE, so a wrong match closes the
+// wrong editor. Driven over the stub's mutable tab model.
+describe("findSourceTab (which tab the swap closes)", () => {
+  const VIEW = "quoll.editMarkdown";
+  const uriOf = (key: string) => ({ toString: () => key }) as unknown as Uri;
+  const tab = (input: unknown) => ({ input }) as unknown as Tab;
+  const tabGroups = window.tabGroups as unknown as {
+    activeTabGroup: { activeTab: unknown };
+    all: unknown[];
+  };
+  let saved: { activeTab: unknown; all: unknown[] };
+
+  function setTabs(active: Tab | undefined, groups: Tab[][]): void {
+    tabGroups.activeTabGroup.activeTab = active;
+    tabGroups.all = groups.map((tabs) => ({ tabs }));
+  }
+
+  beforeEach(() => {
+    saved = { activeTab: tabGroups.activeTabGroup.activeTab, all: tabGroups.all };
+    return () => {
+      tabGroups.activeTabGroup.activeTab = saved.activeTab;
+      tabGroups.all = saved.all;
+    };
+  });
+
+  it("returns the sole inactive match across groups", () => {
+    const only = tab(new TabInputText(uriOf(KEY)));
+    setTabs(undefined, [[], [only]]);
+    expect(findSourceTab(KEY, "text", VIEW)).toBe(only);
+  });
+
+  it("returns undefined when two inactive text tabs share the uri (ambiguous split)", () => {
+    const left = tab(new TabInputText(uriOf(KEY)));
+    const right = tab(new TabInputText(uriOf(KEY)));
+    setTabs(undefined, [[left], [right]]);
+    expect(findSourceTab(KEY, "text", VIEW)).toBeUndefined();
+  });
+
+  it("does not match a text tab for a different uri", () => {
+    const other = tab(new TabInputText(uriOf("file:///b.md")));
+    setTabs(other, [[other]]);
+    expect(findSourceTab(KEY, "text", VIEW)).toBeUndefined();
+  });
+
+  it("does not match a custom tab of another viewType for the same uri", () => {
+    const foreign = tab(new TabInputCustom(uriOf(KEY), "other.viewType"));
+    setTabs(foreign, [[foreign]]);
+    expect(findSourceTab(KEY, "quoll", VIEW)).toBeUndefined();
+  });
+
+  it("does not match a Quoll tab for a different uri", () => {
+    const other = tab(new TabInputCustom(uriOf("file:///b.md"), VIEW));
+    setTabs(other, [[other]]);
+    expect(findSourceTab(KEY, "quoll", VIEW)).toBeUndefined();
+  });
+
+  it("prefers the active matching Quoll tab", () => {
+    const active = tab(new TabInputCustom(uriOf(KEY), VIEW));
+    const twin = tab(new TabInputCustom(uriOf(KEY), VIEW));
+    setTabs(active, [[active], [twin]]);
+    expect(findSourceTab(KEY, "quoll", VIEW)).toBe(active);
   });
 });
