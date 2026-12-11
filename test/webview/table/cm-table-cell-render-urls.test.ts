@@ -249,6 +249,28 @@ describe("renderCellInline — the destination gate", () => {
     expect(anchors.map((a) => a.getAttribute("href"))).toEqual(["https://e.test/after"]);
   });
 
+  // Delimiters inside raw HTML are literal too: they must not pair into
+  // emphasis that eats characters out of the displayed tag. Formatting resumes
+  // after the tag closes.
+  it.each([
+    ['<span title="<javascript:*x*>">', "*x*"],
+    ['<span title="~~x~~">', "~~x~~"],
+    ['<span title="==x==">', "==x=="],
+  ])("keeps delimiters inside the HTML tag %s literal", (tag) => {
+    const nodes = renderCellInline(`${tag} *y*`);
+    const tagNodes = nodes.slice(0, -1);
+    expect(tagNodes.map((n) => n.textContent).join("")).toBe(`${tag} `);
+    const formatted = tagNodes.filter(
+      (n) =>
+        n instanceof Element &&
+        (n.matches("em, strong, del, mark") || n.querySelector("em, strong, del, mark") !== null)
+    );
+    expect(formatted).toEqual([]);
+    const last = nodes.at(-1);
+    expect(last instanceof Element && last.tagName).toBe("EM");
+    expect(last?.textContent).toBe("y");
+  });
+
   // `<!-->` and `<!--->` are complete comments (CommonMark 0.31): a later `-->`
   // does not extend them over a live link.
   it.each(["<!-->", "<!--->"])("ends the short comment %s at its own `>`", (open) => {

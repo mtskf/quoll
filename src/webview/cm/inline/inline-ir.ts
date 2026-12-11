@@ -174,16 +174,17 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
 // instead of searching the rest of the cell for a `>`.
 const AUTOLINK = /<[a-z][a-z0-9+.-]*:[^\s<>]+>/iy;
 
-// Raw HTML (CommonMark §6.6). This tokenizer does not render HTML — its
-// characters tokenize as before, so it displays as literal source — but a raw
-// HTML span binds tighter than link brackets and code spans, so a `[`, `]` or
-// backtick inside it must not act as one. `find(i)` returns the end (exclusive)
-// of the raw HTML opened at `i` (a `<`), or -1. Tags use commonmark.js's shapes
-// with ASCII whitespace (space, tab, LF, FF, CR) only, so no character is both
-// a separator and a value character (that overlap made failed matches
-// backtrack exponentially). Comments, processing instructions, CDATA and
-// declarations end at a fixed closer; `closerAt` remembers the last search per
-// closer, so repeated unterminated openers cost one scan, not one each.
+// Raw HTML (CommonMark §6.6). This tokenizer does not render HTML: it displays
+// as literal source. Inside raw HTML only backslash escapes tokenize (so a
+// cell's `\|` stays its pipe); every other character is literal text, so no
+// bracket, backtick, `<` or emphasis delimiter there acts as one. `find(i)`
+// returns the end (exclusive) of the raw HTML opened at `i` (a `<`), or -1.
+// Tags use commonmark.js's shapes with ASCII whitespace (space, tab, LF, FF,
+// CR) only, so no character is both a separator and a value character (that
+// overlap made failed matches backtrack exponentially). Comments, processing
+// instructions, CDATA and declarations end at a fixed closer; `closerAt`
+// remembers the last search per closer, so repeated unterminated openers cost
+// one scan, not one each.
 const HTML_TAG =
   /<[A-Za-z][A-Za-z0-9-]*(?:[ \t\n\f\r]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t\n\f\r]*=[ \t\n\f\r]*(?:[!#-&(-;?-_a-\uffff]+|'[^']*'|"[^"]*"))?)*[ \t\n\f\r]*\/?>|<\/[A-Za-z][A-Za-z0-9-]*[ \t\n\f\r]*>/y;
 function rawHtmlFinder(s: string): (i: number) => number {
@@ -288,9 +289,9 @@ function flanking(
 // with one link/image leaf. So labels nest, a `]` closes the innermost open
 // label, and the destination is skipped rather than scanned as label text. A
 // link deactivates every earlier link opener (links do not nest); an image does
-// not. Escapes, code spans and autolinks are matched first as atoms, and
-// brackets and backticks inside raw HTML are inert, so a `[` or `]` in any of
-// them never reaches the stack and no code span starts inside raw HTML.
+// not. Escapes, code spans and autolinks are matched first as atoms, so a `[`
+// or `]` in any of them never reaches the stack. Inside raw HTML only escapes
+// tokenize; everything else is literal source (see rawHtmlFinder).
 //
 // Output is Segment<CellLeaf>[] — a DOM-free IR. Each leaf carries its
 // boundary spans and the pre-computed URL-safety verdict; renderReadonly
@@ -328,9 +329,15 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
   const openers: { segIndex: number; from: number; image: boolean }[] = [];
   let linkDeadBelow = 0;
   const rawHtmlEnd = rawHtmlFinder(raw);
-  let htmlInertTo = -1; // brackets, backticks and `<` before this index sit inside raw HTML
+  let htmlInertTo = -1; // end of the current raw HTML: before it, only escapes tokenize
   let i = 0;
   while (i < raw.length) {
+    // Inside raw HTML every character but a backslash escape is literal source.
+    if (i < htmlInertTo && raw[i] !== "\\") {
+      addChar(raw[i], i);
+      i++;
+      continue;
+    }
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
     // punctuation character makes that character literal (this subsumes the
     // GFM `\|`, the `\\` backslash-parity, and the `\*` / `\_` emphasis
@@ -366,9 +373,8 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     // its tail open a shorter span. Line endings count as spaces (§6.1 turns
     // them into spaces before stripping): one each side is stripped when both
     // are present and the content is not all spaces. The stripped characters
-    // join the fences so every consumer reads the CommonMark content. Inside
-    // raw HTML a backtick is literal text (it falls through below).
-    if (i >= htmlInertTo && raw[i] === "`") {
+    // join the fences so every consumer reads the CommonMark content.
+    if (raw[i] === "`") {
       const runEnd = backtickRunEnd(raw, i);
       const close = findCloser(runEnd - i, runEnd);
       if (close === -1) {
@@ -432,7 +438,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       }
     }
     // Link / image opener: `![` or `[`, emitted as text until a `]` matches it.
-    if (i >= htmlInertTo && (raw[i] === "[" || (raw[i] === "!" && raw[i + 1] === "["))) {
+    if (raw[i] === "[" || (raw[i] === "!" && raw[i + 1] === "[")) {
       const image = raw[i] === "!";
       const width = image ? 2 : 1;
       flushText();
@@ -445,7 +451,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     }
     // Link / image closer: `]` pops the nearest opener; with a `(dest)` after
     // it, the opener's text and the label's segments become one leaf.
-    if (i >= htmlInertTo && raw[i] === "]") {
+    if (raw[i] === "]") {
       const opener = openers.pop();
       const at = openers.length; // the popped opener's stack index
       const active = opener !== undefined && (opener.image || at >= linkDeadBelow);
@@ -486,9 +492,9 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       i = link.end;
       continue;
     }
-    // Autolink `<url>`, else raw HTML. A `<` already inside raw HTML is part of
-    // it and opens neither: no autolink, and no extension of the inert range.
-    if (i >= htmlInertTo && raw[i] === "<") {
+    // Autolink `<url>`, else raw HTML. Reached only outside raw HTML, so a `<`
+    // inside it opens neither and never extends the inert range.
+    if (raw[i] === "<") {
       AUTOLINK.lastIndex = i;
       if (AUTOLINK.test(raw)) {
         const closeAngle = AUTOLINK.lastIndex - 1;
@@ -507,8 +513,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
         i = closeAngle + 1;
         continue;
       }
-      // Raw HTML: its characters tokenize as usual, but brackets, backticks
-      // and `<` inside it are inert (see rawHtmlFinder).
+      // Raw HTML: literal source up to its end (see rawHtmlFinder).
       htmlInertTo = rawHtmlEnd(i);
     }
     addChar(raw[i], i);
