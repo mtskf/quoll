@@ -192,8 +192,8 @@ describe("parseCellInline losslessness", () => {
 // `commonMarkAltText` re-enters the parser on each link/image label slice
 // without a depth budget of its own. That is sound only while a label slice can
 // never itself parse to a link/image (re-entry depth <= 1): the label scan stops
-// at the first `]` outside a code span or escape, and re-parsing the slice sees
-// the same code spans and escapes, so it has no closing `]` left. A label scan
+// at the first `]` outside a code span, escape or autolink, and re-parsing the
+// slice sees the same atoms, so it has no closing `]` left. A label scan
 // that balanced nested brackets would break this and must thread a budget.
 describe("link/image label re-entry depth", () => {
   const inputs = [
@@ -232,6 +232,56 @@ describe("link/image label re-entry depth", () => {
       spy.mockRestore();
     }
     expect(work).toBeLessThanOrEqual(2 * 3200);
+  });
+
+  // Many openers sharing one `]` whose destination never closes: each must not
+  // re-walk that destination. Counted as the escape-eligibility tests on `a`,
+  // one per `\a` per destination walk (plus one per `\a` from tokenize).
+  it("parses a shared failed destination once across many openers", () => {
+    const n = 3200;
+    const raw = `${"[\\]x".repeat(n)}](${"\\a".repeat(n)}`;
+    let work = 0;
+    const test = RegExp.prototype.test;
+    const spy = vi.spyOn(RegExp.prototype, "test").mockImplementation(function (
+      this: RegExp,
+      s: string
+    ): boolean {
+      if (s === "a") {
+        work++;
+      }
+      return test.call(this, s);
+    });
+    try {
+      parseCellInline(raw);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(3 * n);
+  });
+
+  // A label of many `<` with no `>`: each autolink candidate must stop at its
+  // first disqualifying character, not search the rest of the cell for `>`.
+  it("rejects many autolink candidates in a label without suffix searches", () => {
+    const raw = `[${"<".repeat(6400)}](u)`;
+    let work = 0;
+    const indexOf = String.prototype.indexOf;
+    const spy = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+      this: string,
+      search: string,
+      from?: number
+    ): number {
+      const found = indexOf.call(this, search, from);
+      if (search === ">") {
+        work += (found === -1 ? this.length : found + 1) - Math.max(0, from ?? 0);
+      }
+      return found;
+    });
+    try {
+      expect(walkLeaves(parseCellInline(raw)).map(({ leaf }) => leaf.kind)).toEqual(["link"]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * raw.length);
   });
 
   it.each(inputs)("a label slice of %s parses to no link/image", (raw) => {

@@ -168,37 +168,45 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
 }
 
 // Index of the `>` closing an autolink `<scheme:rest>` opened at `i` (a `<`),
-// or -1. Crude shape — scheme:rest with no whitespace or angle brackets. Shared
-// by `tokenize` and the label scan so both step over the same autolinks.
+// or -1. Crude shape — scheme:rest with no whitespace or angle brackets. The
+// sticky match stops at the first disqualifying character, so a run of `<`
+// costs O(1) each instead of a suffix search for `>`. Shared by `tokenize` and
+// the label scan so both step over the same autolinks.
+const AUTOLINK = /<[a-z][a-z0-9+.-]*:[^\s<>]+>/iy;
 function autolinkCloseAngle(s: string, i: number): number {
-  const close = s.indexOf(">", i + 1);
-  return close > i && /^[a-z][a-z0-9+.-]*:[^\s<>]+$/i.test(s.slice(i + 1, close)) ? close : -1;
+  AUTOLINK.lastIndex = i;
+  return AUTOLINK.test(s) ? AUTOLINK.lastIndex - 1 : -1;
 }
 
-// Link/image label closer: `find(from)` returns the index of the first `]` at
-// or after `from` that lies outside every code span, backslash escape and
-// autolink, or -1. Those bind tighter than link brackets (CommonMark §6.1, §6.3,
-// §6.5), so the scan steps over them exactly as `tokenize` does — sharing its
-// `findBacktick` closer lookup and `autolinkCloseAngle`. A code span or autolink
-// whose end lies past every `]` swallows the would-be link.
+// Inline link/image parser: `find(from)` parses `label](dest)` whose label
+// starts at `from` (just past the `[`), or returns null. The label closes on
+// the first `]` outside every code span, backslash escape and autolink: those
+// bind tighter than link brackets (CommonMark §6.1, §6.3, §6.5), so the scan
+// steps over them exactly as `tokenize` does — sharing its `findBacktick`
+// closer lookup and `autolinkCloseAngle`. A code span or autolink whose end
+// lies past every `]` swallows the would-be link. The destination is then
+// parsed by `parseLinkTail`, which depends only on that `]`.
 //
 // IN STEP: `tokenize` only ever jumps over these same atoms (or single
 // characters / delimiter runs the scan walks through), so every position it
 // stands on is one this scan visits. Two consequences rest on that:
-//   - memo: a scan from any later in-step `from` below the last result follows
-//     the same path to the same `]` (or to the end), so it is answered without
-//     rescanning — many failed openers cost linear work in total, not quadratic;
+//   - memo: a scan from any later in-step `from` below the last `]` follows the
+//     same path to the same `]` (or to the end), so it gets the same result
+//     without rescanning the label or re-walking the destination — many failed
+//     openers cost linear work in total, not quadratic. (A success moves
+//     `tokenize` past that `]`, so the memo is only ever hit by failures.)
 //   - `commonMarkAltText`'s depth ≤ 1 re-entry (see there).
 // Adding a construct to `tokenize` that jumps over a `]` the scan can see, or
 // lands mid-atom, breaks both — teach the scan the same jump.
-function labelCloserFinder(
+function linkFinder(
   s: string,
   findBacktick: (length: number, from: number) => number
-): (from: number) => number {
+): (from: number) => ParsedLink | null {
   let scannedTo = -1; // the last scan's `]`, or s.length when it found none
+  let last: ParsedLink | null = null;
   return (from) => {
     if (from < scannedTo) {
-      return scannedTo === s.length ? -1 : scannedTo;
+      return last;
     }
     let j = from;
     while (j < s.length && s[j] !== "]") {
@@ -214,7 +222,8 @@ function labelCloserFinder(
       }
     }
     scannedTo = j;
-    return j < s.length ? j : -1;
+    last = j < s.length ? parseLinkTail(s, j) : null;
+    return last;
   };
 }
 
@@ -303,7 +312,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
   };
 
   const findCloser = backtickCloserFinder(raw);
-  const findLabelClose = labelCloserFinder(raw, findCloser);
+  const findLink = linkFinder(raw, findCloser);
   let i = 0;
   while (i < raw.length) {
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
@@ -407,11 +416,11 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     }
     // Inline image: ![alt](url)
     if (raw[i] === "!" && raw[i + 1] === "[") {
-      const img = tryParseLink(raw, i + 1, findLabelClose);
+      const img = findLink(i + 2);
       if (img !== null) {
         const safeUrl = resolveDest(img.url);
-        // img.start = i+1 (the `[`), img.labelEnd = index of `]`,
-        // img.urlStart = labelEnd+2, img.end = j+1 (past the `)`)
+        // `[` at i+1, img.labelEnd = index of `]`, url from labelEnd+2,
+        // img.end = past the `)`
         const bangSpan: Span = { from: i, to: i + 1 };
         const openBracket: Span = { from: i + 1, to: i + 2 };
         const labelSpan: Span = { from: i + 2, to: img.labelEnd };
@@ -441,7 +450,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     }
     // Inline link: [text](url)
     if (raw[i] === "[") {
-      const link = tryParseLink(raw, i, findLabelClose);
+      const link = findLink(i + 1);
       if (link !== null) {
         const safeUrl = resolveDest(link.url);
         const openBracket: Span = { from: i, to: i + 1 };
@@ -503,7 +512,6 @@ export function parseCellInline(raw: string): Resolved<CellLeaf>[] {
 }
 
 interface ParsedLink {
-  label: string;
   url: string;
   /** Exclusive index of the `]` closing the label. */
   labelEnd: number;
@@ -513,25 +521,13 @@ interface ParsedLink {
   end: number;
 }
 
-// Parse `[label](url)` starting at `start` (the `[`). Returns null if the
-// shape is broken; label / url may be empty strings. URL parse honours
+// Parse the `(url)` after the label's closing `]` at `labelEnd`. Returns null
+// if the shape is broken; url may be empty. URL parse honours
 // CommonMark §6.6 balanced parentheses (error-handler re-review Conf 82):
 // a `(` opens a depth that a `)` must close before the unescaped `)` at
 // depth 0 terminates the URL. Backslash-escaped chars are pass-through.
 // This unbreaks links like `[Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))`.
-// The label closes where `findLabelClose` (see labelCloserFinder) says.
-function tryParseLink(
-  raw: string,
-  start: number,
-  findLabelClose: (from: number) => number
-): ParsedLink | null {
-  if (raw[start] !== "[") {
-    return null;
-  }
-  const labelEnd = findLabelClose(start + 1);
-  if (labelEnd < 0) {
-    return null;
-  }
+function parseLinkTail(raw: string, labelEnd: number): ParsedLink | null {
   if (raw[labelEnd + 1] !== "(") {
     return null;
   }
@@ -556,7 +552,6 @@ function tryParseLink(
     } else if (c === ")") {
       if (depth === 0) {
         return {
-          label: raw.slice(start + 1, labelEnd),
           url: raw.slice(labelEnd + 2, j),
           labelEnd,
           urlEnd: j,
@@ -706,7 +701,7 @@ export function commonMarkAltText(raw: string): string {
   // The `flattenInlineText` link/image arms re-enter here on a nested label/alt
   // slice. That re-entry is depth ≤ 1 by construction, so it needs NO depth
   // budget of its own: a label closes on the FIRST `]` outside a code span,
-  // backslash escape or autolink (labelCloserFinder), so a label/alt slice
+  // backslash escape or autolink (linkFinder), so a label/alt slice
   // holds `]` only inside those. Re-tokenizing the slice walks the same atoms
   // (their ends lie inside the slice, and the scan from any inner `[` is in step
   // with the outer one), so it finds no closing `]` and can never yield another

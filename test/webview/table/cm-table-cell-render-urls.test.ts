@@ -126,6 +126,11 @@ describe("renderCellInline — the destination gate", () => {
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="https://e.test/`"> `');
   });
 
+  it("keeps a `]` inside an autolink in the alt (![<…a]b>](url) -> alt=…a]b)", () => {
+    const nodes = renderCellInline("![<https://e.test/a]b>](https://e.test/p.png)");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="https://e.test/a]b">');
+  });
+
   it("lets a code span that swallows the `](` win over the link ([a`](u)` -> code)", () => {
     const nodes = renderCellInline("[a`](https://e.test/)`");
     expect(html(nodes)).toBe("[a<code>](https://e.test/)</code>");
