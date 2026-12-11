@@ -189,10 +189,13 @@ export const window = {
     };
   },
   onDidChangeTextEditorSelection: (cb: TextEditorSelectionListener) => {
-    stubTextEditorSelectionListeners.push(cb);
+    // A fresh entry per subscription, so a handle removes only its own
+    // registration (idempotent, and blind to a later re-registration of cb).
+    const entry: TextEditorSelectionListener = (event) => cb(event);
+    stubTextEditorSelectionListeners.push(entry);
     return {
       dispose: (): void => {
-        const i = stubTextEditorSelectionListeners.indexOf(cb);
+        const i = stubTextEditorSelectionListeners.indexOf(entry);
         if (i >= 0) {
           stubTextEditorSelectionListeners.splice(i, 1);
         }
