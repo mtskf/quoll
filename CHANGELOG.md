@@ -2,10 +2,12 @@
 
 All notable changes to Quoll are documented here.
 
-## Unreleased
+## 0.1.98 — 2026-12-11
 
 ### Fixed
 
+- In table cells, a link or image whose text contains a `]` inside a code span (for example ``![`x]y`](url)``) now renders as a link or image instead of plain text.
+- Copying a fenced code block that sits in a quote inside a list item whose marker is alone on its line no longer leaves `> ` on every copied line.
 - In table cells and image alt text, code spans now follow CommonMark: a run of backticks opens a code span that closes on the next run of the same length, so ``` ``*x*`` ``` shows `*x*` as code. A run with no matching closer still shows as plain backticks.
 
 ## 0.1.97 — 2026-12-11
