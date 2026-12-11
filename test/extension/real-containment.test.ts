@@ -74,6 +74,25 @@ describe("resolveRealContainment", () => {
     expect(await resolveRealContainment(path.join(root, ...segments), root)).toBe(verdict);
   });
 
+  // Root bypasses directory permissions, so the EACCES path only exists for non-root.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "fails closed when an ancestor cannot be searched (EACCES)",
+    async () => {
+      const locked = path.join(temp.dir, "root", "locked");
+      await fs.mkdir(locked);
+      await fs.chmod(locked, 0o000);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        expect(await resolveRealContainment(path.join(locked, "x.md"), root)).toBe("outside");
+        expect(warn).toHaveBeenCalledOnce();
+      } finally {
+        warn.mockRestore();
+        await fs.chmod(locked, 0o700);
+        await fs.rmdir(locked);
+      }
+    }
+  );
+
   it("warns and returns outside when the root is missing", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {

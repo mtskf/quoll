@@ -111,6 +111,31 @@ it("returns null on read failure and drops a response after disposal", async () 
   expect(post).toHaveBeenCalledOnce();
 });
 
+it("does nothing when already disposed on entry", async () => {
+  const realContainment = vi.fn<HandleListDirectoryDeps["realContainment"]>(async () => "inside");
+  const { deps, post, readDirectory } = setup({ isDisposed: () => true, realContainment });
+  await handleListDirectory("1", "", deps);
+  expect(realContainment).not.toHaveBeenCalled();
+  expect(readDirectory).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("does not read the directory when disposed during the containment check", async () => {
+  let disposed = false;
+  let settle: (verdict: "inside") => void = () => undefined;
+  const realContainment = vi.fn<HandleListDirectoryDeps["realContainment"]>(
+    () => new Promise((resolve) => (settle = resolve))
+  );
+  const { deps, post, readDirectory } = setup({ isDisposed: () => disposed, realContainment });
+  const pending = handleListDirectory("1", "", deps);
+  expect(realContainment).toHaveBeenCalledOnce();
+  disposed = true;
+  settle("inside");
+  await pending;
+  expect(readDirectory).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
 it("requires an existing directory and omits escaping and dangling symlinks", async () => {
   const temp = makeUnitTempDir("list-directory");
   try {
