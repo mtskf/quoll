@@ -262,8 +262,6 @@ export const workspace = {
 export const env = {
   remoteName: undefined as string | undefined,
   openExternal: (_url: { toString(): string }): Thenable<boolean> => Promise.resolve(true),
-  // context-handoff's clipboard insurance / fallback write.
-  clipboard: { writeText: (_text: string): Thenable<void> => Promise.resolve() },
 };
 
 // lint-diagnostics.ts converts wire line/character ranges into vscode.Range +
