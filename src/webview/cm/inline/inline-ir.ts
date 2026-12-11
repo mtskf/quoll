@@ -328,7 +328,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
   const openers: { segIndex: number; from: number; image: boolean }[] = [];
   let linkDeadBelow = 0;
   const rawHtmlEnd = rawHtmlFinder(raw);
-  let htmlInertTo = -1; // brackets and backticks before this index sit inside raw HTML
+  let htmlInertTo = -1; // brackets, backticks and `<` before this index sit inside raw HTML
   let i = 0;
   while (i < raw.length) {
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
@@ -486,8 +486,9 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       i = link.end;
       continue;
     }
-    // Autolink: <url>
-    if (raw[i] === "<") {
+    // Autolink `<url>`, else raw HTML. A `<` already inside raw HTML is part of
+    // it and opens neither: no autolink, and no extension of the inert range.
+    if (i >= htmlInertTo && raw[i] === "<") {
       AUTOLINK.lastIndex = i;
       if (AUTOLINK.test(raw)) {
         const closeAngle = AUTOLINK.lastIndex - 1;
@@ -506,12 +507,9 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
         i = closeAngle + 1;
         continue;
       }
-      // Raw HTML: its characters tokenize as usual, but brackets and backticks
-      // inside it are inert (see rawHtmlFinder). A `<` already inside raw HTML
-      // is part of it and opens nothing, so it cannot extend the inert range.
-      if (i >= htmlInertTo) {
-        htmlInertTo = rawHtmlEnd(i);
-      }
+      // Raw HTML: its characters tokenize as usual, but brackets, backticks
+      // and `<` inside it are inert (see rawHtmlFinder).
+      htmlInertTo = rawHtmlEnd(i);
     }
     addChar(raw[i], i);
     i++;

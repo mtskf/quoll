@@ -290,9 +290,9 @@ describe("link/image brackets", () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
-  // Every `[` opener scans for its label's `]`; a failed scan must not be
-  // repeated by each later opener (`[\]x` repeated was quadratic). Counted as
-  // the escape-eligibility tests run on `]`, one per escape per scan.
+  // The opener stack never scans ahead for a label's `]`, so `[\]x` repeated
+  // costs one escape-eligibility test (a RegExp test on `]`) per `\]`; a
+  // per-opener label scan (the pre-rewrite design) was quadratic here.
   it("scans failed labels in linear work across many openers", () => {
     const raw = "[\\]x".repeat(3200);
     let work = 0;

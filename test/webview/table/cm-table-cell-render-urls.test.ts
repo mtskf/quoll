@@ -231,6 +231,46 @@ describe("renderCellInline — the destination gate", () => {
     );
   });
 
+  // A `<` inside raw HTML opens no autolink either; recognition resumes after
+  // the tag closes.
+  it("keeps an autolink inside an HTML tag attribute literal", () => {
+    const raw = '<span title="`<https://e.test/>`">x</span> <https://e.test/after>';
+    const nodes = renderCellInline(raw);
+    expect(nodes.map((n) => n.textContent).join("")).toBe(
+      '<span title="`<https://e.test/>`">x</span> https://e.test/after'
+    );
+    const anchors = nodes.flatMap((n) =>
+      n instanceof HTMLAnchorElement
+        ? [n]
+        : n instanceof Element
+          ? [...n.querySelectorAll("a")]
+          : []
+    );
+    expect(anchors.map((a) => a.getAttribute("href"))).toEqual(["https://e.test/after"]);
+  });
+
+  // `<!-->` and `<!--->` are complete comments (CommonMark 0.31): a later `-->`
+  // does not extend them over a live link.
+  it.each(["<!-->", "<!--->"])("ends the short comment %s at its own `>`", (open) => {
+    const nodes = renderCellInline(`${open} [a](https://e.test/) -->`);
+    const anchors = nodes.filter((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement);
+    expect(anchors.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["a", "https://e.test/"],
+    ]);
+  });
+
+  // A second span of the same kind must find its own closer, not reuse the
+  // first span's remembered one.
+  it.each([
+    ["<!-- a --> ", "<!-- [ -->cat"],
+    ["<!X a> ", "<!X [ >cat"],
+  ])("re-finds the closer for a second raw HTML span (%s![%s](…))", (lead, alt) => {
+    const imgs = renderCellInline(`${lead}![${alt}](https://e.test/p.png)`).filter(
+      (n): n is HTMLImageElement => n instanceof HTMLImageElement
+    );
+    expect(imgs.map((img) => [img.src, img.alt])).toEqual([["https://e.test/p.png", alt]]);
+  });
+
   // Form feed separates tag attributes, as in commonmark.js.
   it("accepts a form feed between an HTML tag's name and attribute", () => {
     const nodes = renderCellInline('![<a\ftitle="[">cat](https://e.test/p.png)');
