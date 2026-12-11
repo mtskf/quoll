@@ -168,17 +168,26 @@ describe("renderCellInline — the destination gate", () => {
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a|b`c@example.com"> `');
   });
 
-  it("links a cell email autolink with an escaped pipe to its unescaped address", () => {
-    const [a] = renderCellInline("<a\\|b@example.com>") as HTMLAnchorElement[];
-    expect(a.getAttribute("href")).toBe("mailto:a|b@example.com");
+  // GFM example 200 reaches the link text too: the cell's `\|` shows as `|`,
+  // for an email or a URI autolink alike.
+  it.each([
+    ["<a\\|b@example.com>", "mailto:a%7Cb@example.com", "a|b@example.com"],
+    ["<https://e.test/a\\|b>", "https://e.test/a|b", "https://e.test/a|b"],
+  ])("renders a cell autolink %s with its pipe unescaped", (raw, href, text) => {
+    const [a] = renderCellInline(raw) as HTMLAnchorElement[];
+    expect(a.getAttribute("href")).toBe(href);
+    expect(a.textContent).toBe(text);
   });
 
   // The address is literal (commonmark.js): no character-reference decode may
-  // change the recipient.
+  // change the recipient, and URL delimiters in it are percent-encoded so a
+  // `#` or `?` cannot split the recipient off into a fragment or query.
   it("keeps a reference-shaped email local part literal in the mailto: href", () => {
     const [a] = renderCellInline("<abc&#65@example.com>") as HTMLAnchorElement[];
-    expect(a.getAttribute("href")).toBe("mailto:abc&#65@example.com");
     expect(a.textContent).toBe("abc&#65@example.com");
+    const url = new URL(a.getAttribute("href") ?? "");
+    expect([url.protocol, url.search, url.hash]).toEqual(["mailto:", "", ""]);
+    expect(decodeURIComponent(url.pathname)).toBe("abc&#65@example.com");
   });
 
   it("renders an email autolink <a@example.com> as a mailto: link", () => {

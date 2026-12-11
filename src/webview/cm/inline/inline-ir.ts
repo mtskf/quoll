@@ -22,15 +22,18 @@
 // for `resolveInline`, which runs the full CommonMark §6.4 delimiter-stack
 // algorithm (nesting, rule of 3, `***triple***` splitting).
 //
-// Every URL is FIRST decoded then gated via the SHARED
+// Every raw Markdown destination is FIRST decoded then gated via the SHARED
 // `renderSafeMarkdownDestination` (cm-side wrapper over the canonical
 // `decodeMarkdownDestination` + `renderSafeUrl`). Without the decode step,
 // `javascript&#58;…` and `javascript\:…` look schemeless to `isAllowedUrl`'s
 // regex, get classified as "relative", and ship as a live `<a href>` that the
 // browser resolves back into a JS URL → XSS. Routing both this tokenizer and the
 // block-image widget through the one shared function keeps the two render gates
-// from drifting. The URL-safety verdict is computed here and carried in the IR
-// leaf; renderReadonly (in cell-render.ts) only reads it.
+// from drifting. The one exception is an email autolink, whose destination is
+// a synthesized `mailto:` URL with a literal address: it takes the allowlist
+// gate (`renderSafeUrl`) alone, via literalSafeUrl. The URL-safety verdict is
+// computed here and carried in the IR leaf; renderReadonly (in cell-render.ts)
+// only reads it.
 
 import { renderSafeMarkdownDestination } from "../../../markdown/render-safe-markdown-destination.js";
 import { type AllowlistedUrl, renderSafeUrl } from "../../../markdown/url-allowlist.js";
@@ -96,8 +99,9 @@ export function assertNever(x: never): never {
 // cell-render.ts already imports from this module.
 export const MAX_INLINE_NESTING_DEPTH = 100;
 
-// Single chokepoint for the decode → gate pipeline. Every link / image /
-// autolink destination passes through here, which routes to the SHARED
+// Single chokepoint for the decode → gate pipeline. Every raw Markdown link /
+// image / URI-autolink destination passes through here (an email autolink's
+// synthesized `mailto:` takes literalSafeUrl below), which routes to the SHARED
 // renderSafeMarkdownDestination so the table-cell render-gate cannot drift
 // from the block-image render-gate (image/image-field.ts): the same decode
 // (so `javascript&#58;…` / `javascript\:…` resolve to `javascript:…`) and the
@@ -107,11 +111,23 @@ function resolveDest(rawDest: string): AllowlistedUrl | null {
   return safe.kind === "safe" ? safe.url : null;
 }
 
-// The allowlist gate alone, for a destination that is literal by construction
-// (an email autolink's `mailto:` address has no escapes or references).
+// The allowlist gate alone, for the one destination that is NOT raw Markdown:
+// an email autolink's synthesized `mailto:` URL (see mailtoUrl). Its address is
+// literal (commonmark.js), so the Markdown decode must not run — it would turn
+// `&#65` into `A` and change the recipient — and the matcher's character set
+// admits no scheme-changing text, so the same allowlist gate suffices.
 function literalSafeUrl(url: string): AllowlistedUrl | null {
   const safe = renderSafeUrl(url);
   return safe.kind === "safe" ? safe.url : null;
+}
+
+// `mailto:` + an email autolink's address, its local part percent-encoded so a
+// `#`, `?`, `&` or `%` in it cannot split the recipient into a fragment or query
+// when the URL is parsed (the opener splits with `new URL`). The domain is
+// letters, digits, `-` and `.` only, so it needs no encoding.
+function mailtoUrl(address: string): string {
+  const at = address.lastIndexOf("@");
+  return `mailto:${encodeURIComponent(address.slice(0, at))}${address.slice(at)}`;
 }
 
 // CommonMark "Unicode whitespace character": Unicode Zs (which includes the
@@ -185,10 +201,14 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
 // same autolinks.
 //
 // `cellPipes`: in a GFM table cell `\|` is the cell's pipe before inline
-// parsing (GFM example 200), and `|` is valid in an email local part, so the
-// cell matcher reads `\|` there as `|`. The raw source keeps its offsets; only
-// the returned address is unescaped. A URI body already admits `\|`.
-type AutolinkMatch = (s: string, i: number) => { close: number; email: string | null } | null;
+// parsing (GFM example 200), so the cell matcher also admits `\|` in an email
+// local part (a URI body already admits it), and the returned `body` — the text
+// between the angles — has each `\|` unescaped. The raw source keeps its
+// offsets.
+type AutolinkMatch = (
+  s: string,
+  i: number
+) => { close: number; body: string; email: boolean } | null;
 function autolinkMatcher(cellPipes: boolean): AutolinkMatch {
   const local = `(?:[a-z0-9.!#$%&'*+/=?^_\`{|}~-]${cellPipes ? "|\\\\\\|" : ""})+`;
   const label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
@@ -202,8 +222,12 @@ function autolinkMatcher(cellPipes: boolean): AutolinkMatch {
     if (m === null) {
       return null;
     }
-    const email = m[1] === undefined ? null : cellPipes ? m[1].replaceAll("\\|", "|") : m[1];
-    return { close: re.lastIndex - 1, email };
+    const body = s.slice(i + 1, re.lastIndex - 1);
+    return {
+      close: re.lastIndex - 1,
+      body: cellPipes ? body.replaceAll("\\|", "|") : body,
+      email: m[1] !== undefined,
+    };
   };
 }
 const matchAutolink = autolinkMatcher(false);
@@ -517,13 +541,9 @@ function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
     const autolink = raw[i] === "<" ? autolinkAt(raw, i) : null;
     if (autolink !== null) {
       const closeAngle = autolink.close;
-      // An email address is literal (commonmark.js): gating `mailto:` + it
-      // without the character-reference decode keeps `&#65` from changing the
-      // recipient. A URI autolink goes through the shared decode → gate.
-      const safeUrl =
-        autolink.email === null
-          ? resolveDest(raw.slice(i + 1, closeAngle))
-          : literalSafeUrl(`mailto:${autolink.email}`);
+      const safeUrl = autolink.email
+        ? literalSafeUrl(mailtoUrl(autolink.body))
+        : resolveDest(autolink.body);
       flushText();
       segments.push({
         kind: "leaf",

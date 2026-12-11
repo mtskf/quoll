@@ -22,7 +22,8 @@
 //
 // The URL-safety verdict for every link / image / autolink is computed in the
 // tokenizer (inline/inline-ir.ts, via the SHARED
-// `renderSafeMarkdownDestination`) and carried in the IR leaf; renderReadonly
+// `renderSafeMarkdownDestination`, or for an email autolink's synthesized
+// `mailto:` the allowlist gate alone) and carried in the IR leaf; renderReadonly
 // only reads it. Blocked URLs render as inert text identical to the source
 // slice (no live `<a>`, no `<img>`).
 //
@@ -196,6 +197,33 @@ function emitRun(ctx: RenderContext, from: number, to: number, outerTo: number):
   ctx.sawSkipped = false;
 }
 
+// Emit the runs for source `[from, to)` that renders with each `\|` as `|` —
+// GFM tables: `\|` is the cell's pipe even inside a code span or autolink
+// (spec example 200) — and return that rendered text. The `\` is an opener, as
+// for an escape leaf: each piece before an escape ends at that escape, and only
+// the last piece's outer span reaches `outerTo`. Each `\|` search runs over
+// this source only, and constructs are disjoint, so the searches are linear in
+// the cell.
+function emitCellPipeRuns(
+  ctx: RenderContext,
+  raw: string,
+  from: number,
+  to: number,
+  outerTo: number
+): string {
+  const source = raw.slice(from, to);
+  let start = 0;
+  for (let k = source.indexOf("\\|"); k !== -1; k = source.indexOf("\\|", start)) {
+    if (k > start) {
+      emitRun(ctx, from + start, from + k, from + k);
+    }
+    ctx.pendingOpen ??= from + k;
+    start = k + 1; // the `|` renders verbatim with the next piece
+  }
+  emitRun(ctx, from + start, to, outerTo);
+  return source.replaceAll("\\|", "|");
+}
+
 // Walk a Resolved<CellLeaf>[] and emit DOM nodes byte-identically to the
 // previous direct-DOM tokenizer. A pending text buffer merges adjacent text
 // values, escape unescaped chars, and inert-construct source slices into a
@@ -262,26 +290,14 @@ function renderReadonly(
           case "code": {
             flushPending();
             ctx.pendingOpen ??= node.span.from;
-            // GFM tables: `\|` is the cell's pipe even inside a code span (spec
-            // example 200), so only its `|` renders and its `\` is an opener,
-            // as for an escape leaf. Each piece before an escape ends at that
-            // escape; only the last piece's outer span reaches the closing fence.
-            // Each `\|` search runs over this span's own content only, and spans
-            // are disjoint, so the pipe searches are linear in the combined
-            // length of the cell's code-span contents.
-            const { from, to } = leaf.content;
-            const content = raw.slice(from, to);
-            let start = 0;
-            for (let k = content.indexOf("\\|"); k !== -1; k = content.indexOf("\\|", start)) {
-              if (k > start) {
-                emitRun(ctx, from + start, from + k, from + k);
-              }
-              ctx.pendingOpen ??= from + k;
-              start = k + 1; // the `|` renders verbatim with the next piece
-            }
-            emitRun(ctx, from + start, to, node.span.to);
             const el = document.createElement("code");
-            el.textContent = content.replaceAll("\\|", "|");
+            el.textContent = emitCellPipeRuns(
+              ctx,
+              raw,
+              leaf.content.from,
+              leaf.content.to,
+              node.span.to
+            );
             out.push(el);
             break;
           }
@@ -342,13 +358,18 @@ function renderReadonly(
             const href = renderableHref(leaf.safeUrl);
             if (href !== null) {
               flushPending();
-              // Only the URL text between `<` and `>` renders.
+              // Only the URL text between `<` and `>` renders (its `\|` as `|`).
               ctx.pendingOpen ??= node.span.from;
-              emitRun(ctx, leaf.content.from, leaf.content.to, node.span.to);
               const a = document.createElement("a");
               a.href = href;
               a.rel = "noopener noreferrer";
-              a.textContent = raw.slice(leaf.content.from, leaf.content.to);
+              a.textContent = emitCellPipeRuns(
+                ctx,
+                raw,
+                leaf.content.from,
+                leaf.content.to,
+                node.span.to
+              );
               // The prose opener handles inline links only. Autolinks use the safe href.
               attachLinkClickGuard(a, href, signal);
               out.push(a);
