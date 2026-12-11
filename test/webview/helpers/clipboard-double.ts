@@ -69,13 +69,12 @@ export function makeClipboardData(data: ClipboardFlavours): {
 
   const files = fileItems.map((item) => item.getAsFile()).filter((f): f is File => !!f);
   return {
-    // Resolves the spec's "text" alias (case-insensitive) to text/plain, as a real
-    // DataTransfer does: CM's builtin drop handler reads "Text", so without it a
-    // text-only drop would look empty and the test that pins its delegation to
-    // CodeMirror (cm-image-paste.test.ts) would be vacuous. The "url" alias is left
-    // out on purpose — the spec returns only the list's first URL, and nothing here
-    // reads it.
-    getData: (type: string) => store.get(type.toLowerCase() === "text" ? "text/plain" : type) ?? "",
+    // Exact-type lookup, plus the one legacy alias CodeMirror's builtin drop handler
+    // reads: `getData("Text")` → text/plain, as a real DataTransfer resolves it.
+    // Without it a text-only drop looks empty to CM and the test pinning its
+    // delegation (cm-image-paste.test.ts) would be vacuous. Only that literal
+    // spelling is mapped — the spec's other spellings and "URL" have no reader here.
+    getData: (type: string) => store.get(type === "Text" ? "text/plain" : type) ?? "",
     // Cast at the boundary only: these doubles implement the three members the
     // production scans read (kind / type / getAsFile), not the whole interface.
     items: [...stringItems, ...fileItems] as unknown as DataTransferItem[],
