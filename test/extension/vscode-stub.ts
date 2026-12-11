@@ -116,19 +116,20 @@ export class TabInputTextDiff {
   ) {}
 }
 
-// Capturable listener registry for onDidChangeActiveTextEditor, the one editor
-// event caret-handoff-wiring.test.ts needs to drive deterministically — no live
-// VS Code host. It constructs the real wiring (which registers via this) and
+// Capturable listener registry for onDidChangeActiveTextEditor, which
+// caret-handoff-wiring.test.ts drives deterministically — no live VS Code host. It constructs the real wiring (which registers via this) and
 // then fires a synthetic activation through `fireActiveTextEditor` to drive
 // `activeEditorSub`. `resetStubEditorListeners` clears it between tests so a
 // torn-down wiring's stale listener never leaks across cases. Additive + inert
 // for every other unit test (nothing else fires it).
 //
-// onDidChangeTextEditorSelection below is a plain no-op-disposable, not a
-// capturable registry: the wiring only needs a disposable back at construction
-// time, and no test fires a synthetic selection change.
+// onDidChangeTextEditorSelection gets the same treatment
+// (`fireTextEditorSelection`) so the wiring's selectionSub filters are pinned
+// against the real listener; the same reset clears both registries.
 type ActiveTextEditorListener = (editor: unknown) => void;
 const stubActiveTextEditorListeners: ActiveTextEditorListener[] = [];
+type TextEditorSelectionListener = (event: unknown) => void;
+const stubTextEditorSelectionListeners: TextEditorSelectionListener[] = [];
 
 export function fireActiveTextEditor(editor: unknown): void {
   for (const cb of [...stubActiveTextEditorListeners]) {
@@ -136,8 +137,15 @@ export function fireActiveTextEditor(editor: unknown): void {
   }
 }
 
+export function fireTextEditorSelection(event: unknown): void {
+  for (const cb of [...stubTextEditorSelectionListeners]) {
+    cb(event);
+  }
+}
+
 export function resetStubEditorListeners(): void {
   stubActiveTextEditorListeners.length = 0;
+  stubTextEditorSelectionListeners.length = 0;
 }
 
 // Capturable listener registry for window.tabGroups.onDidChangeTabs — the event
@@ -179,9 +187,26 @@ export const window = {
       },
     };
   },
-  onDidChangeTextEditorSelection: (_cb: (event: unknown) => void) => ({
-    dispose: (): void => {},
-  }),
+  onDidChangeTextEditorSelection: (cb: TextEditorSelectionListener) => {
+    // A fresh entry per subscription, so a handle removes only its own
+    // registration (idempotent, and blind to a later re-registration of cb).
+    const entry: TextEditorSelectionListener = (event) => cb(event);
+    stubTextEditorSelectionListeners.push(entry);
+    return {
+      dispose: (): void => {
+        const i = stubTextEditorSelectionListeners.indexOf(entry);
+        if (i >= 0) {
+          stubTextEditorSelectionListeners.splice(i, 1);
+        }
+      },
+    };
+  },
+  // context-handoff-wiring's tier-0 reveal reads visibleTextEditors and calls
+  // showTextDocument; context-handoff-wiring.test.ts drives that path. Inert
+  // defaults: no visible editors, the reveal resolves.
+  visibleTextEditors: [] as unknown[],
+  showTextDocument: (_doc: unknown, _options?: unknown): Thenable<unknown> =>
+    Promise.resolve(undefined),
   tabGroups: {
     activeTabGroup: { activeTab: undefined as unknown },
     all: [] as unknown[],
@@ -203,6 +228,8 @@ export const window = {
 };
 
 export const workspace = {
+  // context-handoff-wiring builds the @-mention path from this.
+  asRelativePath: (_uri: unknown): string => "doc.md",
   // finalizeSurfaceSwap's real openDoc. A clean doc, so a swap reaches the close
   // step without saving (toggle-editor.test.ts's reverse-swap controls).
   openTextDocument: (_uri: unknown): Thenable<{ isDirty: boolean }> =>

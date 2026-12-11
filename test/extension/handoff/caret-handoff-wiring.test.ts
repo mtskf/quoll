@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCaretHandoffWiring } from "../../../src/extension/handoff/caret-handoff-wiring.js";
 import type { StatusBarSlot, StatusBarSlots } from "../../../src/extension/status-bar.js";
@@ -6,7 +6,12 @@ import type { StatusBarSlot, StatusBarSlots } from "../../../src/extension/statu
 // resolves both to the same test/extension/vscode-stub.ts module instance, so
 // the listener the wiring registers via its "vscode" import is the one
 // fireActiveTextEditor drives.
-import { fireActiveTextEditor, resetStubEditorListeners } from "../vscode-stub.js";
+import {
+  fireActiveTextEditor,
+  fireTextEditorSelection,
+  resetStubEditorListeners,
+  window,
+} from "../vscode-stub.js";
 
 // The caret-handoff wiring's activeEditorSub (Quoll→text handoff) applies the
 // tracked caret to a matching text editor that becomes active — UNLESS the
@@ -228,5 +233,100 @@ describe("caret-handoff wiring: applyCaretToTextEditor never throws", () => {
     wiring.reportCaret({ line: 1, character: 2, selectedChars: 0 });
 
     expect(() => fireActiveTextEditor(makeThrowingEditor())).not.toThrow();
+  });
+});
+
+// selectionSub tracks the caret that the panel's inactive→active edge
+// (viewStateSub) posts back into Quoll. Only a selection change in the ACTIVE
+// editor showing THIS document, while the panel is alive, may move it. The
+// tests observe the tracked caret through getCaret().
+describe("caret-handoff wiring: selectionSub filters", () => {
+  let disposed = false;
+  let activeEditor: unknown;
+
+  beforeEach(() => {
+    resetStubEditorListeners();
+    disposed = false;
+    activeEditor = undefined;
+    vi.spyOn(window, "activeTextEditor", "get").mockImplementation(() => activeEditor);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function makeTrackedWiring() {
+    const wiring = createCaretHandoffWiring({
+      document: makeDocument(),
+      webviewPanel: makeWebviewPanel(),
+      statusBarSlots: makeSlots(),
+      switchCaret: null,
+      isDisposed: () => disposed,
+      postCaretApply: () => undefined,
+      dispatchViewStateVisible: () => undefined,
+      consumeRevealCaretSuppression: () => false,
+    });
+    wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    return wiring;
+  }
+
+  function editorFor(uri: string): unknown {
+    return {
+      document: { uri: { toString: () => uri } },
+      selection: { active: { line: 0, character: 0 } },
+    };
+  }
+
+  function selectAt(textEditor: unknown, line: number, character: number): void {
+    fireTextEditorSelection({ textEditor, selections: [{ active: { line, character } }] });
+  }
+
+  it("tracks a selection change in the active editor of this document (control)", () => {
+    const wiring = makeTrackedWiring();
+    const editor = editorFor(DOC_URI);
+    activeEditor = editor;
+    selectAt(editor, 2, 4);
+    expect(wiring.getCaret()).toEqual({ line: 2, character: 4 });
+  });
+
+  it("ignores a selection change in an editor for a different uri", () => {
+    const wiring = makeTrackedWiring();
+    const other = editorFor("file:///other.md");
+    activeEditor = other;
+    selectAt(other, 2, 4);
+    expect(wiring.getCaret()).toEqual({ line: 1, character: 1 });
+  });
+
+  it("ignores a selection change in a non-active editor of the same uri", () => {
+    const wiring = makeTrackedWiring();
+    activeEditor = editorFor(DOC_URI);
+    selectAt(editorFor(DOC_URI), 2, 4);
+    expect(wiring.getCaret()).toEqual({ line: 1, character: 1 });
+  });
+
+  it("ignores a selection change after the panel is disposed", () => {
+    const wiring = makeTrackedWiring();
+    const editor = editorFor(DOC_URI);
+    activeEditor = editor;
+    disposed = true;
+    selectAt(editor, 2, 4);
+    expect(wiring.getCaret()).toEqual({ line: 1, character: 1 });
+  });
+
+  it("stops tracking after wiring.dispose() and after a stub reset (listener lifecycle)", () => {
+    // Pins the stub registry itself: dispose and reset must really drop the
+    // selection listener, or a torn-down wiring could leak into later cases.
+    const editor = editorFor(DOC_URI);
+    activeEditor = editor;
+
+    const disposedWiring = makeTrackedWiring();
+    disposedWiring.dispose();
+    selectAt(editor, 2, 4);
+    expect(disposedWiring.getCaret()).toEqual({ line: 1, character: 1 });
+
+    const resetWiring = makeTrackedWiring();
+    resetStubEditorListeners();
+    selectAt(editor, 2, 4);
+    expect(resetWiring.getCaret()).toEqual({ line: 1, character: 1 });
   });
 });
