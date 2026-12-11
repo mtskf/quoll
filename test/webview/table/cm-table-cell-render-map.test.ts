@@ -98,6 +98,7 @@ describe("cell source map invariants", () => {
     "[label](./relative.md)",
     "[label](javascript:alert(1))",
     "<https://example.com>",
+    '<span title="a\\|b">',
     "![alt](https://example.com/x.png)",
     "![alt](./local.png)",
     "\\| escaped pipe",

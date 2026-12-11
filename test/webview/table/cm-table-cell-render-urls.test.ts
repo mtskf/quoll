@@ -189,6 +189,25 @@ describe("renderCellInline — the destination gate", () => {
     expect([img.src, img.alt]).toEqual(["https://e.test/p.png", '<span title="[">cat</span>']);
   });
 
+  // Every raw HTML kind hides its brackets: comment, processing instruction,
+  // CDATA, declaration.
+  it.each(["<!-- [ -->", "<?x [ ?>", "<![CDATA[ [ ]]>", "<!X [ >"])(
+    "keeps an image whose alt holds raw HTML %s",
+    (html_) => {
+      const nodes = renderCellInline(`![${html_}cat](https://e.test/p.png)`);
+      expect(nodes).toHaveLength(1);
+      const img = nodes[0] as HTMLImageElement;
+      expect([img.src, img.alt]).toEqual(["https://e.test/p.png", `${html_}cat`]);
+    }
+  );
+
+  // The tag's characters still tokenize as on main, so a cell's `\|` inside an
+  // attribute is its pipe.
+  it("shows a cell's escaped pipe inside an HTML tag as a pipe", () => {
+    const nodes = renderCellInline('<span title="a\\|b">');
+    expect(nodes.map((n) => n.textContent).join("")).toBe('<span title="a|b">');
+  });
+
   it("renders an HTML tag in cell text as literal source", () => {
     const nodes = renderCellInline('a <span title="[">b</span> [c](https://e.test/)');
     expect(htmlWithoutTooltip(nodes)).toBe(

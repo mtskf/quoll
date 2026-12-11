@@ -17,8 +17,8 @@
 //
 // The `tokenize` pass handles constructs that bind tighter than emphasis —
 // inline links `[text](url)`, images `![alt](url)`, autolinks `<url>`, inline
-// code `` `code` ``, CommonMark §6.1 backslash escapes, and raw HTML tags (kept
-// as literal text) — and emits
+// code `` `code` ``, and CommonMark §6.1 backslash escapes (raw HTML displays as
+// literal source but hides its brackets) — and emits
 // emphasis `*`/`_` delimiter runs (with their §6.2 left/right-flanking flags)
 // for `resolveInline`, which runs the full CommonMark §6.4 delimiter-stack
 // algorithm (nesting, rule of 3, `***triple***` splitting).
@@ -174,14 +174,55 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
 // instead of searching the rest of the cell for a `>`.
 const AUTOLINK = /<[a-z][a-z0-9+.-]*:[^\s<>]+>/iy;
 
-// Raw HTML open / closing tag (CommonMark §6.6, commonmark.js's shapes). This
-// tokenizer does not render HTML: a tag is consumed as literal text, which is
-// what main showed. Consuming it as ONE unit is what keeps a `[` or `]` inside
-// an attribute value from acting as a link bracket. The unquoted-value class is
-// CommonMark's `[^"'=<>\`\x00-\x20]`, written as ranges so the regex holds no
-// control characters. Sticky, like AUTOLINK.
+// Raw HTML (CommonMark §6.6). This tokenizer does not render HTML — its
+// characters tokenize as before, so it displays as literal source — but a raw
+// HTML span binds tighter than link brackets, so a `[` or `]` inside it must not
+// act as one. `find(i)` returns the end (exclusive) of the raw HTML opened at
+// `i` (a `<`), or -1. Tags use commonmark.js's shapes with ASCII whitespace
+// only, so no character is both a separator and a value character (that
+// overlap made failed matches backtrack exponentially). Comments, processing
+// instructions, CDATA and declarations end at a fixed closer; `closerAt`
+// remembers the last search per closer, so repeated unterminated openers cost
+// one scan, not one each.
 const HTML_TAG =
-  /<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[!#-&(-;?-_a-\uffff]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>/y;
+  /<[A-Za-z][A-Za-z0-9-]*(?:[ \t\r\n]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t\r\n]*=[ \t\r\n]*(?:[!#-&(-;?-_a-\uffff]+|'[^']*'|"[^"]*"))?)*[ \t\r\n]*\/?>|<\/[A-Za-z][A-Za-z0-9-]*[ \t\r\n]*>/y;
+function rawHtmlFinder(s: string): (i: number) => number {
+  const last = new Map<string, { from: number; at: number }>();
+  // First index of `closer` at or after `from` (tokenizer order: `from` only grows).
+  const closerAt = (closer: string, from: number): number => {
+    const memo = last.get(closer);
+    if (memo !== undefined && from >= memo.from && (memo.at === -1 || from <= memo.at)) {
+      return memo.at;
+    }
+    const at = s.indexOf(closer, from);
+    last.set(closer, { from, at });
+    return at;
+  };
+  const endAfter = (closer: string, from: number): number => {
+    const at = closerAt(closer, from);
+    return at === -1 ? -1 : at + closer.length;
+  };
+  return (i) => {
+    if (s.startsWith("<!--", i)) {
+      // `<!-->` and `<!--->` are complete comments (CommonMark 0.31).
+      if (s.startsWith(">", i + 4) || s.startsWith("->", i + 4)) {
+        return s.indexOf(">", i + 4) + 1;
+      }
+      return endAfter("-->", i + 4);
+    }
+    if (s.startsWith("<?", i)) {
+      return endAfter("?>", i + 2);
+    }
+    if (s.startsWith("<![CDATA[", i)) {
+      return endAfter("]]>", i + 9);
+    }
+    if (s.startsWith("<!", i) && /[A-Za-z]/.test(s[i + 2] ?? "")) {
+      return endAfter(">", i + 2);
+    }
+    HTML_TAG.lastIndex = i;
+    return HTML_TAG.test(s) ? HTML_TAG.lastIndex : -1;
+  };
+}
 
 // The full code point (1–2 UTF-16 units) immediately before / after a
 // delimiter run. Returning whole code points — not raw `raw[i]` units — keeps
@@ -247,8 +288,9 @@ function flanking(
 // with one link/image leaf. So labels nest, a `]` closes the innermost open
 // label, and the destination is skipped rather than scanned as label text. A
 // link deactivates every earlier link opener (links do not nest); an image does
-// not. Escapes, code spans, autolinks and raw HTML tags are matched first as
-// atoms, so a `[` or `]` inside them never reaches the stack.
+// not. Escapes, code spans and autolinks are matched first as atoms, and
+// brackets inside raw HTML are inert, so a `[` or `]` in any of them never
+// reaches the stack.
 //
 // Output is Segment<CellLeaf>[] — a DOM-free IR. Each leaf carries its
 // boundary spans and the pre-computed URL-safety verdict; renderReadonly
@@ -285,6 +327,8 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
   // the deactivation are both O(1).
   const openers: { segIndex: number; from: number; image: boolean }[] = [];
   let linkDeadBelow = 0;
+  const rawHtmlEnd = rawHtmlFinder(raw);
+  let bracketInertTo = -1; // brackets before this index sit inside raw HTML
   let i = 0;
   while (i < raw.length) {
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
@@ -387,7 +431,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       }
     }
     // Link / image opener: `![` or `[`, emitted as text until a `]` matches it.
-    if (raw[i] === "[" || (raw[i] === "!" && raw[i + 1] === "[")) {
+    if (i >= bracketInertTo && (raw[i] === "[" || (raw[i] === "!" && raw[i + 1] === "["))) {
       const image = raw[i] === "!";
       const width = image ? 2 : 1;
       flushText();
@@ -400,7 +444,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     }
     // Link / image closer: `]` pops the nearest opener; with a `(dest)` after
     // it, the opener's text and the label's segments become one leaf.
-    if (raw[i] === "]") {
+    if (i >= bracketInertTo && raw[i] === "]") {
       const opener = openers.pop();
       const at = openers.length; // the popped opener's stack index
       const active = opener !== undefined && (opener.image || at >= linkDeadBelow);
@@ -461,14 +505,9 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
         i = closeAngle + 1;
         continue;
       }
-      // Raw HTML tag: literal text, consumed whole (see HTML_TAG).
-      HTML_TAG.lastIndex = i;
-      if (HTML_TAG.test(raw)) {
-        for (; i < HTML_TAG.lastIndex; i++) {
-          addChar(raw[i], i);
-        }
-        continue;
-      }
+      // Raw HTML: its characters tokenize as usual, but brackets inside it are
+      // inert (see rawHtmlFinder).
+      bracketInertTo = Math.max(bracketInertTo, rawHtmlEnd(i));
     }
     addChar(raw[i], i);
     i++;

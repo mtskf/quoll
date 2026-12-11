@@ -259,6 +259,40 @@ describe("link/image brackets", () => {
   // Every `[` opener scans for its label's `]`; a failed scan must not be
   // repeated by each later opener (`[\]x` repeated was quadratic). Counted as
   // the escape-eligibility tests run on `]`, one per escape per scan.
+  // Unterminated raw HTML openers: each must not search the rest of the cell
+  // for its closer again.
+  it("searches for raw HTML closers in linear work", () => {
+    const raw = "<!--[".repeat(3200);
+    let work = 0;
+    const indexOf = String.prototype.indexOf;
+    const spy = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+      this: string,
+      search: string,
+      from?: number
+    ): number {
+      const found = indexOf.call(this, search, from);
+      if (search === "-->") {
+        work += (found === -1 ? this.length : found + 1) - Math.max(0, from ?? 0);
+      }
+      return found;
+    });
+    try {
+      parseCellInline(raw);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * raw.length);
+  });
+
+  // A failed tag must not backtrack combinatorially: with Unicode whitespace in
+  // both the separator and the value class, 30 such attributes took minutes.
+  it("rejects a long failed HTML tag without exponential backtracking", () => {
+    const raw = `<a${" b=c\u00a0d".repeat(30)}<`;
+    const start = performance.now();
+    parseCellInline(raw);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("scans failed labels in linear work across many openers", () => {
     const raw = "[\\]x".repeat(3200);
     let work = 0;
