@@ -23,12 +23,6 @@ export type ClipboardFlavours = {
   files?: FileItemSpec[];
 };
 
-/** `DataTransfer.getData` aliases from the HTML spec. */
-const LEGACY_FORMATS: Readonly<Record<string, string>> = {
-  text: "text/plain",
-  url: "text/uri-list",
-};
-
 /** A file item carrying a real File. */
 export const IMAGE_FILE: FileItemSpec[] = [{ type: "image/png" }];
 
@@ -75,13 +69,15 @@ export function makeClipboardData(data: ClipboardFlavours): {
 
   const files = fileItems.map((item) => item.getAsFile()).filter((f): f is File => !!f);
   return {
-    // Resolves the legacy aliases a real DataTransfer does (format is lowercased;
-    // "text" → text/plain, "url" → text/uri-list). CM's builtin drop handler reads
-    // "Text", so without this a text-only drop would look empty and the test that
-    // pins its delegation to CodeMirror (cm-image-paste.test.ts) would be vacuous.
+    // Resolves the spec's "text" alias (case-insensitive) to text/plain, as a real
+    // DataTransfer does: CM's builtin drop handler reads "Text", so without it a
+    // text-only drop would look empty and the test that pins its delegation to
+    // CodeMirror (cm-image-paste.test.ts) would be vacuous. The "url" alias is left
+    // out on purpose — the spec returns only the list's first URL, and nothing here
+    // reads it.
     getData: (type: string) => {
       const format = type.toLowerCase();
-      return store.get(LEGACY_FORMATS[format] ?? format) ?? "";
+      return store.get(format === "text" ? "text/plain" : format) ?? "";
     },
     // Cast at the boundary only: these doubles implement the three members the
     // production scans read (kind / type / getAsFile), not the whole interface.
