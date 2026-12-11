@@ -47,6 +47,16 @@ describe("commonMarkAltText", () => {
     expect(commonMarkAltText("a\\*b")).toBe("a*b");
   });
 
+  // Raw HTML is literal source (commonmark.js 0.31.2). A `\|` is a pipe only
+  // as a table cell's escape, which the cell renderer resolves before the alt
+  // gets here.
+  it.each(['<span title="a\\]b">cat', '<span title="a\\*b">cat', '<span title="a\\|b">cat'])(
+    "keeps a backslash inside raw HTML literal: %s",
+    (alt) => {
+      expect(commonMarkAltText(alt)).toBe(alt);
+    }
+  );
+
   it("decodes a named character reference (a&amp;b -> a&b)", () => {
     expect(commonMarkAltText("a&amp;b")).toBe("a&b");
   });

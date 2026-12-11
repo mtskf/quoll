@@ -236,6 +236,19 @@ describe("renderCellInline — the destination gate", () => {
     expect(nodes.map((n) => n.textContent).join("")).toBe('<span title="a|b">');
   });
 
+  // The pipe is the only escape raw HTML has. Any other backslash there is
+  // literal, as in commonmark.js 0.31.2, so a `\]` neither ends the alt nor
+  // loses its backslash.
+  it.each([
+    ['![<span title="a\\]b">cat](https://e.test/p.png)', '<span title="a\\]b">cat'],
+    ['![<span title="a\\*b">cat](https://e.test/p.png)', '<span title="a\\*b">cat'],
+    ['![<span title="a\\|b">cat](https://e.test/p.png)', '<span title="a|b">cat'],
+  ])("keeps a backslash inside an alt's HTML tag literal, bar the cell pipe: %s", (raw, alt) => {
+    const nodes = renderCellInline(raw);
+    expect(nodes).toHaveLength(1);
+    expect((nodes[0] as HTMLImageElement).alt).toBe(alt);
+  });
+
   // A `<` inside a recognised raw HTML span is part of it, not a new opener: it
   // must not stretch the span to a later closer and swallow a live link.
   it("keeps a link after raw HTML whose body holds another opener", () => {

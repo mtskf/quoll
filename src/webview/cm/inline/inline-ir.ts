@@ -175,9 +175,12 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
 const AUTOLINK = /<[a-z][a-z0-9+.-]*:[^\s<>]+>/iy;
 
 // Raw HTML (CommonMark §6.6). This tokenizer does not render HTML: it displays
-// as literal source. Inside raw HTML only backslash escapes tokenize (so a
-// cell's `\|` stays its pipe); every other character is literal text, so no
-// bracket, backtick, `<` or emphasis delimiter there acts as one. `find(i)`
+// as literal source. Inside raw HTML every character is literal text, so no
+// bracket, backtick, `<`, emphasis delimiter or backslash there acts as one.
+// The one exception is a table cell's `\|`, which GFM makes a pipe before
+// inline parsing: a whole-cell parse (CELL_EDGE) still tokenizes it as an
+// escape. A label / alt slice (LABEL_EDGE) has no cell pipe left to resolve
+// (see commonMarkAltText's callers), so there even `\|` is literal. `find(i)`
 // returns the end (exclusive) of the raw HTML opened at `i` (a `<`), or -1.
 // Tags use commonmark.js's shapes with ASCII whitespace (space, tab, LF, FF,
 // CR) only, so no character is both a separator and a value character (that
@@ -296,8 +299,8 @@ function flanking(
 // label, and the destination is skipped rather than scanned as label text. A
 // link deactivates every earlier link opener (links do not nest); an image does
 // not. Escapes, code spans and autolinks are matched first as atoms, so a `[`
-// or `]` in any of them never reaches the stack. Inside raw HTML only escapes
-// tokenize; everything else is literal source (see rawHtmlFinder).
+// or `]` in any of them never reaches the stack. Inside raw HTML everything is
+// literal source except a whole cell's `\|` (see rawHtmlFinder).
 //
 // Output is Segment<CellLeaf>[] — a DOM-free IR. Each leaf carries its
 // boundary spans and the pre-computed URL-safety verdict; renderReadonly
@@ -335,11 +338,11 @@ function tokenize(raw: string, edge: Edge): Segment<CellLeaf>[] {
   const openers: { segIndex: number; from: number; image: boolean }[] = [];
   let linkDeadBelow = 0;
   const rawHtmlEnd = rawHtmlFinder(raw);
-  let htmlInertTo = -1; // end of the current raw HTML: before it, only escapes tokenize
+  let htmlInertTo = -1; // end of the current raw HTML (see rawHtmlFinder)
   let i = 0;
   while (i < raw.length) {
-    // Inside raw HTML every character but a backslash escape is literal source.
-    if (i < htmlInertTo && raw[i] !== "\\") {
+    // Inside raw HTML only a whole cell's `\|` tokenizes (see rawHtmlFinder).
+    if (i < htmlInertTo && !(edge === CELL_EDGE && raw[i] === "\\" && raw[i + 1] === "|")) {
       addChar(raw[i], i);
       i++;
       continue;
