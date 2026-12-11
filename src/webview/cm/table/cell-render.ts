@@ -266,7 +266,8 @@ function renderReadonly(
             // example 200), so only its `|` renders and its `\` is an opener,
             // as for an escape leaf. Each piece before an escape ends at that
             // escape; only the last piece's outer span reaches the closing fence.
-            // The scan stays inside the content, so a cell renders in linear time.
+            // Each `\|` search examines only this span's own content, and spans are
+            // disjoint, so the pipe searches examine each cell character at most once.
             const { from, to } = leaf.content;
             const content = raw.slice(from, to);
             let start = 0;

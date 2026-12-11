@@ -160,6 +160,16 @@ describe("parseCellInline losslessness", () => {
     expect(work).toBeLessThanOrEqual(2 * raw.length);
   });
 
+  // Many successive spans of one width: each opener must close on the FIRST
+  // later run of its width, never a run it already consumed or a later one.
+  it("closes each of many same-width spans on its own next run", () => {
+    const raw = "``a`` ".repeat(200);
+    const codes = walkLeaves(parseCellInline(raw)).filter((n) => n.leaf.kind === "code");
+    expect(codes.map((n) => [n.span.from, n.span.to])).toEqual(
+      Array.from({ length: 200 }, (_, k) => [6 * k, 6 * k + 5])
+    );
+  });
+
   it("pins text values and emphasis delimiter span/length/char invariants", () => {
     const raw = "pre **a *b* c** post";
     for (const n of walkAll(parseCellInline(raw))) {

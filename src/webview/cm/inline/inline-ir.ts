@@ -137,10 +137,10 @@ function backtickRunEnd(s: string, start: number): number {
 }
 
 // CommonMark §6.1 closer lookup: `find(length, from)` returns the start of the
-// first backtick run of exactly `length` at or after `from`, or -1. Every
-// maximal run is indexed once, grouped by length; the tokenizer meets openers
-// left to right, so each length's cursor only moves forward and the whole cell
-// scans in linear time (an unclosed opener must not rescan the rest of the cell).
+// first backtick run of exactly `length` at or after `from`, or -1. One pass
+// indexes every maximal run by length (ascending starts); each lookup is a
+// stateless binary search, so backtick work for the cell is O(runs · log runs)
+// and an unclosed opener never rescans the rest of the cell.
 function backtickCloserFinder(s: string): (length: number, from: number) => number {
   const runsByLength = new Map<number, number[]>();
   for (let i = s.indexOf("`"); i !== -1; ) {
@@ -150,15 +150,19 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
     runsByLength.set(end - i, starts);
     i = s.indexOf("`", end);
   }
-  const cursors = new Map<number, number>();
   return (length, from) => {
     const starts = runsByLength.get(length) ?? [];
-    let k = cursors.get(length) ?? 0;
-    while (k < starts.length && starts[k] < from) {
-      k++;
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (starts[mid] < from) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
     }
-    cursors.set(length, k);
-    return k < starts.length ? starts[k] : -1;
+    return lo < starts.length ? starts[lo] : -1;
   };
 }
 
