@@ -98,8 +98,6 @@ describe("cell source map invariants", () => {
     "[label](./relative.md)",
     "[label](javascript:alert(1))",
     "<https://example.com>",
-    "<a\\|b@example.com>",
-    "<https://e.test/a\\|b>",
     "![alt](https://example.com/x.png)",
     "![alt](./local.png)",
     "\\| escaped pipe",
@@ -213,14 +211,6 @@ describe("cell source map — walker rules", () => {
     expect(runsOf("`a\\|b`")).toEqual([
       { from: 1, to: 2, outerFrom: 0, outerTo: 2 },
       { from: 3, to: 5, outerFrom: 2, outerTo: 6 },
-    ]);
-  });
-
-  // The same for an autolink: its `\|` renders as `|` with the `\` an opener.
-  it("maps a pipe escape inside an autolink like an escape leaf", () => {
-    expect(runsOf("<a\\|b@example.com>")).toEqual([
-      { from: 1, to: 2, outerFrom: 0, outerTo: 2 },
-      { from: 3, to: 17, outerFrom: 2, outerTo: 18 },
     ]);
   });
 

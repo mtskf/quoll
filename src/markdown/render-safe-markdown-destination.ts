@@ -5,9 +5,7 @@
 // — so BOTH render callers route through one function and CANNOT drift apart:
 //   - the block-image widget  (src/webview/cm/image/image-field.ts)
 //   - the neutral inline tokenizer (src/webview/cm/inline/inline-ir.ts) that the
-//     table-cell renderer drives, for inline links / images / URI autolinks.
-//     (An email autolink's destination is a synthesized `mailto:` URL, not raw
-//     Markdown: that tokenizer gates it with `renderSafeUrl` alone.)
+//     table-cell renderer drives, for inline links / images / autolinks.
 //
 // Kept in its own module (rather than folded into url-decode.ts) so each layer
 // keeps a single responsibility: url-decode = pure decode, url-allowlist = pure

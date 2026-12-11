@@ -119,8 +119,8 @@ describe("renderCellInline — the destination gate", () => {
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a]b">');
   });
 
-  // An autolink binds tighter than link brackets too, so its backtick is not a
-  // code-span opener for the label scan (it would pair with the trailing one).
+  // An autolink binds tighter than link brackets too, so its backtick does not
+  // open a code span (it would pair with the trailing one and swallow the `]`).
   it("keeps an image whose alt holds an autolink with a backtick (![<…`>](url) `)", () => {
     const nodes = renderCellInline("![<https://e.test/`>](https://e.test/p.png) `");
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="https://e.test/`"> `');
@@ -131,97 +131,6 @@ describe("renderCellInline — the destination gate", () => {
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="https://e.test/a]b">');
   });
 
-  // The shared autolink shape follows CommonMark §6.5: a scheme is 2–32
-  // characters, so `<a:x…>` is no autolink and cannot swallow the image.
-  it("keeps an image across a one-letter-scheme angle pair (![<a:x](url)>)", () => {
-    const nodes = renderCellInline("![<a:x](https://e.test/p.png)>");
-    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="<a:x">&gt;');
-  });
-
-  // An email autolink binds tighter than the label too, so its backtick does
-  // not pair with a later one.
-  it("keeps an image whose alt holds an email autolink with a backtick", () => {
-    const nodes = renderCellInline("![<a`b@example.com>](https://e.test/p.png) `");
-    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a`b@example.com"> `');
-  });
-
-  // A scheme is at most 32 characters: one more and the `<…>` is no autolink,
-  // so the inner `]` closes the label and the image is gone.
-  it.each([
-    [32, '<img src="https://e.test/p.png" alt="S:a]b">'],
-    [33, null],
-  ])("bounds the autolink scheme at 32 characters (%i)", (len, expected) => {
-    const scheme = `s${"x".repeat(len - 1)}`;
-    const out = html(renderCellInline(`![<${scheme}:a]b>](https://e.test/p.png)`));
-    if (expected === null) {
-      expect(out).not.toContain("<img");
-    } else {
-      expect(out).toBe(expected.replace("S", scheme));
-    }
-  });
-
-  // GFM: a cell's `\|` is its pipe before inline parsing, and `|` is valid in
-  // an email local part — so the email autolink (with its backtick) still binds
-  // tighter than the image label.
-  it("keeps an image whose alt holds an email autolink with a cell pipe and a backtick", () => {
-    const nodes = renderCellInline("![<a\\|b`c@example.com>](https://e.test/p.png) `");
-    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a|b`c@example.com"> `');
-  });
-
-  // GFM example 200 reaches the link text too: the cell's `\|` shows as `|`,
-  // for an email or a URI autolink alike.
-  it.each([
-    ["<a\\|b@example.com>", "mailto:a|b@example.com", "a|b@example.com"],
-    ["<https://e.test/a\\|b>", "https://e.test/a|b", "https://e.test/a|b"],
-  ])("renders a cell autolink %s with its pipe unescaped", (raw, href, text) => {
-    const [a] = renderCellInline(raw) as HTMLAnchorElement[];
-    expect(a.getAttribute("href")).toBe(href);
-    expect(a.textContent).toBe(text);
-  });
-
-  // The mailto: href is `mailto:` + the literal address. An ordinary local part
-  // (`+`, `&`, `=`, …) survives the host's mailto handoff unchanged.
-  it.each(["a+b@example.com", "a&b=c@example.com"])(
-    "links an ordinary email local part verbatim (%s)",
-    (address) => {
-      const [a] = renderCellInline(`<${address}>`) as HTMLAnchorElement[];
-      expect(a.getAttribute("href")).toBe(`mailto:${address}`);
-      const url = new URL(a.getAttribute("href") ?? "");
-      expect([url.search, url.hash, decodeURIComponent(url.pathname)]).toEqual(["", "", address]);
-    }
-  );
-
-  // A local part with `#`, `?`, `%` or `/` cannot be delivered exactly: raw, the
-  // URL parser splits or normalizes it; percent-encoded, the host's mailto
-  // handoff encodes it again (TODO REV-20261120-01). So it renders as inert text
-  // rather than a link to the wrong recipient.
-  it.each(["abc&#65@example.com", "a?b@example.com", "a%41b@example.com", "/a/./b@example.com"])(
-    "renders an undeliverable email autolink <%s> as inert text",
-    (address) => {
-      const nodes = renderCellInline(`<${address}>`);
-      expect(nodes.some((n) => n instanceof HTMLAnchorElement)).toBe(false);
-      expect(nodes.map((n) => n.textContent).join("")).toBe(`<${address}>`);
-    }
-  );
-
-  it("renders an email autolink <a@example.com> as a mailto: link", () => {
-    const nodes = renderCellInline("<a@example.com>");
-    expect(htmlWithoutTooltip(nodes)).toBe(
-      '<a href="mailto:a@example.com" rel="noopener noreferrer">a@example.com</a>'
-    );
-  });
-
-  // CommonMark's URI body is `[^<>\x00-\x20]*`: a control character ends it, a
-  // no-break space does not (the empty body is pinned in the IR suite).
-  it.each([
-    ["control character", "![<ab:\u0007x](https://e.test/p.png)>", 'alt="<ab:\u0007x">&gt;'],
-    ["no-break space", "![<ab:a\u00a0`>](https://e.test/p.png) `", 'alt="ab:a\u00a0`"> `'],
-  ])("bounds the autolink URI body as CommonMark does (%s)", (_, raw, tail) => {
-    const out = html(renderCellInline(raw));
-    expect(out.startsWith('<img src="https://e.test/p.png" ')).toBe(true);
-    expect(out.endsWith(tail)).toBe(true);
-  });
-
   it("lets an ordinary link label hold a `]` inside an autolink", () => {
     const nodes = renderCellInline("[<https://e.test/a]b>](https://e.test/)");
     expect(nodes).toHaveLength(1);
@@ -230,22 +139,45 @@ describe("renderCellInline — the destination gate", () => {
     expect(a.textContent).toBe("<https://e.test/a]b>");
   });
 
-  // A `]` belongs to the nearest open `[` (CommonMark §6.3): an outer `[` whose
-  // label scan meets another `[` leaves the closer to it, so the code span and
-  // the inner link both survive.
-  it("leaves a later link's closer to its own opener ([stray `]` [good](url))", () => {
-    const nodes = renderCellInline("[stray `]` [good](https://e.test/)");
+  // A `]` belongs to the nearest open `[` (CommonMark §6.3): the code span hides
+  // its `]`, so the next `]` closes `[good`, and that link deactivates the outer
+  // `[` (links do not nest), leaving a later `](…)` literal.
+  it.each([
+    ["", ""],
+    ["](https://outer.test/)", "](https://outer.test/)"],
+  ])("leaves a later link's closer to its own opener ([stray `]` [good](url)%s)", (tail, out) => {
+    const nodes = renderCellInline(`[stray \`]\` [good](https://e.test/)${tail}`);
     expect(htmlWithoutTooltip(nodes)).toBe(
-      '[stray <code>]</code> <a href="https://e.test/" rel="noopener noreferrer">good</a>'
+      `[stray <code>]</code> <a href="https://e.test/" rel="noopener noreferrer">good</a>${out}`
     );
   });
 
-  // The allowlist gate trims its input, so a URI autolink body with trailing
-  // Unicode whitespace would open a different URL than it shows: inert instead.
-  it("renders a URI autolink ending in a no-break space as inert text", () => {
-    const nodes = renderCellInline("<https://e.test/a\u00a0>");
-    expect(nodes.some((n) => n instanceof HTMLAnchorElement)).toBe(false);
-    expect(nodes.map((n) => n.textContent).join("")).toBe("<https://e.test/a\u00a0>");
+  // CommonMark examples 518–519: an inner link deactivates every earlier `[`.
+  it.each([
+    [
+      "[a [b](https://u.test/) c](https://v.test/)",
+      '[a <a href="https://u.test/" rel="noopener noreferrer">b</a> c](https://v.test/)',
+    ],
+    [
+      "[[a](https://u.test/)](https://v.test/)",
+      '[<a href="https://u.test/" rel="noopener noreferrer">a</a>](https://v.test/)',
+    ],
+  ])("does not nest links (%s)", (raw, expected) => {
+    expect(htmlWithoutTooltip(renderCellInline(raw))).toBe(expected);
+  });
+
+  // The destination is never label text: its `]` cannot close the outer `![`.
+  it("skips an inner link's destination when closing the alt", () => {
+    const nodes = renderCellInline("![see [x](https://e.test/a]b)](https://e.test/p.png)");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="see x">');
+  });
+
+  // An image does not deactivate the outer `[`, so a linked image stays one link.
+  // Its label renders raw for now (a known TODO).
+  it("keeps a linked image as one link ([![a](img)](href))", () => {
+    const nodes = renderCellInline("[![a](https://e.test/p.png)](https://e.test/)");
+    expect(nodes).toHaveLength(1);
+    expect((nodes[0] as HTMLAnchorElement).getAttribute("href")).toBe("https://e.test/");
   });
 
   it("lets a code span that swallows the `](` win over the link ([a`](u)` -> code)", () => {

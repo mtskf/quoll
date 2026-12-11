@@ -160,18 +160,6 @@ describe("parseCellInline losslessness", () => {
     expect(work).toBeLessThanOrEqual(2 * raw.length);
   });
 
-  // CommonMark §6.5: a URI autolink body may be empty, and its scheme is 2–32
-  // characters (one more is text, not an autolink).
-  it.each([
-    ["<ab:>", "autolink"],
-    [`<s${"x".repeat(31)}:a>`, "autolink"],
-    [`<s${"x".repeat(32)}:a>`, "text"],
-  ])("tokenizes %s as %s", (raw, kind) => {
-    expect(parseCellInline(raw).map((n) => (n.kind === "leaf" ? n.leaf.kind : n.kind))).toEqual([
-      kind,
-    ]);
-  });
-
   // Many successive spans of one width: each opener must close on the FIRST
   // later run of its width, never a run it already consumed or a later one.
   it("closes each of many same-width spans on its own next run", () => {
@@ -211,9 +199,49 @@ describe("link/image brackets", () => {
     ["[a [b] c](u)", "a [b] c"],
     ["[stray `]` [good](u)", "[stray ] good"],
     ["[<https://e.test/a]b>](u)", "https://e.test/a]b"],
-    ["![<a:`>[x](u)`](v)", "<a:>[x](u)"],
   ])("flattens %s to %s", (raw, text) => {
     expect(commonMarkAltText(raw)).toBe(text);
+  });
+
+  // CommonMark example 520: the innermost `]` closes the innermost `![`, and an
+  // image does not deactivate its outer openers.
+  it("flattens nested images to the CommonMark alt (example 520)", () => {
+    expect(commonMarkAltText("![[[foo](uri1)](uri2)](uri3)")).toBe("[foo](uri2)");
+  });
+
+  // Nested labels re-enter the parser under the walker's shared depth budget
+  // (MAX_INLINE_NESTING_DEPTH = 100, starting at 0). The top-level image's alt
+  // is flattened at depths 0…99, and the alt reached at depth 100 is returned as
+  // literal source: so 101 nested images flatten fully, 102 leave one image.
+  const nest = (n: number): string => `${"![".repeat(n)}a${"](u)".repeat(n)}`;
+  it.each([
+    [101, "a"],
+    [102, "![a](u)"],
+  ])("caps nested image alts at the depth budget (%i deep)", (n, text) => {
+    expect(commonMarkAltText(nest(n))).toBe(text);
+  });
+
+  // Emphasis spends from the same budget, so one wrapper moves the cap down by
+  // one level; a label re-entry that reset the budget would flatten both fully.
+  it.each([
+    [100, "a"],
+    [101, "![a](u)"],
+  ])("shares the depth budget between emphasis and labels (%i deep)", (n, text) => {
+    expect(commonMarkAltText(`*${nest(n)}*`)).toBe(text);
+  });
+
+  // The autolink shape is the one accepted on main: a scheme of a letter plus
+  // `[a-z0-9+.-]*`, `:`, then a non-empty body without whitespace, `<` or `>`.
+  it.each([
+    ["<a:>", ["text"]],
+    ["<a:b<c>", ["text"]],
+    ["<A:b>", ["autolink"]],
+    ["<a:b c>", ["text"]],
+    ["<a:b>>", ["autolink", "text"]],
+  ])("tokenizes %s as %j", (raw, kinds) => {
+    expect(parseCellInline(raw).map((n) => (n.kind === "leaf" ? n.leaf.kind : n.kind))).toEqual(
+      kinds
+    );
   });
 
   // 5000-deep nesting: the shared budget stops re-entry at

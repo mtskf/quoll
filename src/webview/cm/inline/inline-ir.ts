@@ -22,21 +22,18 @@
 // for `resolveInline`, which runs the full CommonMark §6.4 delimiter-stack
 // algorithm (nesting, rule of 3, `***triple***` splitting).
 //
-// Every raw Markdown destination is FIRST decoded then gated via the SHARED
+// Every URL is FIRST decoded then gated via the SHARED
 // `renderSafeMarkdownDestination` (cm-side wrapper over the canonical
 // `decodeMarkdownDestination` + `renderSafeUrl`). Without the decode step,
 // `javascript&#58;…` and `javascript\:…` look schemeless to `isAllowedUrl`'s
 // regex, get classified as "relative", and ship as a live `<a href>` that the
 // browser resolves back into a JS URL → XSS. Routing both this tokenizer and the
 // block-image widget through the one shared function keeps the two render gates
-// from drifting. The one exception is an email autolink, whose destination is
-// a synthesized `mailto:` URL with a literal address: it takes the allowlist
-// gate (`renderSafeUrl`) alone, via mailtoSafeUrl. The URL-safety verdict is
-// computed here and carried in the IR leaf; renderReadonly (in cell-render.ts)
-// only reads it.
+// from drifting. The URL-safety verdict is computed here and carried in the IR
+// leaf; renderReadonly (in cell-render.ts) only reads it.
 
 import { renderSafeMarkdownDestination } from "../../../markdown/render-safe-markdown-destination.js";
-import { type AllowlistedUrl, renderSafeUrl } from "../../../markdown/url-allowlist.js";
+import type { AllowlistedUrl } from "../../../markdown/url-allowlist.js";
 import { type Resolved, resolveInline, type Segment, type Span } from "./inline-emphasis.js";
 
 // Per-construct IR leaf type. Each leaf carries source-position spans for
@@ -99,33 +96,14 @@ export function assertNever(x: never): never {
 // cell-render.ts already imports from this module.
 export const MAX_INLINE_NESTING_DEPTH = 100;
 
-// Single chokepoint for the decode → gate pipeline. Every raw Markdown link /
-// image / URI-autolink destination passes through here (an email autolink's
-// synthesized `mailto:` takes mailtoSafeUrl below), which routes to the SHARED
+// Single chokepoint for the decode → gate pipeline. Every link / image /
+// autolink destination passes through here, which routes to the SHARED
 // renderSafeMarkdownDestination so the table-cell render-gate cannot drift
 // from the block-image render-gate (image/image-field.ts): the same decode
 // (so `javascript&#58;…` / `javascript\:…` resolve to `javascript:…`) and the
 // same allowlist gate. Returns the safe URL string or null when not allowed.
 function resolveDest(rawDest: string): AllowlistedUrl | null {
   const safe = renderSafeMarkdownDestination(rawDest);
-  return safe.kind === "safe" ? safe.url : null;
-}
-
-// The gate for the one destination that is NOT raw Markdown: an email
-// autolink's synthesized `mailto:` + address. The address is literal
-// (commonmark.js), so the Markdown decode must not run — it would turn `&#65`
-// into `A` — and the matcher's character set admits no scheme-changing text, so
-// the allowlist gate (`renderSafeUrl`) alone suffices. A live link exists only
-// when the href reaches the mail handler unchanged, which a `#`, `?`, `%` or `/`
-// in the address cannot: raw, `new URL` (the opener's split) cuts the recipient
-// into a fragment or query or normalizes `/./`; percent-encoded, the host's
-// mailto handoff encodes it again (TODO REV-20261120-01). Such an address
-// returns null and renders as inert text instead of linking the wrong recipient.
-function mailtoSafeUrl(address: string): AllowlistedUrl | null {
-  if (/[#?%/]/.test(address)) {
-    return null;
-  }
-  const safe = renderSafeUrl(`mailto:${address}`);
   return safe.kind === "safe" ? safe.url : null;
 }
 
@@ -189,104 +167,11 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
   };
 }
 
-// Autolink matcher: `match(s, i)` returns the autolink opened at `i` (a `<`)
-// — the index of its closing `>`, and for an email autolink its address — or
-// null. CommonMark §6.5 shapes: a URI autolink (a scheme of 2–32 characters,
-// then any code units above U+0020 except `<` and `>` — CommonMark's
-// `[^<>\x00-\x20]*`, written as ranges to keep control characters out of the
-// regex) or an email autolink. The sticky match stops at the first
-// disqualifying character, so a run of `<` costs O(1) each instead of a suffix
-// search for `>`. Shared by `tokenize` and the label scan so both step over the
-// same autolinks.
-//
-// `cellPipes`: in a GFM table cell `\|` is the cell's pipe before inline
-// parsing (GFM example 200), so the cell matcher also admits `\|` in an email
-// local part (a URI body already admits it), and the returned `body` — the text
-// between the angles — has each `\|` unescaped. The raw source keeps its
-// offsets.
-type AutolinkMatch = (
-  s: string,
-  i: number
-) => { close: number; body: string; email: boolean } | null;
-function autolinkMatcher(cellPipes: boolean): AutolinkMatch {
-  const local = `(?:[a-z0-9.!#$%&'*+/=?^_\`{|}~-]${cellPipes ? "|\\\\\\|" : ""})+`;
-  const label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
-  const re = new RegExp(
-    `<(?:[a-z][a-z0-9+.-]{1,31}:[!-;=?-\\uffff]*|(${local}@${label}(?:\\.${label})*))>`,
-    "iy"
-  );
-  return (s, i) => {
-    re.lastIndex = i;
-    const m = re.exec(s);
-    if (m === null) {
-      return null;
-    }
-    const body = s.slice(i + 1, re.lastIndex - 1);
-    return {
-      close: re.lastIndex - 1,
-      body: cellPipes ? body.replaceAll("\\|", "|") : body,
-      email: m[1] !== undefined,
-    };
-  };
-}
-const matchAutolink = autolinkMatcher(false);
-const matchCellAutolink = autolinkMatcher(true);
-
-// Inline link/image parser: `find(open)` parses `[label](dest)` whose `[` is at
-// `open`, or returns null. A `]` belongs to the NEAREST open `[` (CommonMark
-// §6.3), so the label closes at `open`'s matching `]`: brackets nest, and a
-// label may hold a balanced `[…]` (a linked image `[![alt](src)](href)` among
-// them). Code spans, backslash escapes and autolinks bind tighter than link
-// brackets (§6.1, §6.3, §6.5), so the bracket walk steps over them exactly as
-// `tokenize` does — sharing its `findBacktick` closer lookup and `autolinkAt` —
-// and a code span or autolink whose end lies past every `]` swallows the
-// would-be link. The destination is then parsed by `parseLinkTail`.
-//
-// The walk is bracket matching, so it records in `closeOf` every `[` it passes:
-// its matching `]`, or -1 when the cell ends with it still open. IN STEP:
-// `tokenize` only ever jumps over these same atoms (or single characters /
-// delimiter runs the walk passes through), so every `[` it later stands on
-// inside a walked stretch is already in `closeOf` and is answered without a new
-// walk — each part of the cell is walked once. Adding a construct to `tokenize`
-// that jumps over a bracket the walk can see, or lands mid-atom, breaks this —
-// teach the walk the same jump.
-function linkFinder(
-  s: string,
-  findBacktick: (length: number, from: number) => number,
-  autolinkAt: AutolinkMatch
-): (open: number) => ParsedLink | null {
-  const closeOf = new Map<number, number>();
-  const parenCloseOf = new Map<number, number>(); // see parseLinkTail
-  return (open) => {
-    let close = closeOf.get(open);
-    if (close === undefined) {
-      const opens = [open];
-      let j = open + 1;
-      while (j < s.length && opens.length > 0) {
-        if (s[j] === "\\" && ASCII_PUNCT.test(s[j + 1] ?? "")) {
-          j += 2;
-        } else if (s[j] === "`") {
-          const runEnd = backtickRunEnd(s, j);
-          const closer = findBacktick(runEnd - j, runEnd);
-          j = closer === -1 ? runEnd : closer + (runEnd - j);
-        } else {
-          if (s[j] === "[") {
-            opens.push(j);
-          } else if (s[j] === "]") {
-            closeOf.set(opens.pop() as number, j);
-          }
-          const autolink = s[j] === "<" ? autolinkAt(s, j) : null;
-          j = (autolink?.close ?? j) + 1;
-        }
-      }
-      for (const o of opens) {
-        closeOf.set(o, -1);
-      }
-      close = closeOf.get(open) as number;
-    }
-    return close === -1 ? null : parseLinkTail(s, close, parenCloseOf);
-  };
-}
+// URI autolink (CommonMark §6.5), in this tokenizer's established shape: a
+// scheme, `:`, then a non-empty body without whitespace, `<` or `>`. It is
+// sticky, so a match attempt at `i` stops at the first disqualifying character
+// instead of searching the rest of the cell for a `>`.
+const AUTOLINK = /<[a-z][a-z0-9+.-]*:[^\s<>]+>/iy;
 
 // The full code point (1–2 UTF-16 units) immediately before / after a
 // delimiter run. Returning whole code points — not raw `raw[i]` units — keeps
@@ -339,17 +224,26 @@ function flanking(
   return { canOpen: leftFlanking, canClose: rightFlanking };
 }
 
-// Tokenize a cell's raw Markdown into a flat segment list. Links / images /
-// autolinks / code spans / backslash escapes are resolved here (with the
-// URL-safety gate intact); `*`/`_` emphasis runs become delimiter segments
-// for `resolveInline`. Inline constructs bind tighter than emphasis, so their
-// inner `*`/`_` never enter the delimiter stack — they are owned by the
-// resolved leaf node.
+// Tokenize a cell's raw Markdown into a flat segment list in one left-to-right
+// pass. Links / images / autolinks / code spans / backslash escapes are
+// resolved here (with the URL-safety gate intact); `*`/`_` emphasis runs become
+// delimiter segments for `resolveInline`. Inline constructs bind tighter than
+// emphasis, so their inner `*`/`_` never enter the delimiter stack — they are
+// owned by the resolved leaf node.
+//
+// Link brackets follow CommonMark §6.3's opener stack: each `[` / `![` is
+// emitted as text and remembered; a `]` pops the NEAREST opener and, when a
+// `(dest)` follows, rewinds the segments to that opener and replaces the label
+// with one link/image leaf. So labels nest, a `]` closes the innermost open
+// label, and the destination is skipped rather than scanned as label text. A
+// link deactivates every earlier link opener (links do not nest); an image does
+// not. Escapes, code spans and autolinks are matched first as atoms, so a `]`
+// inside them never reaches the stack.
 //
 // Output is Segment<CellLeaf>[] — a DOM-free IR. Each leaf carries its
 // boundary spans and the pre-computed URL-safety verdict; renderReadonly
 // drives the DOM from it without re-running the security gate.
-function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
+function tokenize(raw: string): Segment<CellLeaf>[] {
   const segments: Segment<CellLeaf>[] = [];
   let textStart = -1; // start of the current pending-text run (-1 = none)
   let textVal = "";
@@ -373,7 +267,14 @@ function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
   };
 
   const findCloser = backtickCloserFinder(raw);
-  const findLink = linkFinder(raw, findCloser, autolinkAt);
+  const parenCloseOf = new Map<number, number>(); // see parseLinkTail
+  // Open `[` / `![`: `segIndex` is where its text segment starts, so a match
+  // rewinds `segments` to it. Openers at stack indices below `linkDeadBelow`
+  // are inactive for links (an inner link formed above them); image openers
+  // stay active. Popping lowers the watermark with the stack, so the check and
+  // the deactivation are both O(1).
+  const openers: { segIndex: number; from: number; image: boolean }[] = [];
+  let linkDeadBelow = 0;
   let i = 0;
   while (i < raw.length) {
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
@@ -475,96 +376,81 @@ function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
         continue;
       }
     }
-    // Inline image: ![alt](url)
-    if (raw[i] === "!" && raw[i + 1] === "[") {
-      const img = findLink(i + 1);
-      if (img !== null) {
-        const safeUrl = resolveDest(img.url);
-        // `[` at i+1, img.labelEnd = index of `]`, url from labelEnd+2,
-        // img.end = past the `)`
-        const bangSpan: Span = { from: i, to: i + 1 };
-        const openBracket: Span = { from: i + 1, to: i + 2 };
-        const labelSpan: Span = { from: i + 2, to: img.labelEnd };
-        const closeBracket: Span = { from: img.labelEnd, to: img.labelEnd + 1 };
-        const openParen: Span = { from: img.labelEnd + 1, to: img.labelEnd + 2 };
-        const destSpan: Span = { from: img.labelEnd + 2, to: img.urlEnd };
-        const closeParen: Span = { from: img.urlEnd, to: img.end };
-        flushText();
-        segments.push({
-          kind: "leaf",
-          leaf: {
-            kind: "image",
-            bang: bangSpan,
-            openBracket,
-            alt: labelSpan,
-            closeBracket,
-            openParen,
-            dest: destSpan,
-            closeParen,
-            safeUrl,
-          },
-          span: { from: i, to: img.end },
-        });
-        i = img.end;
-        continue;
-      }
-    }
-    // Inline link: [text](url)
-    if (raw[i] === "[") {
-      const link = findLink(i);
-      if (link !== null) {
-        const safeUrl = resolveDest(link.url);
-        const openBracket: Span = { from: i, to: i + 1 };
-        const labelSpan: Span = { from: i + 1, to: link.labelEnd };
-        const closeBracket: Span = { from: link.labelEnd, to: link.labelEnd + 1 };
-        const openParen: Span = { from: link.labelEnd + 1, to: link.labelEnd + 2 };
-        const destSpan: Span = { from: link.labelEnd + 2, to: link.urlEnd };
-        const closeParen: Span = { from: link.urlEnd, to: link.end };
-        flushText();
-        segments.push({
-          kind: "leaf",
-          leaf: {
-            kind: "link",
-            openBracket,
-            label: labelSpan,
-            closeBracket,
-            openParen,
-            dest: destSpan,
-            closeParen,
-            safeUrl,
-          },
-          span: { from: i, to: link.end },
-        });
-        i = link.end;
-        continue;
-      }
-    }
-    // Autolink: <url>
-    const autolink = raw[i] === "<" ? autolinkAt(raw, i) : null;
-    if (autolink !== null) {
-      const closeAngle = autolink.close;
-      // The gate trims its input, so a body with edge whitespace (a trailing
-      // U+00A0, say) would open a URL other than the one shown: inert instead.
-      let safeUrl: AllowlistedUrl | null = null;
-      if (autolink.email) {
-        safeUrl = mailtoSafeUrl(autolink.body);
-      } else if (autolink.body.trim() === autolink.body) {
-        safeUrl = resolveDest(autolink.body);
-      }
+    // Link / image opener: `![` or `[`, emitted as text until a `]` matches it.
+    if (raw[i] === "[" || (raw[i] === "!" && raw[i + 1] === "[")) {
+      const image = raw[i] === "!";
+      const width = image ? 2 : 1;
       flushText();
+      openers.push({ segIndex: segments.length, from: i, image });
+      for (let k = i; k < i + width; k++) {
+        addChar(raw[k], k);
+      }
+      i += width;
+      continue;
+    }
+    // Link / image closer: `]` pops the nearest opener; with a `(dest)` after
+    // it, the opener's text and the label's segments become one leaf.
+    if (raw[i] === "]") {
+      const opener = openers.pop();
+      const at = openers.length; // the popped opener's stack index
+      const active = opener !== undefined && (opener.image || at >= linkDeadBelow);
+      linkDeadBelow = Math.min(linkDeadBelow, at);
+      const link = active ? parseLinkTail(raw, i, parenCloseOf) : null;
+      if (opener === undefined || link === null) {
+        addChar("]", i);
+        i++;
+        continue;
+      }
+      const label: Span = { from: opener.from + (opener.image ? 2 : 1), to: i };
+      const brackets = {
+        openBracket: { from: label.from - 1, to: label.from },
+        closeBracket: { from: i, to: i + 1 },
+        openParen: { from: i + 1, to: i + 2 },
+        dest: { from: i + 2, to: link.urlEnd },
+        closeParen: { from: link.urlEnd, to: link.end },
+        safeUrl: resolveDest(link.url),
+      };
+      segments.length = opener.segIndex;
+      textVal = "";
+      textStart = -1;
       segments.push({
         kind: "leaf",
-        leaf: {
-          kind: "autolink",
-          openAngle: { from: i, to: i + 1 },
-          content: { from: i + 1, to: closeAngle },
-          closeAngle: { from: closeAngle, to: closeAngle + 1 },
-          safeUrl,
-        },
-        span: { from: i, to: closeAngle + 1 },
+        leaf: opener.image
+          ? {
+              kind: "image",
+              bang: { from: opener.from, to: opener.from + 1 },
+              alt: label,
+              ...brackets,
+            }
+          : { kind: "link", label, ...brackets },
+        span: { from: opener.from, to: link.end },
       });
-      i = closeAngle + 1;
+      if (!opener.image) {
+        linkDeadBelow = at; // links do not nest: every earlier `[` is inert
+      }
+      i = link.end;
       continue;
+    }
+    // Autolink: <url>
+    if (raw[i] === "<") {
+      AUTOLINK.lastIndex = i;
+      if (AUTOLINK.test(raw)) {
+        const closeAngle = AUTOLINK.lastIndex - 1;
+        flushText();
+        segments.push({
+          kind: "leaf",
+          leaf: {
+            kind: "autolink",
+            openAngle: { from: i, to: i + 1 },
+            content: { from: i + 1, to: closeAngle },
+            closeAngle: { from: closeAngle, to: closeAngle + 1 },
+            safeUrl: resolveDest(raw.slice(i + 1, closeAngle)),
+          },
+          span: { from: i, to: closeAngle + 1 },
+        });
+        i = closeAngle + 1;
+        continue;
+      }
     }
     addChar(raw[i], i);
     i++;
@@ -573,14 +459,11 @@ function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
   return segments;
 }
 
-// Parse the IR from a raw string. The result is a lossless, DOM-free tree
+// Parse the IR from a raw cell string. The result is a lossless, DOM-free tree
 // whose ordered leaf spans partition `raw` exactly (guaranteed by the tokenizer
 // + resolveInline). PR2 uses this to map each span to a CodeMirror decoration.
-// `cellPipes`: `raw` is a GFM table cell, whose `\|` is a pipe (see
-// autolinkMatcher). The table renderer passes true; image alt text (already
-// pipe-unescaped by a cell caller, or block-level) uses the default.
-export function parseCellInline(raw: string, cellPipes = false): Resolved<CellLeaf>[] {
-  return resolveInline(tokenize(raw, cellPipes ? matchCellAutolink : matchAutolink));
+export function parseCellInline(raw: string): Resolved<CellLeaf>[] {
+  return resolveInline(tokenize(raw));
 }
 
 interface ParsedLink {
@@ -600,12 +483,11 @@ interface ParsedLink {
 // depth 0 terminates the URL. Backslash-escaped chars are pass-through.
 // This unbreaks links like `[Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))`.
 //
-// The walk is bracket matching, so it records in `closeOf` every `(` it passes:
-// its matching `)`, or -1 when the walk ends (whitespace, `<`, `>` or the end of
-// the cell) with it still open. A destination opened at such a `(` is exactly
-// that `(`'s match — the walk from it is the same in-step walk (an escape pair
-// never straddles a `(` that follows `]`) — so a later opener whose `(` was
-// already passed is answered from `closeOf`, and the cell is walked once.
+// The walk is paren matching, so it records in `closeOf` (one map per
+// `tokenize` call) every `(` it passes: its matching `)`, or -1 when the walk
+// ends (whitespace, `<`, `>` or the end of the cell) with it still open. A
+// destination opened at such a `(` would repeat that same walk, so it is
+// answered from `closeOf` and many failed openers sharing one tail cost one walk.
 function parseLinkTail(
   raw: string,
   labelEnd: number,
@@ -781,8 +663,9 @@ function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): st
 }
 
 // A nested link label / image alt flattens by re-parsing its slice. Labels nest
-// (brackets match, see linkFinder), so this re-entry shares the walker's depth
-// budget: past MAX_INLINE_NESTING_DEPTH the slice stays inert literal source.
+// (an image may hold links and images, a link may hold images), so this
+// re-entry spends the walker's depth budget: past MAX_INLINE_NESTING_DEPTH the
+// slice stays inert literal source.
 function flattenNested(raw: string, span: Span, depth: number): string {
   const slice = raw.slice(span.from, span.to);
   return depth >= MAX_INLINE_NESTING_DEPTH
