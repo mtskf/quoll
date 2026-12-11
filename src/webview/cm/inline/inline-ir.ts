@@ -17,7 +17,8 @@
 //
 // The `tokenize` pass handles constructs that bind tighter than emphasis —
 // inline links `[text](url)`, images `![alt](url)`, autolinks `<url>`, inline
-// code `` `code` ``, and CommonMark §6.1 backslash escapes — and emits
+// code `` `code` ``, CommonMark §6.1 backslash escapes, and raw HTML tags (kept
+// as literal text) — and emits
 // emphasis `*`/`_` delimiter runs (with their §6.2 left/right-flanking flags)
 // for `resolveInline`, which runs the full CommonMark §6.4 delimiter-stack
 // algorithm (nesting, rule of 3, `***triple***` splitting).
@@ -173,6 +174,15 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
 // instead of searching the rest of the cell for a `>`.
 const AUTOLINK = /<[a-z][a-z0-9+.-]*:[^\s<>]+>/iy;
 
+// Raw HTML open / closing tag (CommonMark §6.6, commonmark.js's shapes). This
+// tokenizer does not render HTML: a tag is consumed as literal text, which is
+// what main showed. Consuming it as ONE unit is what keeps a `[` or `]` inside
+// an attribute value from acting as a link bracket. The unquoted-value class is
+// CommonMark's `[^"'=<>\`\x00-\x20]`, written as ranges so the regex holds no
+// control characters. Sticky, like AUTOLINK.
+const HTML_TAG =
+  /<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[!#-&(-;?-_a-\uffff]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>/y;
+
 // The full code point (1–2 UTF-16 units) immediately before / after a
 // delimiter run. Returning whole code points — not raw `raw[i]` units — keeps
 // an astral character adjacent to a run from being read as a lone surrogate,
@@ -237,8 +247,8 @@ function flanking(
 // with one link/image leaf. So labels nest, a `]` closes the innermost open
 // label, and the destination is skipped rather than scanned as label text. A
 // link deactivates every earlier link opener (links do not nest); an image does
-// not. Escapes, code spans and autolinks are matched first as atoms, so a `]`
-// inside them never reaches the stack.
+// not. Escapes, code spans, autolinks and raw HTML tags are matched first as
+// atoms, so a `[` or `]` inside them never reaches the stack.
 //
 // Output is Segment<CellLeaf>[] — a DOM-free IR. Each leaf carries its
 // boundary spans and the pre-computed URL-safety verdict; renderReadonly
@@ -449,6 +459,14 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
           span: { from: i, to: closeAngle + 1 },
         });
         i = closeAngle + 1;
+        continue;
+      }
+      // Raw HTML tag: literal text, consumed whole (see HTML_TAG).
+      HTML_TAG.lastIndex = i;
+      if (HTML_TAG.test(raw)) {
+        for (; i < HTML_TAG.lastIndex; i++) {
+          addChar(raw[i], i);
+        }
         continue;
       }
     }

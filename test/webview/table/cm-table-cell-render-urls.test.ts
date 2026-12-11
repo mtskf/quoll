@@ -180,6 +180,31 @@ describe("renderCellInline — the destination gate", () => {
     expect((nodes[0] as HTMLAnchorElement).getAttribute("href")).toBe("https://e.test/");
   });
 
+  // Raw HTML tags bind tighter than link brackets (CommonMark §6.6): a `[` in a
+  // tag's attribute is no opener. The tag still renders as literal source.
+  it("keeps an image whose alt holds an HTML tag with a `[` attribute", () => {
+    const nodes = renderCellInline('![<span title="[">cat</span>](https://e.test/p.png)');
+    expect(nodes).toHaveLength(1);
+    const img = nodes[0] as HTMLImageElement;
+    expect([img.src, img.alt]).toEqual(["https://e.test/p.png", '<span title="[">cat</span>']);
+  });
+
+  it("renders an HTML tag in cell text as literal source", () => {
+    const nodes = renderCellInline('a <span title="[">b</span> [c](https://e.test/)');
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      'a &lt;span title="["&gt;b&lt;/span&gt; <a href="https://e.test/" rel="noopener noreferrer">c</a>'
+    );
+  });
+
+  // `[a](b` never closes, but its walk already matched the inner `(`…`)`; the
+  // inner link is then answered from that memo and must get the same `)`.
+  it("links an inner destination answered by an earlier failed walk", () => {
+    const nodes = renderCellInline("[a](b[c](https://e.test/x(y)z)");
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      '[a](b<a href="https://e.test/x(y)z" rel="noopener noreferrer">c</a>'
+    );
+  });
+
   it("lets a code span that swallows the `](` win over the link ([a`](u)` -> code)", () => {
     const nodes = renderCellInline("[a`](https://e.test/)`");
     expect(html(nodes)).toBe("[a<code>](https://e.test/)</code>");
