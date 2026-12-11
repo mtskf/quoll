@@ -121,13 +121,14 @@ function literalSafeUrl(url: string): AllowlistedUrl | null {
   return safe.kind === "safe" ? safe.url : null;
 }
 
-// `mailto:` + an email autolink's address, its local part percent-encoded so a
-// `#`, `?`, `&` or `%` in it cannot split the recipient into a fragment or query
-// when the URL is parsed (the opener splits with `new URL`). The domain is
-// letters, digits, `-` and `.` only, so it needs no encoding.
+// `mailto:` + an email autolink's address. Only `#`, `?` and `%` in the local
+// part are percent-encoded: the minimum that keeps the parsed URL (the opener
+// splits with `new URL`) from cutting the recipient into a fragment or query.
+// Everything else stays raw, because the host's mailto handoff re-encodes `%`
+// (TODO REV-20261120-01) — encoding a plain `+` would change the recipient. The
+// domain is letters, digits, `-` and `.` only.
 function mailtoUrl(address: string): string {
-  const at = address.lastIndexOf("@");
-  return `mailto:${encodeURIComponent(address.slice(0, at))}${address.slice(at)}`;
+  return `mailto:${address.replace(/[#?%]/g, encodeURIComponent)}`;
 }
 
 // CommonMark "Unicode whitespace character": Unicode Zs (which includes the

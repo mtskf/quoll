@@ -171,7 +171,7 @@ describe("renderCellInline — the destination gate", () => {
   // GFM example 200 reaches the link text too: the cell's `\|` shows as `|`,
   // for an email or a URI autolink alike.
   it.each([
-    ["<a\\|b@example.com>", "mailto:a%7Cb@example.com", "a|b@example.com"],
+    ["<a\\|b@example.com>", "mailto:a|b@example.com", "a|b@example.com"],
     ["<https://e.test/a\\|b>", "https://e.test/a|b", "https://e.test/a|b"],
   ])("renders a cell autolink %s with its pipe unescaped", (raw, href, text) => {
     const [a] = renderCellInline(raw) as HTMLAnchorElement[];
@@ -179,9 +179,21 @@ describe("renderCellInline — the destination gate", () => {
     expect(a.textContent).toBe(text);
   });
 
+  // Only `#`, `?` and `%` are percent-encoded in the local part — the minimum
+  // that keeps a recipient from splitting into a fragment or query. Every other
+  // character stays raw: the host's mailto handoff re-encodes `%` (TODO
+  // REV-20261120-01), so encoding a plain `+` or `&` would change the recipient.
+  it.each(["a+b@example.com", "a&b=c@example.com"])(
+    "keeps an ordinary email local part raw in the mailto: href (%s)",
+    (address) => {
+      const [a] = renderCellInline(`<${address}>`) as HTMLAnchorElement[];
+      expect(a.getAttribute("href")).toBe(`mailto:${address}`);
+    }
+  );
+
   // The address is literal (commonmark.js): no character-reference decode may
-  // change the recipient, and URL delimiters in it are percent-encoded so a
-  // `#` or `?` cannot split the recipient off into a fragment or query.
+  // change the recipient, and a `#` in it is percent-encoded so it cannot split
+  // the recipient off into a fragment.
   it("keeps a reference-shaped email local part literal in the mailto: href", () => {
     const [a] = renderCellInline("<abc&#65@example.com>") as HTMLAnchorElement[];
     expect(a.textContent).toBe("abc&#65@example.com");
