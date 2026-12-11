@@ -23,6 +23,12 @@ export type ClipboardFlavours = {
   files?: FileItemSpec[];
 };
 
+/** `DataTransfer.getData` aliases from the HTML spec. */
+const LEGACY_FORMATS: Readonly<Record<string, string>> = {
+  text: "text/plain",
+  url: "text/uri-list",
+};
+
 /** A file item carrying a real File. */
 export const IMAGE_FILE: FileItemSpec[] = [{ type: "image/png" }];
 
@@ -69,14 +75,14 @@ export function makeClipboardData(data: ClipboardFlavours): {
 
   const files = fileItems.map((item) => item.getAsFile()).filter((f): f is File => !!f);
   return {
-    // Exact-type lookup only: the legacy aliases a real DataTransfer resolves
-    // ("Text" → text/plain, "URL" → text/uri-list) are NOT mapped. CM's builtin drop
-    // handler reads "Text", so it sees nothing here and declines a text-only drop;
-    // a real browser would resolve the alias and consume that drop instead. This is
-    // the canonical statement of that caveat — cm-image-paste.test.ts's text-only
-    // drop test rests on the `defaultPrevented === false` baseline it produces, so
-    // making this spec-accurate flips that baseline.
-    getData: (type: string) => store.get(type) ?? "",
+    // Resolves the legacy aliases a real DataTransfer does (format is lowercased;
+    // "text" → text/plain, "url" → text/uri-list). CM's builtin drop handler reads
+    // "Text", so without this a text-only drop would look empty and the test that
+    // pins its delegation to CodeMirror (cm-image-paste.test.ts) would be vacuous.
+    getData: (type: string) => {
+      const format = type.toLowerCase();
+      return store.get(LEGACY_FORMATS[format] ?? format) ?? "";
+    },
     // Cast at the boundary only: these doubles implement the three members the
     // production scans read (kind / type / getAsFile), not the whole interface.
     items: [...stringItems, ...fileItems] as unknown as DataTransferItem[],
