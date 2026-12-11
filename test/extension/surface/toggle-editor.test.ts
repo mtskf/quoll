@@ -160,9 +160,19 @@ describe("reverse swap gates", () => {
     await vi.waitFor(() => expect(execute).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(close).not.toHaveBeenCalled();
+    // What the open does to the tab model: Quoll becomes the active tab in the
+    // source group, and another split holds the same file as text. Only a source
+    // captured BEFORE the open still identifies the source group's text tab.
+    const uri = (editor as TextEditor).document.uri;
+    const sourceGroup = (source as { group: { viewColumn: number; tabs: unknown[] } }).group;
+    const quollTab = { input: new TabInputCustom(uri, "quoll.editMarkdown"), group: sourceGroup };
+    sourceGroup.tabs.push(quollTab);
+    const otherSplit: { viewColumn: number; tabs: unknown[] } = { viewColumn: 2, tabs: [] };
+    otherSplit.tabs.push({ input: new TabInputText(uri), group: otherSplit });
+    tabGroups.all = [otherSplit, sourceGroup];
+    tabGroups.activeTabGroup.activeTab = quollTab;
     settleOpen();
     await swap;
-    const uri = (editor as TextEditor).document.uri;
     expect(openWithCalls(execute)).toEqual([["vscode.openWith", uri, "quoll.editMarkdown"]]);
     expect(close).toHaveBeenCalledExactlyOnceWith(source, true);
   }
