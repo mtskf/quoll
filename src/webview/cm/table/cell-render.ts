@@ -266,22 +266,20 @@ function renderReadonly(
             // example 200), so only its `|` renders and its `\` is an opener,
             // as for an escape leaf. Each piece before an escape ends at that
             // escape; only the last piece's outer span reaches the closing fence.
+            // The scan stays inside the content, so a cell renders in linear time.
             const { from, to } = leaf.content;
-            let text = "";
-            let start = from;
-            for (let k = raw.indexOf("\\|", from); k !== -1 && k + 1 < to; ) {
+            const content = raw.slice(from, to);
+            let start = 0;
+            for (let k = content.indexOf("\\|"); k !== -1; k = content.indexOf("\\|", start)) {
               if (k > start) {
-                emitRun(ctx, start, k, k);
-                text += raw.slice(start, k);
+                emitRun(ctx, from + start, from + k, from + k);
               }
-              ctx.pendingOpen ??= k;
+              ctx.pendingOpen ??= from + k;
               start = k + 1; // the `|` renders verbatim with the next piece
-              k = raw.indexOf("\\|", start);
             }
-            emitRun(ctx, start, to, node.span.to);
-            text += raw.slice(start, to);
+            emitRun(ctx, from + start, to, node.span.to);
             const el = document.createElement("code");
-            el.textContent = text;
+            el.textContent = content.replaceAll("\\|", "|");
             out.push(el);
             break;
           }
@@ -327,7 +325,11 @@ function renderReadonly(
               ctx.sawSkipped = true;
               const el = document.createElement("img");
               el.src = src;
-              el.alt = commonMarkAltText(raw.slice(leaf.alt.from, leaf.alt.to));
+              // The cell's `\|` is a pipe before inline parsing (GFM example
+              // 200), inside a code span too — the block-image alt keeps it.
+              el.alt = commonMarkAltText(
+                raw.slice(leaf.alt.from, leaf.alt.to).replaceAll("\\|", "|")
+              );
               out.push(el);
             } else {
               renderInertSource(node.span);

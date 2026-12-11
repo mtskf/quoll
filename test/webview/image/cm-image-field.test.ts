@@ -270,6 +270,8 @@ describe("imageBlockField — alt extraction", () => {
   it.each([
     ["``one\ntwo``", "one two"],
     ["``\none\n``", "one"],
+    // Outside a table, `\|` in a code span is literal (a table cell unescapes it).
+    ["``a\\|b``", "a\\|b"],
   ])("CommonMark-normalizes a multi-line code span alt %j -> %j", (alt, expected) => {
     const view = mount(`![${alt}](https://x.test/a.png)\n`);
     try {

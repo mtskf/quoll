@@ -54,6 +54,7 @@ describe("renderCellInline — text, code spans and escapes", () => {
     // content is not all spaces.
     ["`` x ``", "<code>x</code>"],
     ["` a `", "<code>a</code>"],
+    ["``  x  ``", "<code> x </code>"],
     ["` a`", "<code> a</code>"],
     ["`  `", "<code>  </code>"],
     // An escaped backtick is not part of the opener run.

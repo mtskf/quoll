@@ -134,7 +134,8 @@ describe("parseCellInline losslessness", () => {
 
   // An unclosed backtick run must not rescan the rest of the cell per opener:
   // `\``x` repeated was quadratic after #606. 4x the input must stay well
-  // under the 16x a quadratic scan costs (linear ≈ 4x).
+  // under the 16x a quadratic scan costs (linear ≈ 4x). The inputs are large
+  // enough that full-suite load noise stays below the margin.
   it("tokenizes repeated unclosed backtick runs in linear time", () => {
     const sampleMs = (n: number): number => {
       const raw = "\\``x".repeat(n);
@@ -145,8 +146,8 @@ describe("parseCellInline losslessness", () => {
     let small = Number.POSITIVE_INFINITY;
     let large = Number.POSITIVE_INFINITY;
     for (let i = 0; i < 5; i++) {
-      small = Math.min(small, sampleMs(800));
-      large = Math.min(large, sampleMs(3200));
+      small = Math.min(small, sampleMs(3200));
+      large = Math.min(large, sampleMs(12800));
     }
     expect(large / small).toBeLessThan(8);
   }, 30_000);
