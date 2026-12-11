@@ -2,6 +2,14 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.97 — 2026-12-11
+
+### Fixed
+
+- The word count and reading time in the status bar no longer end a fenced code block early when it contains a shorter fence of the same kind.
+- In table cells and image alt text, a run of two or more backticks now shows as plain backticks instead of being split into a code span.
+- Copying a fenced code block that sits inside a quoted list now keeps the indentation a tab leaves after the list's margin.
+
 ## 0.1.96 — 2026-12-09
 
 ### Fixed
