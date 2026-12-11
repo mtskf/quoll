@@ -179,28 +179,30 @@ describe("renderCellInline — the destination gate", () => {
     expect(a.textContent).toBe(text);
   });
 
-  // Only `#`, `?` and `%` are percent-encoded in the local part — the minimum
-  // that keeps a recipient from splitting into a fragment or query. Every other
-  // character stays raw: the host's mailto handoff re-encodes `%` (TODO
-  // REV-20261120-01), so encoding a plain `+` or `&` would change the recipient.
+  // The mailto: href is `mailto:` + the literal address. An ordinary local part
+  // (`+`, `&`, `=`, …) survives the host's mailto handoff unchanged.
   it.each(["a+b@example.com", "a&b=c@example.com"])(
-    "keeps an ordinary email local part raw in the mailto: href (%s)",
+    "links an ordinary email local part verbatim (%s)",
     (address) => {
       const [a] = renderCellInline(`<${address}>`) as HTMLAnchorElement[];
       expect(a.getAttribute("href")).toBe(`mailto:${address}`);
+      const url = new URL(a.getAttribute("href") ?? "");
+      expect([url.search, url.hash, decodeURIComponent(url.pathname)]).toEqual(["", "", address]);
     }
   );
 
-  // The address is literal (commonmark.js): no character-reference decode may
-  // change the recipient, and a `#` in it is percent-encoded so it cannot split
-  // the recipient off into a fragment.
-  it("keeps a reference-shaped email local part literal in the mailto: href", () => {
-    const [a] = renderCellInline("<abc&#65@example.com>") as HTMLAnchorElement[];
-    expect(a.textContent).toBe("abc&#65@example.com");
-    const url = new URL(a.getAttribute("href") ?? "");
-    expect([url.protocol, url.search, url.hash]).toEqual(["mailto:", "", ""]);
-    expect(decodeURIComponent(url.pathname)).toBe("abc&#65@example.com");
-  });
+  // A local part with `#`, `?`, `%` or `/` cannot be delivered exactly: raw, the
+  // URL parser splits or normalizes it; percent-encoded, the host's mailto
+  // handoff encodes it again (TODO REV-20261120-01). So it renders as inert text
+  // rather than a link to the wrong recipient.
+  it.each(["abc&#65@example.com", "a?b@example.com", "a%41b@example.com", "/a/./b@example.com"])(
+    "renders an undeliverable email autolink <%s> as inert text",
+    (address) => {
+      const nodes = renderCellInline(`<${address}>`);
+      expect(nodes.some((n) => n instanceof HTMLAnchorElement)).toBe(false);
+      expect(nodes.map((n) => n.textContent).join("")).toBe(`<${address}>`);
+    }
+  );
 
   it("renders an email autolink <a@example.com> as a mailto: link", () => {
     const nodes = renderCellInline("<a@example.com>");

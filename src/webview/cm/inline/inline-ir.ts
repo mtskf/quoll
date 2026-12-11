@@ -31,7 +31,7 @@
 // block-image widget through the one shared function keeps the two render gates
 // from drifting. The one exception is an email autolink, whose destination is
 // a synthesized `mailto:` URL with a literal address: it takes the allowlist
-// gate (`renderSafeUrl`) alone, via literalSafeUrl. The URL-safety verdict is
+// gate (`renderSafeUrl`) alone, via mailtoSafeUrl. The URL-safety verdict is
 // computed here and carried in the IR leaf; renderReadonly (in cell-render.ts)
 // only reads it.
 
@@ -101,7 +101,7 @@ export const MAX_INLINE_NESTING_DEPTH = 100;
 
 // Single chokepoint for the decode → gate pipeline. Every raw Markdown link /
 // image / URI-autolink destination passes through here (an email autolink's
-// synthesized `mailto:` takes literalSafeUrl below), which routes to the SHARED
+// synthesized `mailto:` takes mailtoSafeUrl below), which routes to the SHARED
 // renderSafeMarkdownDestination so the table-cell render-gate cannot drift
 // from the block-image render-gate (image/image-field.ts): the same decode
 // (so `javascript&#58;…` / `javascript\:…` resolve to `javascript:…`) and the
@@ -111,24 +111,22 @@ function resolveDest(rawDest: string): AllowlistedUrl | null {
   return safe.kind === "safe" ? safe.url : null;
 }
 
-// The allowlist gate alone, for the one destination that is NOT raw Markdown:
-// an email autolink's synthesized `mailto:` URL (see mailtoUrl). Its address is
-// literal (commonmark.js), so the Markdown decode must not run — it would turn
-// `&#65` into `A` and change the recipient — and the matcher's character set
-// admits no scheme-changing text, so the same allowlist gate suffices.
-function literalSafeUrl(url: string): AllowlistedUrl | null {
-  const safe = renderSafeUrl(url);
+// The gate for the one destination that is NOT raw Markdown: an email
+// autolink's synthesized `mailto:` + address. The address is literal
+// (commonmark.js), so the Markdown decode must not run — it would turn `&#65`
+// into `A` — and the matcher's character set admits no scheme-changing text, so
+// the allowlist gate (`renderSafeUrl`) alone suffices. A live link exists only
+// when the href reaches the mail handler unchanged, which a `#`, `?`, `%` or `/`
+// in the address cannot: raw, `new URL` (the opener's split) cuts the recipient
+// into a fragment or query or normalizes `/./`; percent-encoded, the host's
+// mailto handoff encodes it again (TODO REV-20261120-01). Such an address
+// returns null and renders as inert text instead of linking the wrong recipient.
+function mailtoSafeUrl(address: string): AllowlistedUrl | null {
+  if (/[#?%/]/.test(address)) {
+    return null;
+  }
+  const safe = renderSafeUrl(`mailto:${address}`);
   return safe.kind === "safe" ? safe.url : null;
-}
-
-// `mailto:` + an email autolink's address. Only `#`, `?` and `%` in the local
-// part are percent-encoded: the minimum that keeps the parsed URL (the opener
-// splits with `new URL`) from cutting the recipient into a fragment or query.
-// Everything else stays raw, because the host's mailto handoff re-encodes `%`
-// (TODO REV-20261120-01) — encoding a plain `+` would change the recipient. The
-// domain is letters, digits, `-` and `.` only.
-function mailtoUrl(address: string): string {
-  return `mailto:${address.replace(/[#?%]/g, encodeURIComponent)}`;
 }
 
 // CommonMark "Unicode whitespace character": Unicode Zs (which includes the
@@ -542,9 +540,7 @@ function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
     const autolink = raw[i] === "<" ? autolinkAt(raw, i) : null;
     if (autolink !== null) {
       const closeAngle = autolink.close;
-      const safeUrl = autolink.email
-        ? literalSafeUrl(mailtoUrl(autolink.body))
-        : resolveDest(autolink.body);
+      const safeUrl = autolink.email ? mailtoSafeUrl(autolink.body) : resolveDest(autolink.body);
       flushText();
       segments.push({
         kind: "leaf",
