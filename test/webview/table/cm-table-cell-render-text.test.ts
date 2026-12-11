@@ -76,7 +76,7 @@ describe("renderCellInline — text, code spans and escapes", () => {
   // Each code span's search for `\|` must stay inside that span's content, or
   // many short spans before a late escape cost a suffix scan apiece (quadratic).
   // Wall-clock cannot separate the two (a suffix indexOf is too fast at testable
-  // sizes), so this counts the characters the `\|` searches could cover.
+  // sizes), so this counts the characters the `\|` searches examine.
   it("bounds the pipe-escape search work of many code spans to the cell length", () => {
     const raw = `${"`a` ".repeat(1000)}\`x\\|y\``;
     let work = 0;
@@ -86,10 +86,12 @@ describe("renderCellInline — text, code spans and escapes", () => {
       search: string,
       from?: number
     ): number {
+      const found = indexOf.call(this, search, from);
       if (search === "\\|") {
-        work += this.length - Math.max(0, from ?? 0);
+        // Characters this search examined, up to its match or the end.
+        work += (found === -1 ? this.length : found + 1) - Math.max(0, from ?? 0);
       }
-      return indexOf.call(this, search, from);
+      return found;
     });
     try {
       expect(html(renderCellInline(raw))).toContain("<code>x|y</code>");

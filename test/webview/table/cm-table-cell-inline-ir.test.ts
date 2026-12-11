@@ -12,7 +12,7 @@
 // (vitest.config.ts), so the pragma is not load-bearing today. It stays because
 // the module under test is one import away from the renderer that IS — the
 // first assertion that renders needs no pragma edit to work.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Resolved, Span } from "../../../src/webview/cm/inline/inline-emphasis.js";
 import type { CellLeaf } from "../../../src/webview/cm/inline/inline-ir.js";
@@ -133,24 +133,32 @@ describe("parseCellInline losslessness", () => {
   });
 
   // An unclosed backtick run must not rescan the rest of the cell per opener:
-  // `\``x` repeated was quadratic after #606. 4x the input must stay well
-  // under the 16x a quadratic scan costs (linear ≈ 4x). The inputs are large
-  // enough that full-suite load noise stays below the margin.
-  it("tokenizes repeated unclosed backtick runs in linear time", () => {
-    const sampleMs = (n: number): number => {
-      const raw = "\\``x".repeat(n);
-      const t0 = performance.now();
+  // `\``x` repeated was quadratic after #606. Wall-clock ratios are too noisy
+  // for CI (GC dominates at testable sizes), so this counts the characters the
+  // backtick searches examine and bounds them by the cell length.
+  it("tokenizes repeated unclosed backtick runs in linear search work", () => {
+    const raw = "\\``x".repeat(3200);
+    let work = 0;
+    const indexOf = String.prototype.indexOf;
+    const spy = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+      this: string,
+      search: string,
+      from?: number
+    ): number {
+      const found = indexOf.call(this, search, from);
+      if (search === "`") {
+        // Characters this search examined, up to its match or the end.
+        work += (found === -1 ? this.length : found + 1) - Math.max(0, from ?? 0);
+      }
+      return found;
+    });
+    try {
       parseCellInline(raw);
-      return performance.now() - t0;
-    };
-    let small = Number.POSITIVE_INFINITY;
-    let large = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 5; i++) {
-      small = Math.min(small, sampleMs(3200));
-      large = Math.min(large, sampleMs(12800));
+    } finally {
+      spy.mockRestore();
     }
-    expect(large / small).toBeLessThan(8);
-  }, 30_000);
+    expect(work).toBeLessThanOrEqual(2 * raw.length);
+  });
 
   it("pins text values and emphasis delimiter span/length/char invariants", () => {
     const raw = "pre **a *b* c** post";
