@@ -189,6 +189,34 @@ describe("renderCellInline — the destination gate", () => {
     expect([img.src, img.alt]).toEqual(["https://e.test/p.png", '<span title="[">cat</span>']);
   });
 
+  // A label's neighbours are its `[` and `]`, which are punctuation, so a
+  // delimiter run at either edge of an alt flanks against punctuation, not
+  // against whitespace. Each expected alt is commonmark.js 0.31.2's.
+  it.each([
+    ["![*.a**](https://e.test/p.png)", "*.a**"],
+    ["![**a.*](https://e.test/p.png)", "**a.*"],
+    ["![_.a__](https://e.test/p.png)", "_.a__"],
+    ["![[*.a\\]b**](u)](https://e.test/p.png)", "*.a]b**"],
+    ["![[**b\\]a.*](u)](https://e.test/p.png)", "**b]a.*"],
+  ])("flanks an alt's edge delimiter run against its bracket (%s)", (raw, alt) => {
+    const nodes = renderCellInline(raw);
+    expect(nodes).toHaveLength(1);
+    const img = nodes[0] as HTMLImageElement;
+    expect([img.src, img.alt]).toEqual(["https://e.test/p.png", alt]);
+  });
+
+  // A `]` with no destination pops its opener without forming a link, and a
+  // link formed inside it deactivated only the openers below itself — so the
+  // next top-level `[` is still a live opener.
+  it("keeps a link live after an unmatched bracket pair that holds a link", () => {
+    expect(
+      htmlWithoutTooltip(renderCellInline("[x [a](https://u.test/)] [b](https://v.test/)"))
+    ).toBe(
+      '[x <a href="https://u.test/" rel="noopener noreferrer">a</a>] ' +
+        '<a href="https://v.test/" rel="noopener noreferrer">b</a>'
+    );
+  });
+
   // Every raw HTML kind hides its brackets: comment, processing instruction,
   // CDATA, declaration.
   it.each(["<!-- [ -->", "<?x [ ?>", "<![CDATA[ [ ]]>", "<!X [ >"])(

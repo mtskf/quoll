@@ -112,8 +112,8 @@ function resolveDest(rawDest: string): AllowlistedUrl | null {
 // regular space U+0020) plus tab, LF, FF, CR. Deliberately NOT JS `\s`, which
 // also matches vertical tab (U+000B), BOM (U+FEFF), and Zl/Zp — none of which
 // CommonMark treats as whitespace (they would wrongly disqualify a flanking
-// run). String start/end count as whitespace (the " " sentinel from charAfter
-// / charBefore is in Zs).
+// run). A whole cell's start/end count as whitespace (CELL_EDGE, the " "
+// sentinel from charAfter / charBefore, is in Zs).
 function isWhitespace(ch: string): boolean {
   return ch === "\t" || ch === "\n" || ch === "\f" || ch === "\r" || /^\p{Zs}$/u.test(ch);
 }
@@ -228,11 +228,17 @@ function rawHtmlFinder(s: string): (i: number) => number {
 // The full code point (1–2 UTF-16 units) immediately before / after a
 // delimiter run. Returning whole code points — not raw `raw[i]` units — keeps
 // an astral character adjacent to a run from being read as a lone surrogate,
-// which `isPunct` / `isWhitespace` would misclassify. A space sentinel marks
-// the line boundary (start / end of input count as whitespace).
-function charBefore(s: string, i: number): string {
+// which `isPunct` / `isWhitespace` would misclassify. At the start / end of
+// the input they return `edge`, the character the parsed string is bounded by:
+// CELL_EDGE for a whole cell (a line boundary counts as whitespace), LABEL_EDGE
+// for a link label / image alt slice, whose real neighbours are its `[` and `]`
+// (punctuation) — so `![*.a**](u)` keeps its `*` runs literal.
+const CELL_EDGE = " ";
+const LABEL_EDGE = "]";
+type Edge = typeof CELL_EDGE | typeof LABEL_EDGE;
+function charBefore(s: string, i: number, edge: Edge): string {
   if (i <= 0) {
-    return " ";
+    return edge;
   }
   const low = s.charCodeAt(i - 1);
   if (low >= 0xdc00 && low <= 0xdfff && i >= 2) {
@@ -243,15 +249,15 @@ function charBefore(s: string, i: number): string {
   }
   return s[i - 1]; // BMP char, or a lone surrogate (classified as a regular char)
 }
-function charAfter(s: string, i: number): string {
+function charAfter(s: string, i: number, edge: Edge): string {
   if (i >= s.length) {
-    return " ";
+    return edge;
   }
   return String.fromCodePoint(s.codePointAt(i) as number);
 }
 
 // CommonMark delimiter-run flanking. `before`/`after` are the bounding code
-// points (a space sentinel at string start/end). The `_` branch enforces the
+// points (the `edge` sentinel at string start/end). The `_` branch enforces the
 // intraword-`_` restriction (§6.4): a `_` run can only open when it is not
 // right-flanking (or preceded by punctuation), and can only close when it is
 // not left-flanking (or followed by punctuation).
@@ -296,7 +302,7 @@ function flanking(
 // Output is Segment<CellLeaf>[] — a DOM-free IR. Each leaf carries its
 // boundary spans and the pre-computed URL-safety verdict; renderReadonly
 // drives the DOM from it without re-running the security gate.
-function tokenize(raw: string): Segment<CellLeaf>[] {
+function tokenize(raw: string, edge: Edge): Segment<CellLeaf>[] {
   const segments: Segment<CellLeaf>[] = [];
   let textStart = -1; // start of the current pending-text run (-1 = none)
   let textVal = "";
@@ -406,14 +412,18 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       continue;
     }
     // Emphasis delimiter run: `*` or `_`. Flanking is computed from the source
-    // characters bounding the run (string boundaries count as whitespace).
+    // characters bounding the run (a string boundary counts as `edge`).
     if (raw[i] === "*" || raw[i] === "_") {
       const ch = raw[i] as "*" | "_";
       let runEnd = i + 1;
       while (runEnd < raw.length && raw[runEnd] === ch) {
         runEnd++;
       }
-      const { canOpen, canClose } = flanking(ch, charBefore(raw, i), charAfter(raw, runEnd));
+      const { canOpen, canClose } = flanking(
+        ch,
+        charBefore(raw, i, edge),
+        charAfter(raw, runEnd, edge)
+      );
       flushText();
       segments.push({ kind: "delim", ch, span: { from: i, to: runEnd }, canOpen, canClose });
       i = runEnd;
@@ -430,7 +440,11 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     if (raw[i] === "~" || raw[i] === "=") {
       const ch = raw[i] as "~" | "=";
       if (raw[i + 1] === ch && raw[i + 2] !== ch) {
-        const { canOpen, canClose } = flanking("*", charBefore(raw, i), charAfter(raw, i + 2));
+        const { canOpen, canClose } = flanking(
+          "*",
+          charBefore(raw, i, edge),
+          charAfter(raw, i + 2, edge)
+        );
         flushText();
         segments.push({ kind: "delim", ch, span: { from: i, to: i + 2 }, canOpen, canClose });
         i += 2;
@@ -527,7 +541,13 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
 // whose ordered leaf spans partition `raw` exactly (guaranteed by the tokenizer
 // + resolveInline). PR2 uses this to map each span to a CodeMirror decoration.
 export function parseCellInline(raw: string): Resolved<CellLeaf>[] {
-  return resolveInline(tokenize(raw));
+  return resolveInline(tokenize(raw, CELL_EDGE));
+}
+
+// Parse a link label / image alt slice: the same parser, with the slice's two
+// edges standing for the label's `[` and `]` in delimiter flanking.
+function parseLabelInline(label: string): Resolved<CellLeaf>[] {
+  return resolveInline(tokenize(label, LABEL_EDGE));
 }
 
 interface ParsedLink {
@@ -619,7 +639,7 @@ function safeFromCodePoint(code: number, fallback: string): string {
 // CommonMark "string content" of the image label, NOT the raw source slice:
 // backslash escapes resolved, character/entity references decoded, and inline
 // formatting (emphasis, code, nested links/images, autolinks) flattened to its
-// text. We reuse the cell inline IR parser (`parseCellInline`) — the same
+// text. We reuse the cell inline IR parser (as `parseLabelInline`) — the same
 // CommonMark §6.4 emphasis engine the table widget uses — and walk the IR to a
 // string, rather than maintaining a second emphasis parser. Both the block
 // image widget (`image/image-field.ts`) and the table-cell `<img>` renderer
@@ -734,7 +754,7 @@ function flattenNested(raw: string, span: Span, depth: number): string {
   const slice = raw.slice(span.from, span.to);
   return depth >= MAX_INLINE_NESTING_DEPTH
     ? slice
-    : flattenInlineText(parseCellInline(slice), slice, depth + 1);
+    : flattenInlineText(parseLabelInline(slice), slice, depth + 1);
 }
 
 export function commonMarkAltText(raw: string): string {
@@ -749,7 +769,7 @@ export function commonMarkAltText(raw: string): string {
   // but ANY unforeseen throw must not blank the widget on seed — fall back to
   // the inert raw source, matching the module's fail-closed pattern.
   try {
-    return flattenInlineText(parseCellInline(raw), raw);
+    return flattenInlineText(parseLabelInline(raw), raw);
   } catch {
     return raw;
   }

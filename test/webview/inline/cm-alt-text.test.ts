@@ -81,6 +81,16 @@ describe("commonMarkAltText", () => {
     expect(commonMarkAltText("[a\\]b](https://e.test/)")).toBe("a]b");
   });
 
+  // The alt's neighbours are the image's `[` and `]` (punctuation), not
+  // whitespace: `*` before `.` is not left-flanking, so nothing pairs
+  // (commonmark.js gives the same for `![*.a**](u)` and its mirror).
+  it.each([
+    ["*.a**", "*.a**"],
+    ["**a.*", "**a.*"],
+  ])("flanks an edge delimiter run against the label bracket (%s)", (raw, alt) => {
+    expect(commonMarkAltText(raw)).toBe(alt);
+  });
+
   it("flattens emphasis around an entity together", () => {
     expect(commonMarkAltText("*a&amp;b*")).toBe("a&b");
   });
