@@ -75,6 +75,12 @@ describe("commonMarkAltText", () => {
     expect(commonMarkAltText("see [the *docs*](https://x.test)")).toBe("see the docs");
   });
 
+  // The shared label scan steps over an escaped `]`, so a nested link label in a
+  // block-image alt flattens to its text (commonmark.js gives `a]b` too).
+  it("flattens a nested link whose label holds an escaped `]` (a\\]b -> a]b)", () => {
+    expect(commonMarkAltText("[a\\]b](https://e.test/)")).toBe("a]b");
+  });
+
   it("flattens emphasis around an entity together", () => {
     expect(commonMarkAltText("*a&amp;b*")).toBe("a&b");
   });

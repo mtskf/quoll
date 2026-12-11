@@ -119,6 +119,13 @@ describe("renderCellInline — the destination gate", () => {
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a]b">');
   });
 
+  // An autolink binds tighter than link brackets too, so its backtick is not a
+  // code-span opener for the label scan (it would pair with the trailing one).
+  it("keeps an image whose alt holds an autolink with a backtick (![<…`>](url) `)", () => {
+    const nodes = renderCellInline("![<https://e.test/`>](https://e.test/p.png) `");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="https://e.test/`"> `');
+  });
+
   it("lets a code span that swallows the `](` win over the link ([a`](u)` -> code)", () => {
     const nodes = renderCellInline("[a`](https://e.test/)`");
     expect(html(nodes)).toBe("[a<code>](https://e.test/)</code>");

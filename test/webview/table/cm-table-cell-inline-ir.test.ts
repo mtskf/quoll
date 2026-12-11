@@ -206,7 +206,34 @@ describe("link/image label re-entry depth", () => {
     "[x `` ] ` ] `` [y](u)](v)",
     `${"![".repeat(50)}a${"](u)".repeat(50)}`,
     `${"[`]`".repeat(50)}${"](u)".repeat(50)}`,
+    "![<a:`>[x](u)`](v)",
+    "![<https://e.test/`>[x](u)`](https://e.test/p.png)",
+    "[<a:``>[<a:`>[x](u)`](u)``](v)",
   ];
+  // Every `[` opener scans for its label's `]`; a failed scan must not be
+  // repeated by each later opener (`[\]x` repeated was quadratic). Counted as
+  // the escape-eligibility tests run on `]`, one per escape per scan.
+  it("scans failed labels in linear work across many openers", () => {
+    const raw = "[\\]x".repeat(3200);
+    let work = 0;
+    const test = RegExp.prototype.test;
+    const spy = vi.spyOn(RegExp.prototype, "test").mockImplementation(function (
+      this: RegExp,
+      s: string
+    ): boolean {
+      if (s === "]") {
+        work++;
+      }
+      return test.call(this, s);
+    });
+    try {
+      parseCellInline(raw);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * 3200);
+  });
+
   it.each(inputs)("a label slice of %s parses to no link/image", (raw) => {
     const labels = walkLeaves(parseCellInline(raw)).flatMap(({ leaf }) =>
       leaf.kind === "link" ? [leaf.label] : leaf.kind === "image" ? [leaf.alt] : []

@@ -167,6 +167,57 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
   };
 }
 
+// Index of the `>` closing an autolink `<scheme:rest>` opened at `i` (a `<`),
+// or -1. Crude shape — scheme:rest with no whitespace or angle brackets. Shared
+// by `tokenize` and the label scan so both step over the same autolinks.
+function autolinkCloseAngle(s: string, i: number): number {
+  const close = s.indexOf(">", i + 1);
+  return close > i && /^[a-z][a-z0-9+.-]*:[^\s<>]+$/i.test(s.slice(i + 1, close)) ? close : -1;
+}
+
+// Link/image label closer: `find(from)` returns the index of the first `]` at
+// or after `from` that lies outside every code span, backslash escape and
+// autolink, or -1. Those bind tighter than link brackets (CommonMark §6.1, §6.3,
+// §6.5), so the scan steps over them exactly as `tokenize` does — sharing its
+// `findBacktick` closer lookup and `autolinkCloseAngle`. A code span or autolink
+// whose end lies past every `]` swallows the would-be link.
+//
+// IN STEP: `tokenize` only ever jumps over these same atoms (or single
+// characters / delimiter runs the scan walks through), so every position it
+// stands on is one this scan visits. Two consequences rest on that:
+//   - memo: a scan from any later in-step `from` below the last result follows
+//     the same path to the same `]` (or to the end), so it is answered without
+//     rescanning — many failed openers cost linear work in total, not quadratic;
+//   - `commonMarkAltText`'s depth ≤ 1 re-entry (see there).
+// Adding a construct to `tokenize` that jumps over a `]` the scan can see, or
+// lands mid-atom, breaks both — teach the scan the same jump.
+function labelCloserFinder(
+  s: string,
+  findBacktick: (length: number, from: number) => number
+): (from: number) => number {
+  let scannedTo = -1; // the last scan's `]`, or s.length when it found none
+  return (from) => {
+    if (from < scannedTo) {
+      return scannedTo === s.length ? -1 : scannedTo;
+    }
+    let j = from;
+    while (j < s.length && s[j] !== "]") {
+      if (s[j] === "\\" && ASCII_PUNCT.test(s[j + 1] ?? "")) {
+        j += 2;
+      } else if (s[j] === "`") {
+        const runEnd = backtickRunEnd(s, j);
+        const close = findBacktick(runEnd - j, runEnd);
+        j = close === -1 ? runEnd : close + (runEnd - j);
+      } else {
+        const closeAngle = s[j] === "<" ? autolinkCloseAngle(s, j) : -1;
+        j = closeAngle === -1 ? j + 1 : closeAngle + 1;
+      }
+    }
+    scannedTo = j;
+    return j < s.length ? j : -1;
+  };
+}
+
 // The full code point (1–2 UTF-16 units) immediately before / after a
 // delimiter run. Returning whole code points — not raw `raw[i]` units — keeps
 // an astral character adjacent to a run from being read as a lone surrogate,
@@ -252,6 +303,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
   };
 
   const findCloser = backtickCloserFinder(raw);
+  const findLabelClose = labelCloserFinder(raw, findCloser);
   let i = 0;
   while (i < raw.length) {
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
@@ -355,7 +407,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     }
     // Inline image: ![alt](url)
     if (raw[i] === "!" && raw[i + 1] === "[") {
-      const img = tryParseLink(raw, i + 1, findCloser);
+      const img = tryParseLink(raw, i + 1, findLabelClose);
       if (img !== null) {
         const safeUrl = resolveDest(img.url);
         // img.start = i+1 (the `[`), img.labelEnd = index of `]`,
@@ -389,7 +441,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     }
     // Inline link: [text](url)
     if (raw[i] === "[") {
-      const link = tryParseLink(raw, i, findCloser);
+      const link = tryParseLink(raw, i, findLabelClose);
       if (link !== null) {
         const safeUrl = resolveDest(link.url);
         const openBracket: Span = { from: i, to: i + 1 };
@@ -418,29 +470,23 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       }
     }
     // Autolink: <url>
-    if (raw[i] === "<") {
-      const closeAngle = raw.indexOf(">", i + 1);
-      if (closeAngle > i) {
-        const inside = raw.slice(i + 1, closeAngle);
-        // Crude autolink shape — scheme:rest with no whitespace.
-        if (/^[a-z][a-z0-9+.-]*:[^\s<>]+$/i.test(inside)) {
-          const safeUrl = resolveDest(inside);
-          flushText();
-          segments.push({
-            kind: "leaf",
-            leaf: {
-              kind: "autolink",
-              openAngle: { from: i, to: i + 1 },
-              content: { from: i + 1, to: closeAngle },
-              closeAngle: { from: closeAngle, to: closeAngle + 1 },
-              safeUrl,
-            },
-            span: { from: i, to: closeAngle + 1 },
-          });
-          i = closeAngle + 1;
-          continue;
-        }
-      }
+    const closeAngle = raw[i] === "<" ? autolinkCloseAngle(raw, i) : -1;
+    if (closeAngle !== -1) {
+      const safeUrl = resolveDest(raw.slice(i + 1, closeAngle));
+      flushText();
+      segments.push({
+        kind: "leaf",
+        leaf: {
+          kind: "autolink",
+          openAngle: { from: i, to: i + 1 },
+          content: { from: i + 1, to: closeAngle },
+          closeAngle: { from: closeAngle, to: closeAngle + 1 },
+          safeUrl,
+        },
+        span: { from: i, to: closeAngle + 1 },
+      });
+      i = closeAngle + 1;
+      continue;
     }
     addChar(raw[i], i);
     i++;
@@ -473,31 +519,17 @@ interface ParsedLink {
 // a `(` opens a depth that a `)` must close before the unescaped `)` at
 // depth 0 terminates the URL. Backslash-escaped chars are pass-through.
 // This unbreaks links like `[Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))`.
-// The label closes on the first `]` outside a code span or backslash escape:
-// both bind tighter than link brackets (CommonMark §6.1/§6.3), so the scan
-// steps over them exactly as `tokenize` would — sharing its `findCloser` — and
-// a code span whose closer lies past every `]` swallows the would-be link.
+// The label closes where `findLabelClose` (see labelCloserFinder) says.
 function tryParseLink(
   raw: string,
   start: number,
-  findCloser: (length: number, from: number) => number
+  findLabelClose: (from: number) => number
 ): ParsedLink | null {
   if (raw[start] !== "[") {
     return null;
   }
-  let labelEnd = start + 1;
-  while (labelEnd < raw.length && raw[labelEnd] !== "]") {
-    if (raw[labelEnd] === "\\" && ASCII_PUNCT.test(raw[labelEnd + 1] ?? "")) {
-      labelEnd += 2;
-    } else if (raw[labelEnd] === "`") {
-      const runEnd = backtickRunEnd(raw, labelEnd);
-      const close = findCloser(runEnd - labelEnd, runEnd);
-      labelEnd = close === -1 ? runEnd : close + (runEnd - labelEnd);
-    } else {
-      labelEnd++;
-    }
-  }
-  if (labelEnd >= raw.length) {
+  const labelEnd = findLabelClose(start + 1);
+  if (labelEnd < 0) {
     return null;
   }
   if (raw[labelEnd + 1] !== "(") {
@@ -673,10 +705,10 @@ export function commonMarkAltText(raw: string): string {
   }
   // The `flattenInlineText` link/image arms re-enter here on a nested label/alt
   // slice. That re-entry is depth ≤ 1 by construction, so it needs NO depth
-  // budget of its own: `tryParseLink` closes a label on the FIRST `]` outside a
-  // code span or backslash escape, so a label/alt slice holds `]` only inside
-  // those. Re-tokenizing the slice walks the same code spans and escapes (their
-  // closers lie inside the slice, and the scan from any inner `[` starts in step
+  // budget of its own: a label closes on the FIRST `]` outside a code span,
+  // backslash escape or autolink (labelCloserFinder), so a label/alt slice
+  // holds `]` only inside those. Re-tokenizing the slice walks the same atoms
+  // (their ends lie inside the slice, and the scan from any inner `[` is in step
   // with the outer one), so it finds no closing `]` and can never yield another
   // link/image leaf. Combined with the per-parse emphasis cap
   // (MAX_INLINE_NESTING_DEPTH), total stack depth is bounded. Pinned by the
