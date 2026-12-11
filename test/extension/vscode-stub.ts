@@ -107,6 +107,15 @@ export class TabInputText {
   constructor(public readonly uri: StubUri) {}
 }
 
+// toggle-editor.test.ts puts a diff tab in the active slot to pin that
+// `quoll.toggleEditor` never swaps a markdown diff side into Quoll.
+export class TabInputTextDiff {
+  constructor(
+    public readonly original: StubUri,
+    public readonly modified: StubUri
+  ) {}
+}
+
 // Capturable listener registry for onDidChangeActiveTextEditor, the one editor
 // event caret-handoff-wiring.test.ts needs to drive deterministically — no live
 // VS Code host. It constructs the real wiring (which registers via this) and
@@ -176,6 +185,9 @@ export const window = {
   tabGroups: {
     activeTabGroup: { activeTab: undefined as unknown },
     all: [] as unknown[],
+    // finalizeSurfaceSwap's real close step. Resolves true (closed);
+    // toggle-editor.test.ts spies on it to see which tab a swap closes.
+    close: (_tab: unknown, _preserveFocus?: boolean): Thenable<boolean> => Promise.resolve(true),
     onDidChangeTabs: (listener: TabChangeListener) => {
       stubTabChangeListeners.push(listener);
       return {
@@ -191,6 +203,10 @@ export const window = {
 };
 
 export const workspace = {
+  // finalizeSurfaceSwap's real openDoc. A clean doc, so a swap reaches the close
+  // step without saving (toggle-editor.test.ts's reverse-swap controls).
+  openTextDocument: (_uri: unknown): Thenable<{ isDirty: boolean }> =>
+    Promise.resolve({ isDirty: false }),
   fs: {
     isWritableFileSystem: (_scheme: string): boolean => true,
     // image-write-wiring's writeImage closure calls createDirectory (idempotent
