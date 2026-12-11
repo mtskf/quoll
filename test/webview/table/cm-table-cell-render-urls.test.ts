@@ -236,6 +236,16 @@ describe("renderCellInline — the destination gate", () => {
     expect(nodes.map((n) => n.textContent).join("")).toBe('<span title="a|b">');
   });
 
+  // Any other backslash in a whole cell's tag is literal: it is shown, not
+  // consumed as an escape.
+  it.each(['<span title="a\\*b">', '<span title="a\\]b">'])(
+    "keeps a non-pipe backslash inside a whole cell's HTML tag literal: %s",
+    (raw) => {
+      const nodes = renderCellInline(raw);
+      expect(nodes.map((n) => n.textContent).join("")).toBe(raw);
+    }
+  );
+
   // The pipe is the only escape raw HTML has. Any other backslash there is
   // literal, as in commonmark.js 0.31.2, so a `\]` neither ends the alt nor
   // loses its backslash.
