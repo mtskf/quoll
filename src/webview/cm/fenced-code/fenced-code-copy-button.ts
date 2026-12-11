@@ -85,7 +85,9 @@ function skipQuoteMark(c: Cursor): void {
 }
 
 /** On a list item's opening row: its marker, then 1–4 columns of gap (only 1
- *  when the gap is wider or nothing follows it). */
+ *  when the gap is wider or nothing follows it). An item opening on a blank row
+ *  still takes that 1 column, even past the line's end, so its content margin
+ *  is the marker's width + 1. */
 function skipListMarker(c: Cursor, item: SyntaxNode, lineFrom: number): void {
   const marker = item.firstChild;
   if (marker === null) {
@@ -96,7 +98,11 @@ function skipListMarker(c: Cursor, item: SyntaxNode, lineFrom: number): void {
   const after = { ...c };
   skipColumns(after, Number.POSITIVE_INFINITY);
   const gap = after.col - c.col;
-  skipColumns(c, gap >= 1 && gap <= 4 && after.i < c.text.length ? gap : 1);
+  const content = c.col + (gap >= 1 && gap <= 4 && after.i < c.text.length ? gap : 1);
+  skipColumns(c, content - c.col);
+  if (c.i === c.text.length) {
+    c.start = c.col = content;
+  }
 }
 
 /** Move past the containers `chain` (outermost first) on document line `n`, the
