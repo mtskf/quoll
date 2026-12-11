@@ -1460,10 +1460,17 @@ describe("host-session-core: settlementTransitionFailed (write-lock recovery)", 
   // Edit #2, stashed behind the in-flight apply. ONE literal: every test below
   // that needs a stash needs the same one, and the drop is what they differ on.
   const STASH = { content: "edit1+x", baseDocVersion: 5 };
-  // POST-DISPOSE the `disposed` transition has already cleared the lock, so
-  // these cases start lock-FREE — the one structural difference from `locked`.
-  const afterDispose = (over: Partial<HostSessionState> = {}) =>
-    base({ disposed: true, pendingApplyBaseVersion: null, ...over });
+  // POST-DISPOSE: built by running a lock-HELD state through the real `disposed`
+  // transition, so these cases start lock-FREE because that arm cleared the lock,
+  // not because a fixture said so. The target defaults to null (the no-target
+  // case); pass `inFlightContent` to give one.
+  const afterDispose = (over: Partial<HostSessionState> = {}) => {
+    const held = locked({ inFlightContent: null, ...over });
+    expect(isWriteLockHeld(held)).toBe(true);
+    const disposed = core.transition(held, { type: "disposed" }).state;
+    expect(isWriteLockHeld(disposed)).toBe(false);
+    return disposed;
+  };
   // The `message` of a `showError` / `logWarn` effect. A MISSING effect throws
   // here instead of reading as an empty string — which is what keeps the
   // `not.toContain` assertions below from passing vacuously on an absent one.

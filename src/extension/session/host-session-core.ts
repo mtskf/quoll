@@ -1172,7 +1172,9 @@ export function createHostSessionCore(context: HostSessionContext, deps: HostSes
         // replay buffer still holding the user's keystrokes. POST-DISPOSE the
         // `disposed` arm has already cleared the lock, so the branch DOES fire
         // and the epoch bumps — harmless there (the state is discarded and no
-        // Document goes out), and pinned by a test so this note cannot drift.
+        // Document goes out). Pinned in host-session-core.test.ts by "POST-DISPOSE
+        // the resync reads as a lock-free advance…", whose fixture reaches this
+        // arm through the real `disposed` transition, so this note cannot drift.
         // `null` ⇒ no resync at all (no fabricated version).
         const resynced =
           event.settledVersion !== null
