@@ -12,8 +12,8 @@
 // Living in a neutral `cm/inline/` module (rather than in table/) is what lets
 // image/image-field.ts reuse `commonMarkAltText` WITHOUT importing from table/,
 // dissolving the former table ⇄ image import cycle (the block-image widget and
-// the table cell renderer both parse inline alt/label text identically — the
-// table renderer first unescapes the cell's `\|`, see below).
+// the table cell renderer both parse inline alt/label text identically; only the
+// callers' block-level preprocessing differs, see below).
 //
 // The `tokenize` pass handles constructs that bind tighter than emphasis —
 // inline links `[text](url)`, images `![alt](url)`, autolinks `<url>`, inline
@@ -541,10 +541,11 @@ function safeFromCodePoint(code: number, fallback: string): string {
 // string, rather than maintaining a second emphasis parser. Both the block
 // image widget (`image/image-field.ts`) and the table-cell `<img>` renderer
 // call `commonMarkAltText`, so block-image and table-cell-image alt stay in
-// lockstep. The one input difference is GFM's: a table cell's `\|` is its pipe
-// before inline parsing (example 200), so table/cell-render.ts unescapes it in
-// the label before calling here — inside a code span or autolink too — while
-// the block image passes its label as written.
+// lockstep. Each caller first applies its own block-level preprocessing, the
+// part inline parsing never sees: table/cell-render.ts unescapes a cell's `\|`
+// to its pipe (GFM example 200 — inside a code span or autolink too), and
+// image/image-field.ts drops each paragraph continuation line's leading
+// indentation (CommonMark §4.8) from a multi-line label.
 
 // Character/entity decode for DISPLAY text (alt), distinct from the URL-gate
 // decoders: undecodable references stay LITERAL (NOT NUL) because alt is
