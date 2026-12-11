@@ -230,6 +230,24 @@ describe("renderCellInline — the destination gate", () => {
     expect(a.textContent).toBe("<https://e.test/a]b>");
   });
 
+  // A `]` belongs to the nearest open `[` (CommonMark §6.3): an outer `[` whose
+  // label scan meets another `[` leaves the closer to it, so the code span and
+  // the inner link both survive.
+  it("leaves a later link's closer to its own opener ([stray `]` [good](url))", () => {
+    const nodes = renderCellInline("[stray `]` [good](https://e.test/)");
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      '[stray <code>]</code> <a href="https://e.test/" rel="noopener noreferrer">good</a>'
+    );
+  });
+
+  // The allowlist gate trims its input, so a URI autolink body with trailing
+  // Unicode whitespace would open a different URL than it shows: inert instead.
+  it("renders a URI autolink ending in a no-break space as inert text", () => {
+    const nodes = renderCellInline("<https://e.test/a\u00a0>");
+    expect(nodes.some((n) => n instanceof HTMLAnchorElement)).toBe(false);
+    expect(nodes.map((n) => n.textContent).join("")).toBe("<https://e.test/a\u00a0>");
+  });
+
   it("lets a code span that swallows the `](` win over the link ([a`](u)` -> code)", () => {
     const nodes = renderCellInline("[a`](https://e.test/)`");
     expect(html(nodes)).toBe("[a<code>](https://e.test/)</code>");

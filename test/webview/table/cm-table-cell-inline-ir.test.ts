@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Resolved, Span } from "../../../src/webview/cm/inline/inline-emphasis.js";
 import type { CellLeaf } from "../../../src/webview/cm/inline/inline-ir.js";
-import { parseCellInline } from "../../../src/webview/cm/inline/inline-ir.js";
+import { commonMarkAltText, parseCellInline } from "../../../src/webview/cm/inline/inline-ir.js";
 
 // ── parseCellInline losslessness ─────────────────────────────────────────────
 
@@ -201,28 +201,33 @@ describe("parseCellInline losslessness", () => {
   });
 });
 
-// `commonMarkAltText` re-enters the parser on each link/image label slice
-// without a depth budget of its own. That is sound only while a label slice can
-// never itself parse to a link/image (re-entry depth <= 1): the label scan stops
-// at the first `]` outside a code span, escape or autolink, and re-parsing the
-// slice sees the same atoms, so it has no closing `]` left. A label scan
-// that balanced nested brackets would break this and must thread a budget.
-describe("link/image label re-entry depth", () => {
-  const inputs = [
-    "![`x]y`](https://e.test/p.png)",
-    "[[a](u)](v)",
-    "![![a](u)](v)",
-    "![[`]`](u)](v)",
-    "[`a]` [b](u) `c]`](v)",
-    "![a\\][b](u)](v)",
-    "[x `` ] ` ] `` [y](u)](v)",
-    `${"![".repeat(50)}a${"](u)".repeat(50)}`,
-    `${"[`]`".repeat(50)}${"](u)".repeat(50)}`,
-    "![<a:`>[x](u)`](v)",
-    "![<https://e.test/`>[x](u)`](https://e.test/p.png)",
-    "[<a:``>[<a:`>[x](u)`](u)``](v)",
-    "![<ab:``>[<a`b@e.co>[x](u)`](u)``](v)",
-  ];
+// Link/image brackets: a `]` belongs to the nearest open `[` (CommonMark §6.3),
+// so labels nest, while code spans, escapes and autolinks hide their brackets.
+// Nested labels re-enter the parser through the walker's depth budget.
+describe("link/image brackets", () => {
+  it.each([
+    ["![`x]y`](https://e.test/p.png)", "x]y"],
+    ["[![a](u)](v)", "a"],
+    ["[a [b] c](u)", "a [b] c"],
+    ["[stray `]` [good](u)", "[stray ] good"],
+    ["[<https://e.test/a]b>](u)", "https://e.test/a]b"],
+    ["![<a:`>[x](u)`](v)", "<a:>[x](u)"],
+  ])("flattens %s to %s", (raw, text) => {
+    expect(commonMarkAltText(raw)).toBe(text);
+  });
+
+  // 5000-deep nesting: the shared budget stops re-entry at
+  // MAX_INLINE_NESTING_DEPTH, so the result is the inert source of the deepest
+  // flattened level — not the whole-input fail-closed fallback a stack overflow
+  // would produce.
+  it("bounds nested label re-entry by the depth budget", () => {
+    const raw = `${"![".repeat(5000)}a${"](u)".repeat(5000)}`;
+    const text = commonMarkAltText(raw);
+    expect(text).not.toBe(raw);
+    expect(text.startsWith("![")).toBe(true);
+    expect(text.length).toBeLessThan(raw.length);
+  });
+
   // Every `[` opener scans for its label's `]`; a failed scan must not be
   // repeated by each later opener (`[\]x` repeated was quadratic). Counted as
   // the escape-eligibility tests run on `]`, one per escape per scan.
@@ -324,19 +329,6 @@ describe("link/image label re-entry depth", () => {
       spy.mockRestore();
     }
     expect(work).toBeLessThanOrEqual(2 * raw.length);
-  });
-
-  it.each(inputs)("a label slice of %s parses to no link/image", (raw) => {
-    const labels = walkLeaves(parseCellInline(raw)).flatMap(({ leaf }) =>
-      leaf.kind === "link" ? [leaf.label] : leaf.kind === "image" ? [leaf.alt] : []
-    );
-    expect(labels.length).toBeGreaterThan(0);
-    for (const label of labels) {
-      const nested = walkLeaves(parseCellInline(raw.slice(label.from, label.to)));
-      expect(nested.filter(({ leaf }) => leaf.kind === "link" || leaf.kind === "image")).toEqual(
-        []
-      );
-    }
   });
 });
 

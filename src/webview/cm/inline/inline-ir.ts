@@ -232,56 +232,59 @@ function autolinkMatcher(cellPipes: boolean): AutolinkMatch {
 const matchAutolink = autolinkMatcher(false);
 const matchCellAutolink = autolinkMatcher(true);
 
-// Inline link/image parser: `find(from)` parses `label](dest)` whose label
-// starts at `from` (just past the `[`), or returns null. The label closes on
-// the first `]` outside every code span, backslash escape and autolink: those
-// bind tighter than link brackets (CommonMark §6.1, §6.3, §6.5), so the scan
-// steps over them exactly as `tokenize` does — sharing its `findBacktick`
-// closer lookup and `autolinkAt`. A code span or autolink whose end
-// lies past every `]` swallows the would-be link. The destination is then
-// parsed by `parseLinkTail`, which depends only on that `]`.
+// Inline link/image parser: `find(open)` parses `[label](dest)` whose `[` is at
+// `open`, or returns null. A `]` belongs to the NEAREST open `[` (CommonMark
+// §6.3), so the label closes at `open`'s matching `]`: brackets nest, and a
+// label may hold a balanced `[…]` (a linked image `[![alt](src)](href)` among
+// them). Code spans, backslash escapes and autolinks bind tighter than link
+// brackets (§6.1, §6.3, §6.5), so the bracket walk steps over them exactly as
+// `tokenize` does — sharing its `findBacktick` closer lookup and `autolinkAt` —
+// and a code span or autolink whose end lies past every `]` swallows the
+// would-be link. The destination is then parsed by `parseLinkTail`.
 //
-// IN STEP: `tokenize` only ever jumps over these same atoms (or single
-// characters / delimiter runs the scan walks through), so every position it
-// stands on is one this scan visits. Two consequences rest on that:
-//   - memo: a scan from any later in-step `from` below the last `]` follows the
-//     same path to the same `]` (or to the end), so it gets the same result
-//     without rescanning the label or re-walking the destination — many failed
-//     openers sharing one `]` cost one scan, not one each. (A success moves
-//     `tokenize` past that `]`, so the memo is only ever hit by failures.)
-//     Openers with DISTINCT `](` share destination walks through
-//     `parseLinkTail`'s `closeOf` instead.
-//   - `commonMarkAltText`'s depth ≤ 1 re-entry (see there).
-// Adding a construct to `tokenize` that jumps over a `]` the scan can see, or
-// lands mid-atom, breaks both — teach the scan the same jump.
+// The walk is bracket matching, so it records in `closeOf` every `[` it passes:
+// its matching `]`, or -1 when the cell ends with it still open. IN STEP:
+// `tokenize` only ever jumps over these same atoms (or single characters /
+// delimiter runs the walk passes through), so every `[` it later stands on
+// inside a walked stretch is already in `closeOf` and is answered without a new
+// walk — each part of the cell is walked once. Adding a construct to `tokenize`
+// that jumps over a bracket the walk can see, or lands mid-atom, breaks this —
+// teach the walk the same jump.
 function linkFinder(
   s: string,
   findBacktick: (length: number, from: number) => number,
   autolinkAt: AutolinkMatch
-): (from: number) => ParsedLink | null {
-  let scannedTo = -1; // the last scan's `]`, or s.length when it found none
-  let last: ParsedLink | null = null;
-  const closeOf = new Map<number, number>(); // see parseLinkTail
-  return (from) => {
-    if (from < scannedTo) {
-      return last;
-    }
-    let j = from;
-    while (j < s.length && s[j] !== "]") {
-      if (s[j] === "\\" && ASCII_PUNCT.test(s[j + 1] ?? "")) {
-        j += 2;
-      } else if (s[j] === "`") {
-        const runEnd = backtickRunEnd(s, j);
-        const close = findBacktick(runEnd - j, runEnd);
-        j = close === -1 ? runEnd : close + (runEnd - j);
-      } else {
-        const autolink = s[j] === "<" ? autolinkAt(s, j) : null;
-        j = (autolink?.close ?? j) + 1;
+): (open: number) => ParsedLink | null {
+  const closeOf = new Map<number, number>();
+  const parenCloseOf = new Map<number, number>(); // see parseLinkTail
+  return (open) => {
+    let close = closeOf.get(open);
+    if (close === undefined) {
+      const opens = [open];
+      let j = open + 1;
+      while (j < s.length && opens.length > 0) {
+        if (s[j] === "\\" && ASCII_PUNCT.test(s[j + 1] ?? "")) {
+          j += 2;
+        } else if (s[j] === "`") {
+          const runEnd = backtickRunEnd(s, j);
+          const closer = findBacktick(runEnd - j, runEnd);
+          j = closer === -1 ? runEnd : closer + (runEnd - j);
+        } else {
+          if (s[j] === "[") {
+            opens.push(j);
+          } else if (s[j] === "]") {
+            closeOf.set(opens.pop() as number, j);
+          }
+          const autolink = s[j] === "<" ? autolinkAt(s, j) : null;
+          j = (autolink?.close ?? j) + 1;
+        }
       }
+      for (const o of opens) {
+        closeOf.set(o, -1);
+      }
+      close = closeOf.get(open) as number;
     }
-    scannedTo = j;
-    last = j < s.length ? parseLinkTail(s, j, closeOf) : null;
-    return last;
+    return close === -1 ? null : parseLinkTail(s, close, parenCloseOf);
   };
 }
 
@@ -474,7 +477,7 @@ function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
     }
     // Inline image: ![alt](url)
     if (raw[i] === "!" && raw[i + 1] === "[") {
-      const img = findLink(i + 2);
+      const img = findLink(i + 1);
       if (img !== null) {
         const safeUrl = resolveDest(img.url);
         // `[` at i+1, img.labelEnd = index of `]`, url from labelEnd+2,
@@ -508,7 +511,7 @@ function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
     }
     // Inline link: [text](url)
     if (raw[i] === "[") {
-      const link = findLink(i + 1);
+      const link = findLink(i);
       if (link !== null) {
         const safeUrl = resolveDest(link.url);
         const openBracket: Span = { from: i, to: i + 1 };
@@ -540,7 +543,14 @@ function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
     const autolink = raw[i] === "<" ? autolinkAt(raw, i) : null;
     if (autolink !== null) {
       const closeAngle = autolink.close;
-      const safeUrl = autolink.email ? mailtoSafeUrl(autolink.body) : resolveDest(autolink.body);
+      // The gate trims its input, so a body with edge whitespace (a trailing
+      // U+00A0, say) would open a URL other than the one shown: inert instead.
+      let safeUrl: AllowlistedUrl | null = null;
+      if (autolink.email) {
+        safeUrl = mailtoSafeUrl(autolink.body);
+      } else if (autolink.body.trim() === autolink.body) {
+        safeUrl = resolveDest(autolink.body);
+      }
       flushText();
       segments.push({
         kind: "leaf",
@@ -750,10 +760,10 @@ function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): st
             out += raw.slice(leaf.content.from, leaf.content.to).replace(/\r\n|[\r\n]/g, " ");
             break;
           case "link":
-            out += commonMarkAltText(raw.slice(leaf.label.from, leaf.label.to));
+            out += flattenNested(raw, leaf.label, depth);
             break;
           case "image":
-            out += commonMarkAltText(raw.slice(leaf.alt.from, leaf.alt.to));
+            out += flattenNested(raw, leaf.alt, depth);
             break;
           case "autolink":
             out += raw.slice(leaf.content.from, leaf.content.to);
@@ -770,22 +780,23 @@ function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): st
   return out;
 }
 
+// A nested link label / image alt flattens by re-parsing its slice. Labels nest
+// (brackets match, see linkFinder), so this re-entry shares the walker's depth
+// budget: past MAX_INLINE_NESTING_DEPTH the slice stays inert literal source.
+function flattenNested(raw: string, span: Span, depth: number): string {
+  const slice = raw.slice(span.from, span.to);
+  return depth >= MAX_INLINE_NESTING_DEPTH
+    ? slice
+    : flattenInlineText(parseCellInline(slice), slice, depth + 1);
+}
+
 export function commonMarkAltText(raw: string): string {
   if (raw === "") {
     return "";
   }
-  // The `flattenInlineText` link/image arms re-enter here on a nested label/alt
-  // slice. That re-entry is depth ≤ 1 by construction, so it needs NO depth
-  // budget of its own: a label closes on the FIRST `]` outside a code span,
-  // backslash escape or autolink (linkFinder), so a label/alt slice
-  // holds `]` only inside those. Re-tokenizing the slice walks the same atoms
-  // (their ends lie inside the slice, and the scan from any inner `[` is in step
-  // with the outer one), so it finds no closing `]` and can never yield another
-  // link/image leaf. Combined with the per-parse emphasis cap
-  // (MAX_INLINE_NESTING_DEPTH), total stack depth is bounded. Pinned by the
-  // "link/image label re-entry depth" suite (cm-table-cell-inline-ir.test.ts).
-  // NOTE: a nested-label parser that balances brackets would break this
-  // invariant — thread a shared depth budget through this re-entry then.
+  // Nested labels / alts re-enter the parser through flattenNested, which shares
+  // the walker's MAX_INLINE_NESTING_DEPTH budget with emphasis nesting, so the
+  // total stack depth is bounded however deeply brackets nest.
   //
   // Defense in depth: the parser is bounded (iterative build + capped walker),
   // but ANY unforeseen throw must not blank the widget on seed — fall back to
