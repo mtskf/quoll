@@ -116,9 +116,8 @@ export class TabInputTextDiff {
   ) {}
 }
 
-// Capturable listener registry for onDidChangeActiveTextEditor, the one editor
-// event caret-handoff-wiring.test.ts needs to drive deterministically — no live
-// VS Code host. It constructs the real wiring (which registers via this) and
+// Capturable listener registry for onDidChangeActiveTextEditor, which
+// caret-handoff-wiring.test.ts drives deterministically — no live VS Code host. It constructs the real wiring (which registers via this) and
 // then fires a synthetic activation through `fireActiveTextEditor` to drive
 // `activeEditorSub`. `resetStubEditorListeners` clears it between tests so a
 // torn-down wiring's stale listener never leaks across cases. Additive + inert
