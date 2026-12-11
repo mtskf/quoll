@@ -98,7 +98,10 @@ function buildImageBlock(state: EditorState, node: SyntaxNodeRef): BuiltBlock<Im
   const gap = state.sliceDoc(node.from + 2, urlNode.from);
   const parenIdx = gap.lastIndexOf("(");
   const bracketIdx = parenIdx >= 0 ? gap.lastIndexOf("]", parenIdx) : gap.lastIndexOf("]");
-  const altRaw = bracketIdx >= 0 ? gap.slice(0, bracketIdx) : "";
+  // A paragraph drops each continuation line's leading indentation before
+  // inline parsing (CommonMark §4.8), so a multi-line label does too.
+  const altRaw =
+    bracketIdx >= 0 ? gap.slice(0, bracketIdx).replace(/(\r\n|\r|\n)[ \t]+/g, "$1") : "";
   const alt = commonMarkAltText(altRaw);
   return { from: startLine.from, to: endLine.to, block: { alt, safeUrl, imgText } };
 }

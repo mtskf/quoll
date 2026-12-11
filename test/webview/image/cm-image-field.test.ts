@@ -270,6 +270,8 @@ describe("imageBlockField — alt extraction", () => {
   it.each([
     ["``one\ntwo``", "one two"],
     ["``\none\n``", "one"],
+    // A paragraph continuation line's indentation is not label text.
+    ["``one\n  two``", "one two"],
     // Outside a table, `\|` in a code span is literal (a table cell unescapes it).
     ["``a\\|b``", "a\\|b"],
   ])("CommonMark-normalizes a multi-line code span alt %j -> %j", (alt, expected) => {

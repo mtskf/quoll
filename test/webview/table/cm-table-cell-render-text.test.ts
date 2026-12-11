@@ -8,7 +8,7 @@
 // `a|b`, below as a single text node. A renderer that emitted three nodes whose
 // text happened to concatenate to `a|b` would satisfy the first and fail the
 // second, which is why the two live together.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderCellInline } from "../../../src/webview/cm/table/cell-render.js";
 import { html, htmlWithoutTooltip } from "./helpers/cell-render-fixtures.js";
@@ -71,6 +71,32 @@ describe("renderCellInline — text, code spans and escapes", () => {
     ["`\\|\\|`", "<code>||</code>"],
   ])("renders the pipe escape in code span %s as |", (raw, expected) => {
     expect(html(renderCellInline(raw))).toBe(expected);
+  });
+
+  // Each code span's search for `\|` must stay inside that span's content, or
+  // many short spans before a late escape cost a suffix scan apiece (quadratic).
+  // Wall-clock cannot separate the two (a suffix indexOf is too fast at testable
+  // sizes), so this counts the characters the `\|` searches could cover.
+  it("bounds the pipe-escape search work of many code spans to the cell length", () => {
+    const raw = `${"`a` ".repeat(1000)}\`x\\|y\``;
+    let work = 0;
+    const indexOf = String.prototype.indexOf;
+    const spy = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+      this: string,
+      search: string,
+      from?: number
+    ): number {
+      if (search === "\\|") {
+        work += this.length - Math.max(0, from ?? 0);
+      }
+      return indexOf.call(this, search, from);
+    });
+    try {
+      expect(html(renderCellInline(raw))).toContain("<code>x|y</code>");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * raw.length);
   });
 
   it("decodes escaped pipe `\\|` to a literal `|` in text", () => {
