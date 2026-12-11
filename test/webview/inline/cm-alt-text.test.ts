@@ -82,7 +82,11 @@ describe("commonMarkAltText", () => {
   });
 
   // The alt's neighbours are the image's `[` and `]` (punctuation), not
-  // whitespace: `*` before `.` is not left-flanking, so nothing pairs
+  // whitespace, so the edge `*` sits between two punctuation characters and
+  // is both left- and right-flanking: it can open and close. The rule of
+  // three (CommonMark 6.4 rules 9/10) then blocks pairing it with the `**`
+  // run, as the lengths sum to 3 and neither is a multiple of 3. The mirror
+  // row is the same with the dual-flanking `*` as the closer
   // (commonmark.js gives the same for `![*.a**](u)` and its mirror).
   it.each([
     ["*.a**", "*.a**"],
