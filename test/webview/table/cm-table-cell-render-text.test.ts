@@ -30,34 +30,33 @@ describe("renderCellInline — text, code spans and escapes", () => {
     expect(html(nodes)).toBe("use <code>git diff</code>");
   });
 
-  // CommonMark §6.1: a multi-backtick opener with no matching closing run
-  // renders literally. The C6b scope is single-backtick spans only; the
-  // pre-fix code greedily paired the first two backticks of `` `` `` and
-  // emitted an empty `<code></code>`. Multi-backtick code spans + CommonMark
-  // code normalization are deferred out of C6c scope — multi-backtick runs
-  // fall through to literal text indefinitely until that scope lands.
-  it("renders a double-backtick `` `` `` sequence as literal text (no empty <code>)", () => {
-    expect(html(renderCellInline("``"))).toBe("``");
-    expect(html(renderCellInline("a `` b"))).toBe("a `` b");
-  });
-
-  // A run of 2+ backticks stays literal as a WHOLE run: the tokenizer must not
-  // peel one backtick off it and open a single-backtick span on the remainder.
-  it.each(["``x``", "``a`b``", "`` x ``"])(
-    "renders the multi-backtick run in %s as literal text (no <code>)",
-    (raw) => {
-      expect(html(renderCellInline(raw))).toBe(raw);
-    }
-  );
-
-  // A single-backtick opener closes only on a run of exactly one backtick
-  // (CommonMark §6.1). A `` run is not a closer, so it stays literal too.
-  it("does not close a single-backtick span on a double-backtick run (`a``)", () => {
-    expect(html(renderCellInline("`a``"))).toBe("`a``");
-  });
-
-  it("skips a double-backtick run to reach the single-backtick closer (`a``b`)", () => {
-    expect(html(renderCellInline("`a``b`"))).toBe("<code>a``b</code>");
+  // CommonMark §6.1 code spans. Every expected render below is what
+  // commonmark.js 0.31.2 produces for the same source: a span opens on a
+  // backtick run of ANY length and closes only on the next run of exactly the
+  // same length; a run with no such closer is literal text as a whole.
+  it.each([
+    // An unmatched run stays literal — no empty <code>.
+    ["``", "``"],
+    ["a `` b", "a `` b"],
+    ["`a``", "`a``"],
+    // A run of a different length is not a closer; it is span content.
+    ["`a``b`", "<code>a``b</code>"],
+    ["``a`b``", "<code>a`b</code>"],
+    ["``x``` y``", "<code>x``` y</code>"],
+    // Multi-backtick spans own their content: no emphasis, image or nested code.
+    ["``x``", "<code>x</code>"],
+    ["``*x*``", "<code>*x*</code>"],
+    ["`` `a` ``", "<code>`a`</code>"],
+    ["``![a](https://example.com/p.png)``", "<code>![a](https://example.com/p.png)</code>"],
+    // One leading + trailing space is stripped when both are present and the
+    // content is not all spaces.
+    ["`` x ``", "<code>x</code>"],
+    ["` a`", "<code> a</code>"],
+    ["`  `", "<code>  </code>"],
+    // An escaped backtick is not part of the opener run.
+    ["\\```x``", "`<code>x</code>"],
+  ])("renders %s as commonmark.js does", (raw, expected) => {
+    expect(html(renderCellInline(raw))).toBe(expected);
   });
 
   it("decodes escaped pipe `\\|` to a literal `|` in text", () => {

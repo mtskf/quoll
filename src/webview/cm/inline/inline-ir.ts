@@ -135,18 +135,30 @@ function backtickRunEnd(s: string, start: number): number {
   return end;
 }
 
-// Index of the first backtick run of length exactly one at or after `from`,
-// or -1. Longer runs are skipped whole — they cannot close a 1-backtick span.
-function findSingleBacktick(s: string, from: number): number {
-  let i = s.indexOf("`", from);
-  while (i !== -1) {
+// CommonMark §6.1 closer lookup: `find(length, from)` returns the start of the
+// first backtick run of exactly `length` at or after `from`, or -1. Every
+// maximal run is indexed once, grouped by length; the tokenizer meets openers
+// left to right, so each length's cursor only moves forward and the whole cell
+// scans in linear time (an unclosed opener must not rescan the rest of the cell).
+function backtickCloserFinder(s: string): (length: number, from: number) => number {
+  const runsByLength = new Map<number, number[]>();
+  for (let i = s.indexOf("`"); i !== -1; ) {
     const end = backtickRunEnd(s, i);
-    if (end - i === 1) {
-      return i;
-    }
+    const starts = runsByLength.get(end - i) ?? [];
+    starts.push(i);
+    runsByLength.set(end - i, starts);
     i = s.indexOf("`", end);
   }
-  return -1;
+  const cursors = new Map<number, number>();
+  return (length, from) => {
+    const starts = runsByLength.get(length) ?? [];
+    let k = cursors.get(length) ?? 0;
+    while (k < starts.length && starts[k] < from) {
+      k++;
+    }
+    cursors.set(length, k);
+    return k < starts.length ? starts[k] : -1;
+  };
 }
 
 // The full code point (1–2 UTF-16 units) immediately before / after a
@@ -233,6 +245,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     textVal += ch;
   };
 
+  const findCloser = backtickCloserFinder(raw);
   let i = 0;
   while (i < raw.length) {
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
@@ -263,36 +276,41 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       }
       continue;
     }
-    // Inline code: `…` (single-backtick run only for this slice; multi-backtick
-    // code spans + CommonMark code normalization are deferred out of C6c scope).
-    // A run of 2+ backticks is literal text as a WHOLE run — consuming it here
-    // keeps its tail from opening a single-backtick span. A single-backtick
-    // opener closes only on a run of exactly one backtick (CommonMark §6.1).
+    // Code span — CommonMark §6.1. A backtick run of any length opens; it
+    // closes on the next run of exactly the same length (backslashes inside
+    // are literal, so the raw run index is the right closer set). With no
+    // closer the WHOLE run is literal — peeling one backtick off it would let
+    // its tail open a shorter span. One space each side is stripped when both
+    // are present and the content is not all spaces; the stripped spaces join
+    // the fences so every consumer reads the CommonMark content.
     if (raw[i] === "`") {
       const runEnd = backtickRunEnd(raw, i);
-      if (runEnd - i > 1) {
+      const close = findCloser(runEnd - i, runEnd);
+      if (close === -1) {
         for (let k = i; k < runEnd; k++) {
           addChar("`", k);
         }
         i = runEnd;
         continue;
       }
-      const closeBacktick = findSingleBacktick(raw, runEnd);
-      if (closeBacktick !== -1) {
-        flushText();
-        segments.push({
-          kind: "leaf",
-          leaf: {
-            kind: "code",
-            openFence: { from: i, to: i + 1 },
-            content: { from: i + 1, to: closeBacktick },
-            closeFence: { from: closeBacktick, to: closeBacktick + 1 },
-          },
-          span: { from: i, to: closeBacktick + 1 },
-        });
-        i = closeBacktick + 1;
-        continue;
-      }
+      const closeEnd = close + (runEnd - i);
+      const strip =
+        raw[runEnd] === " " && raw[close - 1] === " " && /[^ ]/.test(raw.slice(runEnd, close))
+          ? 1
+          : 0;
+      flushText();
+      segments.push({
+        kind: "leaf",
+        leaf: {
+          kind: "code",
+          openFence: { from: i, to: runEnd + strip },
+          content: { from: runEnd + strip, to: close - strip },
+          closeFence: { from: close - strip, to: closeEnd },
+        },
+        span: { from: i, to: closeEnd },
+      });
+      i = closeEnd;
+      continue;
     }
     // Emphasis delimiter run: `*` or `_`. Flanking is computed from the source
     // characters bounding the run (string boundaries count as whitespace).

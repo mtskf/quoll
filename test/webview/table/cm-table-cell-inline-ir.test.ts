@@ -56,6 +56,10 @@ describe("parseCellInline losslessness", () => {
     "==x==",
     "~~*x*~~",
     "a ~~b~~ ==c== d",
+    "``x``",
+    "`` `a` ``",
+    "\\```x``",
+    "``a",
   ];
   for (const raw of corpus) {
     it(`partitions ${JSON.stringify(raw)} into ordered leaves that reconstruct the source`, () => {
@@ -93,6 +97,7 @@ describe("parseCellInline losslessness", () => {
     const samples: Array<{ raw: string; kind: CellLeaf["kind"] }> = [
       { raw: "a\\|b", kind: "escape" },
       { raw: "`code`", kind: "code" },
+      { raw: "`` `a` ``", kind: "code" },
       { raw: "see [docs](https://example.com)", kind: "link" },
       { raw: "![alt](https://x.test/i.png)", kind: "image" },
       { raw: "<https://x.test>", kind: "autolink" },
@@ -113,6 +118,38 @@ describe("parseCellInline losslessness", () => {
       expect(cursor).toBe(matching[0].span.to);
     }
   });
+
+  // The stripped space of `` `` `a` `` `` is fence, not content, so every
+  // consumer (render, alt text, source map) sees the CommonMark content.
+  it("folds the stripped padding space of a code span into its fences", () => {
+    const raw = "`` `a` ``";
+    const [code] = walkLeaves(parseCellInline(raw));
+    if (code.leaf.kind !== "code") {
+      throw new Error("expected code leaf");
+    }
+    expect(raw.slice(code.leaf.openFence.from, code.leaf.openFence.to)).toBe("`` ");
+    expect(raw.slice(code.leaf.content.from, code.leaf.content.to)).toBe("`a`");
+    expect(raw.slice(code.leaf.closeFence.from, code.leaf.closeFence.to)).toBe(" ``");
+  });
+
+  // An unclosed backtick run must not rescan the rest of the cell per opener:
+  // `\``x` repeated was quadratic after #606. 4x the input must stay well
+  // under the 16x a quadratic scan costs (linear ≈ 4x).
+  it("tokenizes repeated unclosed backtick runs in linear time", () => {
+    const sampleMs = (n: number): number => {
+      const raw = "\\``x".repeat(n);
+      const t0 = performance.now();
+      parseCellInline(raw);
+      return performance.now() - t0;
+    };
+    let small = Number.POSITIVE_INFINITY;
+    let large = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 5; i++) {
+      small = Math.min(small, sampleMs(800));
+      large = Math.min(large, sampleMs(3200));
+    }
+    expect(large / small).toBeLessThan(8);
+  }, 30_000);
 
   it("pins text values and emphasis delimiter span/length/char invariants", () => {
     const raw = "pre **a *b* c** post";
