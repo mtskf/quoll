@@ -236,10 +236,10 @@ describe("caret-handoff wiring: applyCaretToTextEditor never throws", () => {
   });
 });
 
-// selectionSub defines the caret a text→Quoll switch carries. Only a selection
-// change in the ACTIVE editor showing THIS document, while the panel is alive,
-// may move it — anything else must leave getCaret() (what the switch reads)
-// untouched.
+// selectionSub tracks the caret that the panel's inactive→active edge
+// (viewStateSub) posts back into Quoll. Only a selection change in the ACTIVE
+// editor showing THIS document, while the panel is alive, may move it. The
+// tests observe the tracked caret through getCaret().
 describe("caret-handoff wiring: selectionSub filters", () => {
   let disposed = false;
   let activeEditor: unknown;
@@ -311,5 +311,22 @@ describe("caret-handoff wiring: selectionSub filters", () => {
     disposed = true;
     selectAt(editor, 2, 4);
     expect(wiring.getCaret()).toEqual({ line: 1, character: 1 });
+  });
+
+  it("stops tracking after wiring.dispose() and after a stub reset (listener lifecycle)", () => {
+    // Pins the stub registry itself: dispose and reset must really drop the
+    // selection listener, or a torn-down wiring could leak into later cases.
+    const editor = editorFor(DOC_URI);
+    activeEditor = editor;
+
+    const disposedWiring = makeTrackedWiring();
+    disposedWiring.dispose();
+    selectAt(editor, 2, 4);
+    expect(disposedWiring.getCaret()).toEqual({ line: 1, character: 1 });
+
+    const resetWiring = makeTrackedWiring();
+    resetStubEditorListeners();
+    selectAt(editor, 2, 4);
+    expect(resetWiring.getCaret()).toEqual({ line: 1, character: 1 });
   });
 });

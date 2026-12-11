@@ -151,20 +151,28 @@ describe("createContextHandoffWiring: reveal cleanup tab identity", () => {
   }
 
   // Decoys that differ from this document's tabs in exactly one field.
-  const otherViewTypeTab = {
-    input: new TabInputCustom(uri(DOC), "other.viewType"),
-    isActive: false,
-  };
-  const otherUriCustomTab = { input: new TabInputCustom(uri(OTHER), VIEW_TYPE), isActive: false };
-  const otherUriTextTab = { input: new TabInputText(uri(OTHER)), isActive: true };
-  const decoyGroup = {
-    viewColumn: 1,
-    isActive: true,
-    tabs: [otherViewTypeTab, otherUriCustomTab, otherUriTextTab],
-  };
+  // A fresh group per test: one case mutates activation mid-poll.
+  function decoyGroup(...extraTabs: unknown[]) {
+    return {
+      viewColumn: 1,
+      isActive: true,
+      tabs: [
+        { input: new TabInputCustom(uri(DOC), "other.viewType"), isActive: false },
+        { input: new TabInputCustom(uri(OTHER), VIEW_TYPE), isActive: false },
+        { input: new TabInputText(uri(OTHER)), isActive: true },
+        ...extraTabs,
+      ],
+    };
+  }
+
+  function quollGroup() {
+    const tab = { input: new TabInputCustom(uri(DOC), VIEW_TYPE), isActive: false };
+    return { viewColumn: 2, isActive: false, tabs: [tab], tab };
+  }
 
   // The decoy group appears DURING the reveal, i.e. after the pre-reveal
-  // snapshot, so a miscounted text tab would land in the close delta.
+  // snapshot, so every text tab in it is a close candidate — only this
+  // document's may be picked.
   function revealAdds(group: unknown, before: unknown[] = []): void {
     window.tabGroups.all = before;
     vi.spyOn(window, "showTextDocument").mockImplementation(async () => {
@@ -173,36 +181,52 @@ describe("createContextHandoffWiring: reveal cleanup tab identity", () => {
     });
   }
 
-  it("neither closes nor reopens anything when only other-viewType / other-uri tabs exist", async () => {
-    revealAdds(decoyGroup);
+  it("closes only this document's reveal-opened text tab and reopens nothing", async () => {
+    const docTextTab = { input: new TabInputText(uri(DOC)), isActive: false };
+    revealAdds(decoyGroup(docTextTab));
     handOff();
     await vi.runAllTimersAsync();
 
-    expect(closeSpy).not.toHaveBeenCalled();
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(closeSpy.mock.calls[0][0]).toEqual([docTextTab]);
     expect(openWithCalls()).toHaveLength(0);
   });
 
-  it("reopens the matching custom tab exactly once, only after the poll budget", async () => {
+  it("reopens the matching custom tab exactly once, exactly at the poll budget", async () => {
     // The decoy group is listed first: a counted decoy would become the
     // enforce target instead of column 2.
-    revealAdds(decoyGroup, [
-      {
-        viewColumn: 2,
-        isActive: false,
-        tabs: [{ input: new TabInputCustom(uri(DOC), VIEW_TYPE), isActive: false }],
-      },
-    ]);
+    revealAdds(decoyGroup(), [quollGroup()]);
     handOff();
 
     await vi.advanceTimersByTimeAsync(199);
     expect(openWithCalls()).toHaveLength(0);
 
-    await vi.runAllTimersAsync();
-    expect(closeSpy).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(openWithCalls()).toHaveLength(1);
     const [, openedUri, openedViewType, column] = openWithCalls()[0];
     expect(String(openedUri)).toBe(DOC);
     expect(openedViewType).toBe(VIEW_TYPE);
     expect(column).toBe(2);
+
+    await vi.runAllTimersAsync();
+    expect(openWithCalls()).toHaveLength(1);
+    expect(closeSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not reopen when the matching custom tab becomes active during the poll", async () => {
+    const decoys = decoyGroup();
+    const quoll = quollGroup();
+    revealAdds(decoys, [quoll]);
+    handOff();
+
+    // VS Code restores the Quoll tab mid-poll; the cleanup must re-read the
+    // live inventory and see it.
+    await vi.advanceTimersByTimeAsync(80);
+    quoll.tab.isActive = true;
+    quoll.isActive = true;
+    decoys.isActive = false;
+
+    await vi.runAllTimersAsync();
+    expect(openWithCalls()).toHaveLength(0);
   });
 });
