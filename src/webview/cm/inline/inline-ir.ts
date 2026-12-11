@@ -355,7 +355,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     }
     // Inline image: ![alt](url)
     if (raw[i] === "!" && raw[i + 1] === "[") {
-      const img = tryParseLink(raw, i + 1);
+      const img = tryParseLink(raw, i + 1, findCloser);
       if (img !== null) {
         const safeUrl = resolveDest(img.url);
         // img.start = i+1 (the `[`), img.labelEnd = index of `]`,
@@ -389,7 +389,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     }
     // Inline link: [text](url)
     if (raw[i] === "[") {
-      const link = tryParseLink(raw, i);
+      const link = tryParseLink(raw, i, findCloser);
       if (link !== null) {
         const safeUrl = resolveDest(link.url);
         const openBracket: Span = { from: i, to: i + 1 };
@@ -473,12 +473,31 @@ interface ParsedLink {
 // a `(` opens a depth that a `)` must close before the unescaped `)` at
 // depth 0 terminates the URL. Backslash-escaped chars are pass-through.
 // This unbreaks links like `[Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))`.
-function tryParseLink(raw: string, start: number): ParsedLink | null {
+// The label closes on the first `]` outside a code span or backslash escape:
+// both bind tighter than link brackets (CommonMark §6.1/§6.3), so the scan
+// steps over them exactly as `tokenize` would — sharing its `findCloser` — and
+// a code span whose closer lies past every `]` swallows the would-be link.
+function tryParseLink(
+  raw: string,
+  start: number,
+  findCloser: (length: number, from: number) => number
+): ParsedLink | null {
   if (raw[start] !== "[") {
     return null;
   }
-  const labelEnd = raw.indexOf("]", start + 1);
-  if (labelEnd < 0) {
+  let labelEnd = start + 1;
+  while (labelEnd < raw.length && raw[labelEnd] !== "]") {
+    if (raw[labelEnd] === "\\" && ASCII_PUNCT.test(raw[labelEnd + 1] ?? "")) {
+      labelEnd += 2;
+    } else if (raw[labelEnd] === "`") {
+      const runEnd = backtickRunEnd(raw, labelEnd);
+      const close = findCloser(runEnd - labelEnd, runEnd);
+      labelEnd = close === -1 ? runEnd : close + (runEnd - labelEnd);
+    } else {
+      labelEnd++;
+    }
+  }
+  if (labelEnd >= raw.length) {
     return null;
   }
   if (raw[labelEnd + 1] !== "(") {
@@ -654,13 +673,16 @@ export function commonMarkAltText(raw: string): string {
   }
   // The `flattenInlineText` link/image arms re-enter here on a nested label/alt
   // slice. That re-entry is depth ≤ 1 by construction, so it needs NO depth
-  // budget of its own: `tryParseLink` captures a label up to the FIRST `]`
-  // (`indexOf("]")`), so a label/alt slice contains no `]`; a link/image
-  // REQUIRES a `]`, so a re-parsed label can never yield another link/image
-  // leaf. Combined with the per-parse emphasis cap (MAX_INLINE_NESTING_DEPTH),
-  // total stack depth is bounded. NOTE: a future CommonMark-compliant
-  // nested-label parser would break this invariant — thread a shared depth
-  // budget through this re-entry then.
+  // budget of its own: `tryParseLink` closes a label on the FIRST `]` outside a
+  // code span or backslash escape, so a label/alt slice holds `]` only inside
+  // those. Re-tokenizing the slice walks the same code spans and escapes (their
+  // closers lie inside the slice, and the scan from any inner `[` starts in step
+  // with the outer one), so it finds no closing `]` and can never yield another
+  // link/image leaf. Combined with the per-parse emphasis cap
+  // (MAX_INLINE_NESTING_DEPTH), total stack depth is bounded. Pinned by the
+  // "link/image label re-entry depth" suite (cm-table-cell-inline-ir.test.ts).
+  // NOTE: a nested-label parser that balances brackets would break this
+  // invariant — thread a shared depth budget through this re-entry then.
   //
   // Defense in depth: the parser is bounded (iterative build + capped walker),
   // but ANY unforeseen throw must not blank the widget on seed — fall back to

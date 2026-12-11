@@ -189,6 +189,38 @@ describe("parseCellInline losslessness", () => {
   });
 });
 
+// `commonMarkAltText` re-enters the parser on each link/image label slice
+// without a depth budget of its own. That is sound only while a label slice can
+// never itself parse to a link/image (re-entry depth <= 1): the label scan stops
+// at the first `]` outside a code span or escape, and re-parsing the slice sees
+// the same code spans and escapes, so it has no closing `]` left. A label scan
+// that balanced nested brackets would break this and must thread a budget.
+describe("link/image label re-entry depth", () => {
+  const inputs = [
+    "![`x]y`](https://e.test/p.png)",
+    "[[a](u)](v)",
+    "![![a](u)](v)",
+    "![[`]`](u)](v)",
+    "[`a]` [b](u) `c]`](v)",
+    "![a\\][b](u)](v)",
+    "[x `` ] ` ] `` [y](u)](v)",
+    `${"![".repeat(50)}a${"](u)".repeat(50)}`,
+    `${"[`]`".repeat(50)}${"](u)".repeat(50)}`,
+  ];
+  it.each(inputs)("a label slice of %s parses to no link/image", (raw) => {
+    const labels = walkLeaves(parseCellInline(raw)).flatMap(({ leaf }) =>
+      leaf.kind === "link" ? [leaf.label] : leaf.kind === "image" ? [leaf.alt] : []
+    );
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      const nested = walkLeaves(parseCellInline(raw.slice(label.from, label.to)));
+      expect(nested.filter(({ leaf }) => leaf.kind === "link" || leaf.kind === "image")).toEqual(
+        []
+      );
+    }
+  });
+});
+
 // Structure helpers for the boundary/invariant tests.
 type LeafNode = Extract<Resolved<CellLeaf>, { kind: "leaf" }>;
 function walkLeaves(ir: Resolved<CellLeaf>[]): LeafNode[] {

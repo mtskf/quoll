@@ -107,6 +107,23 @@ describe("renderCellInline — the destination gate", () => {
     expect((nodes[0] as HTMLImageElement).alt).toBe("https://x.test/a|b");
   });
 
+  // CommonMark §6.1/§6.3: code spans and backslash escapes bind tighter than
+  // link brackets, so a `]` inside either does not close the alt.
+  it("keeps a `]` inside a code span in the alt (![`x]y`](url) -> alt=x]y)", () => {
+    const nodes = renderCellInline("![`x]y`](https://e.test/p.png)");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="x]y">');
+  });
+
+  it("keeps a backslash-escaped `]` in the alt (![a\\]b](url) -> alt=a]b)", () => {
+    const nodes = renderCellInline("![a\\]b](https://e.test/p.png)");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a]b">');
+  });
+
+  it("lets a code span that swallows the `](` win over the link ([a`](u)` -> code)", () => {
+    const nodes = renderCellInline("[a`](https://e.test/)`");
+    expect(html(nodes)).toBe("[a<code>](https://e.test/)</code>");
+  });
+
   it("renders an unsafe inline image as inert text", () => {
     const nodes = renderCellInline("![x](javascript:1)");
     expect(html(nodes)).toBe("![x](javascript:1)");
