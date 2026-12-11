@@ -17,7 +17,8 @@
 //
 // The `tokenize` pass handles constructs that bind tighter than emphasis —
 // inline links `[text](url)`, images `![alt](url)`, autolinks `<url>`, inline
-// code `` `code` ``, and CommonMark §6.1 backslash escapes — and emits
+// code `` `code` ``, and CommonMark §6.1 backslash escapes (raw HTML displays as
+// literal source but hides its brackets) — and emits
 // emphasis `*`/`_` delimiter runs (with their §6.2 left/right-flanking flags)
 // for `resolveInline`, which runs the full CommonMark §6.4 delimiter-stack
 // algorithm (nesting, rule of 3, `***triple***` splitting).
@@ -111,8 +112,8 @@ function resolveDest(rawDest: string): AllowlistedUrl | null {
 // regular space U+0020) plus tab, LF, FF, CR. Deliberately NOT JS `\s`, which
 // also matches vertical tab (U+000B), BOM (U+FEFF), and Zl/Zp — none of which
 // CommonMark treats as whitespace (they would wrongly disqualify a flanking
-// run). String start/end count as whitespace (the " " sentinel from charAfter
-// / charBefore is in Zs).
+// run). A whole cell's start/end count as whitespace (CELL_EDGE, the " "
+// sentinel from charAfter / charBefore, is in Zs).
 function isWhitespace(ch: string): boolean {
   return ch === "\t" || ch === "\n" || ch === "\f" || ch === "\r" || /^\p{Zs}$/u.test(ch);
 }
@@ -167,14 +168,80 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
   };
 }
 
+// URI autolink (CommonMark §6.5), in this tokenizer's established shape: a
+// scheme, `:`, then a non-empty body without whitespace, `<` or `>`. It is
+// sticky, so a match attempt at `i` stops at the first disqualifying character
+// instead of searching the rest of the cell for a `>`.
+const AUTOLINK = /<[a-z][a-z0-9+.-]*:[^\s<>]+>/iy;
+
+// Raw HTML (CommonMark §6.6). This tokenizer does not render HTML: it displays
+// as literal source. Inside raw HTML every character is literal text, so no
+// bracket, backtick, `<`, emphasis delimiter or backslash there acts as one.
+// The one exception is a table cell's `\|`, which GFM makes a pipe before
+// inline parsing: a whole-cell parse (CELL_EDGE) still tokenizes it as an
+// escape. A label / alt slice (LABEL_EDGE) has no cell pipe left to resolve
+// (see commonMarkAltText's callers), so there even `\|` is literal. `find(i)`
+// returns the end (exclusive) of the raw HTML opened at `i` (a `<`), or -1.
+// Tags use commonmark.js's shapes with ASCII whitespace (space, tab, LF, FF,
+// CR) only, so no character is both a separator and a value character (that
+// overlap made failed matches backtrack exponentially). Comments, processing
+// instructions, CDATA and declarations end at a fixed closer; `closerAt`
+// remembers the last search per closer, so repeated unterminated openers cost
+// one scan, not one each.
+const HTML_TAG =
+  /<[A-Za-z][A-Za-z0-9-]*(?:[ \t\n\f\r]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t\n\f\r]*=[ \t\n\f\r]*(?:[!#-&(-;?-_a-\uffff]+|'[^']*'|"[^"]*"))?)*[ \t\n\f\r]*\/?>|<\/[A-Za-z][A-Za-z0-9-]*[ \t\n\f\r]*>/y;
+function rawHtmlFinder(s: string): (i: number) => number {
+  const last = new Map<string, { from: number; at: number }>();
+  // First index of `closer` at or after `from` (tokenizer order: `from` only grows).
+  const closerAt = (closer: string, from: number): number => {
+    const memo = last.get(closer);
+    if (memo !== undefined && from >= memo.from && (memo.at === -1 || from <= memo.at)) {
+      return memo.at;
+    }
+    const at = s.indexOf(closer, from);
+    last.set(closer, { from, at });
+    return at;
+  };
+  const endAfter = (closer: string, from: number): number => {
+    const at = closerAt(closer, from);
+    return at === -1 ? -1 : at + closer.length;
+  };
+  return (i) => {
+    if (s.startsWith("<!--", i)) {
+      // `<!-->` and `<!--->` are complete comments (CommonMark 0.31).
+      if (s.startsWith(">", i + 4) || s.startsWith("->", i + 4)) {
+        return s.indexOf(">", i + 4) + 1;
+      }
+      return endAfter("-->", i + 4);
+    }
+    if (s.startsWith("<?", i)) {
+      return endAfter("?>", i + 2);
+    }
+    if (s.startsWith("<![CDATA[", i)) {
+      return endAfter("]]>", i + 9);
+    }
+    if (s.startsWith("<!", i) && /[A-Za-z]/.test(s[i + 2] ?? "")) {
+      return endAfter(">", i + 2);
+    }
+    HTML_TAG.lastIndex = i;
+    return HTML_TAG.test(s) ? HTML_TAG.lastIndex : -1;
+  };
+}
+
 // The full code point (1–2 UTF-16 units) immediately before / after a
 // delimiter run. Returning whole code points — not raw `raw[i]` units — keeps
 // an astral character adjacent to a run from being read as a lone surrogate,
-// which `isPunct` / `isWhitespace` would misclassify. A space sentinel marks
-// the line boundary (start / end of input count as whitespace).
-function charBefore(s: string, i: number): string {
+// which `isPunct` / `isWhitespace` would misclassify. At the start / end of
+// the input they return `edge`, the character the parsed string is bounded by:
+// CELL_EDGE for a whole cell (a line boundary counts as whitespace), LABEL_EDGE
+// for a link label / image alt slice, whose real neighbours are its `[` and `]`
+// (punctuation) — so `![*.a**](u)` keeps its `*` runs literal.
+const CELL_EDGE = " ";
+const LABEL_EDGE = "]";
+type Edge = typeof CELL_EDGE | typeof LABEL_EDGE;
+function charBefore(s: string, i: number, edge: Edge): string {
   if (i <= 0) {
-    return " ";
+    return edge;
   }
   const low = s.charCodeAt(i - 1);
   if (low >= 0xdc00 && low <= 0xdfff && i >= 2) {
@@ -185,15 +252,15 @@ function charBefore(s: string, i: number): string {
   }
   return s[i - 1]; // BMP char, or a lone surrogate (classified as a regular char)
 }
-function charAfter(s: string, i: number): string {
+function charAfter(s: string, i: number, edge: Edge): string {
   if (i >= s.length) {
-    return " ";
+    return edge;
   }
   return String.fromCodePoint(s.codePointAt(i) as number);
 }
 
 // CommonMark delimiter-run flanking. `before`/`after` are the bounding code
-// points (a space sentinel at string start/end). The `_` branch enforces the
+// points (the `edge` sentinel at string start/end). The `_` branch enforces the
 // intraword-`_` restriction (§6.4): a `_` run can only open when it is not
 // right-flanking (or preceded by punctuation), and can only close when it is
 // not left-flanking (or followed by punctuation).
@@ -218,17 +285,27 @@ function flanking(
   return { canOpen: leftFlanking, canClose: rightFlanking };
 }
 
-// Tokenize a cell's raw Markdown into a flat segment list. Links / images /
-// autolinks / code spans / backslash escapes are resolved here (with the
-// URL-safety gate intact); `*`/`_` emphasis runs become delimiter segments
-// for `resolveInline`. Inline constructs bind tighter than emphasis, so their
-// inner `*`/`_` never enter the delimiter stack — they are owned by the
-// resolved leaf node.
+// Tokenize a cell's raw Markdown into a flat segment list in one left-to-right
+// pass. Links / images / autolinks / code spans / backslash escapes are
+// resolved here (with the URL-safety gate intact); `*`/`_` emphasis runs become
+// delimiter segments for `resolveInline`. Inline constructs bind tighter than
+// emphasis, so their inner `*`/`_` never enter the delimiter stack — they are
+// owned by the resolved leaf node.
+//
+// Link brackets follow CommonMark §6.3's opener stack: each `[` / `![` is
+// emitted as text and remembered; a `]` pops the NEAREST opener and, when a
+// `(dest)` follows, rewinds the segments to that opener and replaces the label
+// with one link/image leaf. So labels nest, a `]` closes the innermost open
+// label, and the destination is skipped rather than scanned as label text. A
+// link deactivates every earlier link opener (links do not nest); an image does
+// not. Escapes, code spans and autolinks are matched first as atoms, so a `[`
+// or `]` in any of them never reaches the stack. Inside raw HTML everything is
+// literal source except a whole cell's `\|` (see rawHtmlFinder).
 //
 // Output is Segment<CellLeaf>[] — a DOM-free IR. Each leaf carries its
 // boundary spans and the pre-computed URL-safety verdict; renderReadonly
 // drives the DOM from it without re-running the security gate.
-function tokenize(raw: string): Segment<CellLeaf>[] {
+function tokenize(raw: string, edge: Edge): Segment<CellLeaf>[] {
   const segments: Segment<CellLeaf>[] = [];
   let textStart = -1; // start of the current pending-text run (-1 = none)
   let textVal = "";
@@ -252,8 +329,24 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
   };
 
   const findCloser = backtickCloserFinder(raw);
+  const parenCloseOf = new Map<number, number>(); // see parseLinkTail
+  // Open `[` / `![`: `segIndex` is where its text segment starts, so a match
+  // rewinds `segments` to it. Openers at stack indices below `linkDeadBelow`
+  // are inactive for links (an inner link formed above them); image openers
+  // stay active. Popping lowers the watermark with the stack, so the check and
+  // the deactivation are both O(1).
+  const openers: { segIndex: number; from: number; image: boolean }[] = [];
+  let linkDeadBelow = 0;
+  const rawHtmlEnd = rawHtmlFinder(raw);
+  let htmlInertTo = -1; // end of the current raw HTML (see rawHtmlFinder)
   let i = 0;
   while (i < raw.length) {
+    // Inside raw HTML only a whole cell's `\|` tokenizes (see rawHtmlFinder).
+    if (i < htmlInertTo && !(edge === CELL_EDGE && raw[i] === "\\" && raw[i + 1] === "|")) {
+      addChar(raw[i], i);
+      i++;
+      continue;
+    }
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
     // punctuation character makes that character literal (this subsumes the
     // GFM `\|`, the `\\` backslash-parity, and the `\*` / `\_` emphasis
@@ -322,14 +415,18 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       continue;
     }
     // Emphasis delimiter run: `*` or `_`. Flanking is computed from the source
-    // characters bounding the run (string boundaries count as whitespace).
+    // characters bounding the run (a string boundary counts as `edge`).
     if (raw[i] === "*" || raw[i] === "_") {
       const ch = raw[i] as "*" | "_";
       let runEnd = i + 1;
       while (runEnd < raw.length && raw[runEnd] === ch) {
         runEnd++;
       }
-      const { canOpen, canClose } = flanking(ch, charBefore(raw, i), charAfter(raw, runEnd));
+      const { canOpen, canClose } = flanking(
+        ch,
+        charBefore(raw, i, edge),
+        charAfter(raw, runEnd, edge)
+      );
       flushText();
       segments.push({ kind: "delim", ch, span: { from: i, to: runEnd }, canOpen, canClose });
       i = runEnd;
@@ -346,101 +443,95 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     if (raw[i] === "~" || raw[i] === "=") {
       const ch = raw[i] as "~" | "=";
       if (raw[i + 1] === ch && raw[i + 2] !== ch) {
-        const { canOpen, canClose } = flanking("*", charBefore(raw, i), charAfter(raw, i + 2));
+        const { canOpen, canClose } = flanking(
+          "*",
+          charBefore(raw, i, edge),
+          charAfter(raw, i + 2, edge)
+        );
         flushText();
         segments.push({ kind: "delim", ch, span: { from: i, to: i + 2 }, canOpen, canClose });
         i += 2;
         continue;
       }
     }
-    // Inline image: ![alt](url)
-    if (raw[i] === "!" && raw[i + 1] === "[") {
-      const img = tryParseLink(raw, i + 1);
-      if (img !== null) {
-        const safeUrl = resolveDest(img.url);
-        // img.start = i+1 (the `[`), img.labelEnd = index of `]`,
-        // img.urlStart = labelEnd+2, img.end = j+1 (past the `)`)
-        const bangSpan: Span = { from: i, to: i + 1 };
-        const openBracket: Span = { from: i + 1, to: i + 2 };
-        const labelSpan: Span = { from: i + 2, to: img.labelEnd };
-        const closeBracket: Span = { from: img.labelEnd, to: img.labelEnd + 1 };
-        const openParen: Span = { from: img.labelEnd + 1, to: img.labelEnd + 2 };
-        const destSpan: Span = { from: img.labelEnd + 2, to: img.urlEnd };
-        const closeParen: Span = { from: img.urlEnd, to: img.end };
-        flushText();
-        segments.push({
-          kind: "leaf",
-          leaf: {
-            kind: "image",
-            bang: bangSpan,
-            openBracket,
-            alt: labelSpan,
-            closeBracket,
-            openParen,
-            dest: destSpan,
-            closeParen,
-            safeUrl,
-          },
-          span: { from: i, to: img.end },
-        });
-        i = img.end;
+    // Link / image opener: `![` or `[`, emitted as text until a `]` matches it.
+    if (raw[i] === "[" || (raw[i] === "!" && raw[i + 1] === "[")) {
+      const image = raw[i] === "!";
+      const width = image ? 2 : 1;
+      flushText();
+      openers.push({ segIndex: segments.length, from: i, image });
+      for (let k = i; k < i + width; k++) {
+        addChar(raw[k], k);
+      }
+      i += width;
+      continue;
+    }
+    // Link / image closer: `]` pops the nearest opener; with a `(dest)` after
+    // it, the opener's text and the label's segments become one leaf.
+    if (raw[i] === "]") {
+      const opener = openers.pop();
+      const at = openers.length; // the popped opener's stack index
+      const active = opener !== undefined && (opener.image || at >= linkDeadBelow);
+      linkDeadBelow = Math.min(linkDeadBelow, at);
+      const link = active ? parseLinkTail(raw, i, parenCloseOf) : null;
+      if (opener === undefined || link === null) {
+        addChar("]", i);
+        i++;
         continue;
       }
-    }
-    // Inline link: [text](url)
-    if (raw[i] === "[") {
-      const link = tryParseLink(raw, i);
-      if (link !== null) {
-        const safeUrl = resolveDest(link.url);
-        const openBracket: Span = { from: i, to: i + 1 };
-        const labelSpan: Span = { from: i + 1, to: link.labelEnd };
-        const closeBracket: Span = { from: link.labelEnd, to: link.labelEnd + 1 };
-        const openParen: Span = { from: link.labelEnd + 1, to: link.labelEnd + 2 };
-        const destSpan: Span = { from: link.labelEnd + 2, to: link.urlEnd };
-        const closeParen: Span = { from: link.urlEnd, to: link.end };
-        flushText();
-        segments.push({
-          kind: "leaf",
-          leaf: {
-            kind: "link",
-            openBracket,
-            label: labelSpan,
-            closeBracket,
-            openParen,
-            dest: destSpan,
-            closeParen,
-            safeUrl,
-          },
-          span: { from: i, to: link.end },
-        });
-        i = link.end;
-        continue;
+      const label: Span = { from: opener.from + (opener.image ? 2 : 1), to: i };
+      const brackets = {
+        openBracket: { from: label.from - 1, to: label.from },
+        closeBracket: { from: i, to: i + 1 },
+        openParen: { from: i + 1, to: i + 2 },
+        dest: { from: i + 2, to: link.urlEnd },
+        closeParen: { from: link.urlEnd, to: link.end },
+        safeUrl: resolveDest(link.url),
+      };
+      segments.length = opener.segIndex;
+      textVal = "";
+      textStart = -1;
+      segments.push({
+        kind: "leaf",
+        leaf: opener.image
+          ? {
+              kind: "image",
+              bang: { from: opener.from, to: opener.from + 1 },
+              alt: label,
+              ...brackets,
+            }
+          : { kind: "link", label, ...brackets },
+        span: { from: opener.from, to: link.end },
+      });
+      if (!opener.image) {
+        linkDeadBelow = at; // links do not nest: every earlier `[` is inert
       }
+      i = link.end;
+      continue;
     }
-    // Autolink: <url>
+    // Autolink `<url>`, else raw HTML. Reached only outside raw HTML, so a `<`
+    // inside it opens neither and never extends the inert range.
     if (raw[i] === "<") {
-      const closeAngle = raw.indexOf(">", i + 1);
-      if (closeAngle > i) {
-        const inside = raw.slice(i + 1, closeAngle);
-        // Crude autolink shape — scheme:rest with no whitespace.
-        if (/^[a-z][a-z0-9+.-]*:[^\s<>]+$/i.test(inside)) {
-          const safeUrl = resolveDest(inside);
-          flushText();
-          segments.push({
-            kind: "leaf",
-            leaf: {
-              kind: "autolink",
-              openAngle: { from: i, to: i + 1 },
-              content: { from: i + 1, to: closeAngle },
-              closeAngle: { from: closeAngle, to: closeAngle + 1 },
-              safeUrl,
-            },
-            span: { from: i, to: closeAngle + 1 },
-          });
-          i = closeAngle + 1;
-          continue;
-        }
+      AUTOLINK.lastIndex = i;
+      if (AUTOLINK.test(raw)) {
+        const closeAngle = AUTOLINK.lastIndex - 1;
+        flushText();
+        segments.push({
+          kind: "leaf",
+          leaf: {
+            kind: "autolink",
+            openAngle: { from: i, to: i + 1 },
+            content: { from: i + 1, to: closeAngle },
+            closeAngle: { from: closeAngle, to: closeAngle + 1 },
+            safeUrl: resolveDest(raw.slice(i + 1, closeAngle)),
+          },
+          span: { from: i, to: closeAngle + 1 },
+        });
+        i = closeAngle + 1;
+        continue;
       }
+      // Raw HTML: literal source up to its end (see rawHtmlFinder).
+      htmlInertTo = rawHtmlEnd(i);
     }
     addChar(raw[i], i);
     i++;
@@ -453,11 +544,16 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
 // whose ordered leaf spans partition `raw` exactly (guaranteed by the tokenizer
 // + resolveInline). PR2 uses this to map each span to a CodeMirror decoration.
 export function parseCellInline(raw: string): Resolved<CellLeaf>[] {
-  return resolveInline(tokenize(raw));
+  return resolveInline(tokenize(raw, CELL_EDGE));
+}
+
+// Parse a link label / image alt slice: the same parser, with the slice's two
+// edges standing for the label's `[` and `]` in delimiter flanking.
+function parseLabelInline(label: string): Resolved<CellLeaf>[] {
+  return resolveInline(tokenize(label, LABEL_EDGE));
 }
 
 interface ParsedLink {
-  label: string;
   url: string;
   /** Exclusive index of the `]` closing the label. */
   labelEnd: number;
@@ -467,56 +563,61 @@ interface ParsedLink {
   end: number;
 }
 
-// Parse `[label](url)` starting at `start` (the `[`). Returns null if the
-// shape is broken; label / url may be empty strings. URL parse honours
+// Parse the `(url)` after the label's closing `]` at `labelEnd`. Returns null
+// if the shape is broken; url may be empty. URL parse honours
 // CommonMark §6.6 balanced parentheses (error-handler re-review Conf 82):
 // a `(` opens a depth that a `)` must close before the unescaped `)` at
 // depth 0 terminates the URL. Backslash-escaped chars are pass-through.
 // This unbreaks links like `[Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))`.
-function tryParseLink(raw: string, start: number): ParsedLink | null {
-  if (raw[start] !== "[") {
+//
+// The walk is paren matching, so it records in `closeOf` (one map per
+// `tokenize` call) every `(` it passes: its matching `)`, or -1 when the walk
+// ends (whitespace, `<`, `>` or the end of the cell) with it still open. A
+// destination opened at such a `(` would repeat that same walk, so it is
+// answered from `closeOf` and many failed openers sharing one tail cost one walk.
+function parseLinkTail(
+  raw: string,
+  labelEnd: number,
+  closeOf: Map<number, number>
+): ParsedLink | null {
+  const open = labelEnd + 1;
+  if (raw[open] !== "(") {
     return null;
   }
-  const labelEnd = raw.indexOf("]", start + 1);
-  if (labelEnd < 0) {
-    return null;
-  }
-  if (raw[labelEnd + 1] !== "(") {
-    return null;
-  }
-  let j = labelEnd + 2;
-  let depth = 0;
-  while (j < raw.length) {
-    const c = raw[j];
-    if (c === " " || c === "\t" || c === "\n" || c === "<" || c === ">") {
-      return null;
-    }
-    if (c === "\\" && j + 1 < raw.length && ASCII_PUNCT.test(raw[j + 1])) {
-      // Backslash escape — skip the escaped char so a `\)` does not close.
-      // CommonMark §2.4: only ASCII punctuation is escapable; a backslash
-      // before anything else (e.g. `\ `) is a literal backslash, so the
-      // unescaped space then terminates the bare destination and this is
-      // not a link — matching the shared GFM parser.
-      j += 2;
-      continue;
-    }
-    if (c === "(") {
-      depth++;
-    } else if (c === ")") {
-      if (depth === 0) {
-        return {
-          label: raw.slice(start + 1, labelEnd),
-          url: raw.slice(labelEnd + 2, j),
-          labelEnd,
-          urlEnd: j,
-          end: j + 1,
-        };
+  let close = closeOf.get(open);
+  if (close === undefined) {
+    const opens = [open];
+    let j = open + 1;
+    while (j < raw.length && opens.length > 0) {
+      const c = raw[j];
+      if (c === " " || c === "\t" || c === "\n" || c === "<" || c === ">") {
+        break;
       }
-      depth--;
+      if (c === "\\" && j + 1 < raw.length && ASCII_PUNCT.test(raw[j + 1])) {
+        // Backslash escape — skip the escaped char so a `\)` does not close.
+        // CommonMark §2.4: only ASCII punctuation is escapable; a backslash
+        // before anything else (e.g. `\ `) is a literal backslash, so the
+        // unescaped space then terminates the bare destination and this is
+        // not a link — matching the shared GFM parser.
+        j += 2;
+        continue;
+      }
+      if (c === "(") {
+        opens.push(j);
+      } else if (c === ")") {
+        closeOf.set(opens.pop() as number, j);
+      }
+      j++;
     }
-    j++;
+    for (const o of opens) {
+      closeOf.set(o, -1);
+    }
+    close = closeOf.get(open) as number;
   }
-  return null;
+  if (close === -1) {
+    return null;
+  }
+  return { url: raw.slice(open + 1, close), labelEnd, urlEnd: close, end: close + 1 };
 }
 
 // `String.fromCodePoint` THROWS on lone surrogates (U+D800–U+DFFF). A
@@ -541,7 +642,7 @@ function safeFromCodePoint(code: number, fallback: string): string {
 // CommonMark "string content" of the image label, NOT the raw source slice:
 // backslash escapes resolved, character/entity references decoded, and inline
 // formatting (emphasis, code, nested links/images, autolinks) flattened to its
-// text. We reuse the cell inline IR parser (`parseCellInline`) — the same
+// text. We reuse the cell inline IR parser (as `parseLabelInline`) — the same
 // CommonMark §6.4 emphasis engine the table widget uses — and walk the IR to a
 // string, rather than maintaining a second emphasis parser. Both the block
 // image widget (`image/image-field.ts`) and the table-cell `<img>` renderer
@@ -628,10 +729,10 @@ function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): st
             out += raw.slice(leaf.content.from, leaf.content.to).replace(/\r\n|[\r\n]/g, " ");
             break;
           case "link":
-            out += commonMarkAltText(raw.slice(leaf.label.from, leaf.label.to));
+            out += flattenNested(raw, leaf.label, depth);
             break;
           case "image":
-            out += commonMarkAltText(raw.slice(leaf.alt.from, leaf.alt.to));
+            out += flattenNested(raw, leaf.alt, depth);
             break;
           case "autolink":
             out += raw.slice(leaf.content.from, leaf.content.to);
@@ -648,25 +749,30 @@ function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): st
   return out;
 }
 
+// A nested link label / image alt flattens by re-parsing its slice. Labels nest
+// (an image may hold links and images, a link may hold images), so this
+// re-entry spends the walker's depth budget: past MAX_INLINE_NESTING_DEPTH the
+// slice stays inert literal source.
+function flattenNested(raw: string, span: Span, depth: number): string {
+  const slice = raw.slice(span.from, span.to);
+  return depth >= MAX_INLINE_NESTING_DEPTH
+    ? slice
+    : flattenInlineText(parseLabelInline(slice), slice, depth + 1);
+}
+
 export function commonMarkAltText(raw: string): string {
   if (raw === "") {
     return "";
   }
-  // The `flattenInlineText` link/image arms re-enter here on a nested label/alt
-  // slice. That re-entry is depth ≤ 1 by construction, so it needs NO depth
-  // budget of its own: `tryParseLink` captures a label up to the FIRST `]`
-  // (`indexOf("]")`), so a label/alt slice contains no `]`; a link/image
-  // REQUIRES a `]`, so a re-parsed label can never yield another link/image
-  // leaf. Combined with the per-parse emphasis cap (MAX_INLINE_NESTING_DEPTH),
-  // total stack depth is bounded. NOTE: a future CommonMark-compliant
-  // nested-label parser would break this invariant — thread a shared depth
-  // budget through this re-entry then.
+  // Nested labels / alts re-enter the parser through flattenNested, which shares
+  // the walker's MAX_INLINE_NESTING_DEPTH budget with emphasis nesting, so the
+  // total stack depth is bounded however deeply brackets nest.
   //
   // Defense in depth: the parser is bounded (iterative build + capped walker),
   // but ANY unforeseen throw must not blank the widget on seed — fall back to
   // the inert raw source, matching the module's fail-closed pattern.
   try {
-    return flattenInlineText(parseCellInline(raw), raw);
+    return flattenInlineText(parseLabelInline(raw), raw);
   } catch {
     return raw;
   }

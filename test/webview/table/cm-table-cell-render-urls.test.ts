@@ -107,6 +107,272 @@ describe("renderCellInline — the destination gate", () => {
     expect((nodes[0] as HTMLImageElement).alt).toBe("https://x.test/a|b");
   });
 
+  // CommonMark §6.1/§6.3: code spans and backslash escapes bind tighter than
+  // link brackets, so a `]` inside either does not close the alt.
+  it("keeps a `]` inside a code span in the alt (![`x]y`](url) -> alt=x]y)", () => {
+    const nodes = renderCellInline("![`x]y`](https://e.test/p.png)");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="x]y">');
+  });
+
+  it("keeps a backslash-escaped `]` in the alt (![a\\]b](url) -> alt=a]b)", () => {
+    const nodes = renderCellInline("![a\\]b](https://e.test/p.png)");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a]b">');
+  });
+
+  // An autolink binds tighter than link brackets too, so its backtick does not
+  // open a code span (it would pair with the trailing one and swallow the `]`).
+  it("keeps an image whose alt holds an autolink with a backtick (![<…`>](url) `)", () => {
+    const nodes = renderCellInline("![<https://e.test/`>](https://e.test/p.png) `");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="https://e.test/`"> `');
+  });
+
+  it("keeps a `]` inside an autolink in the alt (![<…a]b>](url) -> alt=…a]b)", () => {
+    const nodes = renderCellInline("![<https://e.test/a]b>](https://e.test/p.png)");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="https://e.test/a]b">');
+  });
+
+  it("lets an ordinary link label hold a `]` inside an autolink", () => {
+    const nodes = renderCellInline("[<https://e.test/a]b>](https://e.test/)");
+    expect(nodes).toHaveLength(1);
+    const a = nodes[0] as HTMLAnchorElement;
+    expect(a.getAttribute("href")).toBe("https://e.test/");
+    expect(a.textContent).toBe("<https://e.test/a]b>");
+  });
+
+  // A `]` belongs to the nearest open `[` (CommonMark §6.3): the code span hides
+  // its `]`, so the next `]` closes `[good`, and that link deactivates the outer
+  // `[` (links do not nest), leaving a later `](…)` literal.
+  it.each([
+    ["", ""],
+    ["](https://outer.test/)", "](https://outer.test/)"],
+  ])("leaves a later link's closer to its own opener ([stray `]` [good](url)%s)", (tail, out) => {
+    const nodes = renderCellInline(`[stray \`]\` [good](https://e.test/)${tail}`);
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      `[stray <code>]</code> <a href="https://e.test/" rel="noopener noreferrer">good</a>${out}`
+    );
+  });
+
+  // CommonMark examples 518–519: an inner link deactivates every earlier `[`.
+  it.each([
+    [
+      "[a [b](https://u.test/) c](https://v.test/)",
+      '[a <a href="https://u.test/" rel="noopener noreferrer">b</a> c](https://v.test/)',
+    ],
+    [
+      "[[a](https://u.test/)](https://v.test/)",
+      '[<a href="https://u.test/" rel="noopener noreferrer">a</a>](https://v.test/)',
+    ],
+  ])("does not nest links (%s)", (raw, expected) => {
+    expect(htmlWithoutTooltip(renderCellInline(raw))).toBe(expected);
+  });
+
+  // The destination is never label text: its `]` cannot close the outer `![`.
+  it("skips an inner link's destination when closing the alt", () => {
+    const nodes = renderCellInline("![see [x](https://e.test/a]b)](https://e.test/p.png)");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="see x">');
+  });
+
+  // An image does not deactivate the outer `[`, so a linked image stays one link.
+  // Its label renders raw for now (a known TODO).
+  it("keeps a linked image as one link ([![a](img)](href))", () => {
+    const nodes = renderCellInline("[![a](https://e.test/p.png)](https://e.test/)");
+    expect(nodes).toHaveLength(1);
+    expect((nodes[0] as HTMLAnchorElement).getAttribute("href")).toBe("https://e.test/");
+  });
+
+  // Raw HTML tags bind tighter than link brackets (CommonMark §6.6): a `[` in a
+  // tag's attribute is no opener. The tag still renders as literal source.
+  it("keeps an image whose alt holds an HTML tag with a `[` attribute", () => {
+    const nodes = renderCellInline('![<span title="[">cat</span>](https://e.test/p.png)');
+    expect(nodes).toHaveLength(1);
+    const img = nodes[0] as HTMLImageElement;
+    expect([img.src, img.alt]).toEqual(["https://e.test/p.png", '<span title="[">cat</span>']);
+  });
+
+  // A label's neighbours are its `[` and `]`, which are punctuation, so a
+  // delimiter run at either edge of an alt flanks against punctuation, not
+  // against whitespace. Each expected alt is commonmark.js 0.31.2's.
+  it.each([
+    ["![*.a**](https://e.test/p.png)", "*.a**"],
+    ["![**a.*](https://e.test/p.png)", "**a.*"],
+    ["![_.a__](https://e.test/p.png)", "_.a__"],
+    ["![[*.a\\]b**](u)](https://e.test/p.png)", "*.a]b**"],
+    ["![[**b\\]a.*](u)](https://e.test/p.png)", "**b]a.*"],
+  ])("flanks an alt's edge delimiter run against its bracket (%s)", (raw, alt) => {
+    const nodes = renderCellInline(raw);
+    expect(nodes).toHaveLength(1);
+    const img = nodes[0] as HTMLImageElement;
+    expect([img.src, img.alt]).toEqual(["https://e.test/p.png", alt]);
+  });
+
+  // A `]` with no destination pops its opener without forming a link, and a
+  // link formed inside it deactivated only the openers below itself — so the
+  // next top-level `[` is still a live opener.
+  it("keeps a link live after an unmatched bracket pair that holds a link", () => {
+    expect(
+      htmlWithoutTooltip(renderCellInline("[x [a](https://u.test/)] [b](https://v.test/)"))
+    ).toBe(
+      '[x <a href="https://u.test/" rel="noopener noreferrer">a</a>] ' +
+        '<a href="https://v.test/" rel="noopener noreferrer">b</a>'
+    );
+  });
+
+  // Every raw HTML kind hides its brackets: comment, processing instruction,
+  // CDATA, declaration.
+  it.each(["<!-- [ -->", "<?x [ ?>", "<![CDATA[ [ ]]>", "<!X [ >"])(
+    "keeps an image whose alt holds raw HTML %s",
+    (html_) => {
+      const nodes = renderCellInline(`![${html_}cat](https://e.test/p.png)`);
+      expect(nodes).toHaveLength(1);
+      const img = nodes[0] as HTMLImageElement;
+      expect([img.src, img.alt]).toEqual(["https://e.test/p.png", `${html_}cat`]);
+    }
+  );
+
+  // Raw HTML is literal source, except a whole cell's `\|`: GFM makes it a pipe
+  // before inline parsing, so it still shows as `|`.
+  it("shows a cell's escaped pipe inside an HTML tag as a pipe", () => {
+    const nodes = renderCellInline('<span title="a\\|b">');
+    expect(nodes.map((n) => n.textContent).join("")).toBe('<span title="a|b">');
+  });
+
+  // Any other backslash in a whole cell's tag is literal: it is shown, not
+  // consumed as an escape.
+  it.each(['<span title="a\\*b">', '<span title="a\\]b">'])(
+    "keeps a non-pipe backslash inside a whole cell's HTML tag literal: %s",
+    (raw) => {
+      const nodes = renderCellInline(raw);
+      expect(nodes.map((n) => n.textContent).join("")).toBe(raw);
+    }
+  );
+
+  // The pipe is the only escape raw HTML has. Any other backslash there is
+  // literal, as in commonmark.js 0.31.2, so a `\]` neither ends the alt nor
+  // loses its backslash.
+  it.each([
+    ['![<span title="a\\]b">cat](https://e.test/p.png)', '<span title="a\\]b">cat'],
+    ['![<span title="a\\*b">cat](https://e.test/p.png)', '<span title="a\\*b">cat'],
+    ['![<span title="a\\|b">cat](https://e.test/p.png)', '<span title="a|b">cat'],
+  ])("keeps a backslash inside an alt's HTML tag literal, bar the cell pipe: %s", (raw, alt) => {
+    const nodes = renderCellInline(raw);
+    expect(nodes).toHaveLength(1);
+    expect((nodes[0] as HTMLImageElement).alt).toBe(alt);
+  });
+
+  // A `<` inside a recognised raw HTML span is part of it, not a new opener: it
+  // must not stretch the span to a later closer and swallow a live link.
+  it("keeps a link after raw HTML whose body holds another opener", () => {
+    const nodes = renderCellInline("<!-- <? --> [a](https://e.test/) ?>");
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      '&lt;!-- &lt;? --&gt; <a href="https://e.test/" rel="noopener noreferrer">a</a> ?&gt;'
+    );
+  });
+
+  it("ends an alt's raw HTML at its own closer, not a nested opener's", () => {
+    const nodes = renderCellInline("![<!-- <? -->cat](https://e.test/p.png) ?>");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="<!-- <? -->cat"> ?&gt;');
+  });
+
+  // A backtick inside raw HTML is literal, like its brackets: a code span opened
+  // there would run past the tag's end and swallow the image's `](`.
+  it("keeps a backtick inside an HTML tag in an alt literal", () => {
+    const nodes = renderCellInline('![<span title="`">cat](https://e.test/p.png) `');
+    expect(html(nodes)).toBe(
+      '<img src="https://e.test/p.png" alt="<span title=&quot;`&quot;>cat"> `'
+    );
+  });
+
+  // A `<` inside raw HTML opens no autolink either; recognition resumes after
+  // the tag closes.
+  it("keeps an autolink inside an HTML tag attribute literal", () => {
+    const raw = '<span title="`<https://e.test/>`">x</span> <https://e.test/after>';
+    const nodes = renderCellInline(raw);
+    expect(nodes.map((n) => n.textContent).join("")).toBe(
+      '<span title="`<https://e.test/>`">x</span> https://e.test/after'
+    );
+    const anchors = nodes.flatMap((n) =>
+      n instanceof HTMLAnchorElement
+        ? [n]
+        : n instanceof Element
+          ? [...n.querySelectorAll("a")]
+          : []
+    );
+    expect(anchors.map((a) => a.getAttribute("href"))).toEqual(["https://e.test/after"]);
+  });
+
+  // Delimiters inside raw HTML are literal too: they must not pair into
+  // emphasis that eats characters out of the displayed tag. Formatting resumes
+  // after the tag closes.
+  it.each([
+    ['<span title="<javascript:*x*>">', "*x*"],
+    ['<span title="~~x~~">', "~~x~~"],
+    ['<span title="==x==">', "==x=="],
+  ])("keeps delimiters inside the HTML tag %s literal", (tag) => {
+    const nodes = renderCellInline(`${tag} *y*`);
+    const tagNodes = nodes.slice(0, -1);
+    expect(tagNodes.map((n) => n.textContent).join("")).toBe(`${tag} `);
+    const formatted = tagNodes.filter(
+      (n) =>
+        n instanceof Element &&
+        (n.matches("em, strong, del, mark") || n.querySelector("em, strong, del, mark") !== null)
+    );
+    expect(formatted).toEqual([]);
+    const last = nodes.at(-1);
+    expect(last instanceof Element && last.tagName).toBe("EM");
+    expect(last?.textContent).toBe("y");
+  });
+
+  // `<!-->` and `<!--->` are complete comments (CommonMark 0.31): a later `-->`
+  // does not extend them over a live link.
+  it.each(["<!-->", "<!--->"])("ends the short comment %s at its own `>`", (open) => {
+    const nodes = renderCellInline(`${open} [a](https://e.test/) -->`);
+    const anchors = nodes.filter((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement);
+    expect(anchors.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["a", "https://e.test/"],
+    ]);
+  });
+
+  // A second span of the same kind must find its own closer, not reuse the
+  // first span's remembered one.
+  it.each([
+    ["<!-- a --> ", "<!-- [ -->cat"],
+    ["<!X a> ", "<!X [ >cat"],
+  ])("re-finds the closer for a second raw HTML span (%s![%s](…))", (lead, alt) => {
+    const imgs = renderCellInline(`${lead}![${alt}](https://e.test/p.png)`).filter(
+      (n): n is HTMLImageElement => n instanceof HTMLImageElement
+    );
+    expect(imgs.map((img) => [img.src, img.alt])).toEqual([["https://e.test/p.png", alt]]);
+  });
+
+  // Form feed separates tag attributes, as in commonmark.js.
+  it("accepts a form feed between an HTML tag's name and attribute", () => {
+    const nodes = renderCellInline('![<a\ftitle="[">cat](https://e.test/p.png)');
+    expect(nodes).toHaveLength(1);
+    const img = nodes[0] as HTMLImageElement;
+    expect([img.src, img.alt]).toEqual(["https://e.test/p.png", '<a\ftitle="[">cat']);
+  });
+
+  it("renders an HTML tag in cell text as literal source", () => {
+    const nodes = renderCellInline('a <span title="[">b</span> [c](https://e.test/)');
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      'a &lt;span title="["&gt;b&lt;/span&gt; <a href="https://e.test/" rel="noopener noreferrer">c</a>'
+    );
+  });
+
+  // `[a](b` never closes, but its walk already matched the inner `(`…`)`; the
+  // inner link is then answered from that memo and must get the same `)`.
+  it("links an inner destination answered by an earlier failed walk", () => {
+    const nodes = renderCellInline("[a](b[c](https://e.test/x(y)z)");
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      '[a](b<a href="https://e.test/x(y)z" rel="noopener noreferrer">c</a>'
+    );
+  });
+
+  it("lets a code span that swallows the `](` win over the link ([a`](u)` -> code)", () => {
+    const nodes = renderCellInline("[a`](https://e.test/)`");
+    expect(html(nodes)).toBe("[a<code>](https://e.test/)</code>");
+  });
+
   it("renders an unsafe inline image as inert text", () => {
     const nodes = renderCellInline("![x](javascript:1)");
     expect(html(nodes)).toBe("![x](javascript:1)");

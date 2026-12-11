@@ -47,6 +47,16 @@ describe("commonMarkAltText", () => {
     expect(commonMarkAltText("a\\*b")).toBe("a*b");
   });
 
+  // Raw HTML is literal source (commonmark.js 0.31.2). A `\|` is a pipe only
+  // as a table cell's escape, which the cell renderer resolves before the alt
+  // gets here.
+  it.each(['<span title="a\\]b">cat', '<span title="a\\*b">cat', '<span title="a\\|b">cat'])(
+    "keeps a backslash inside raw HTML literal: %s",
+    (alt) => {
+      expect(commonMarkAltText(alt)).toBe(alt);
+    }
+  );
+
   it("decodes a named character reference (a&amp;b -> a&b)", () => {
     expect(commonMarkAltText("a&amp;b")).toBe("a&b");
   });
@@ -73,6 +83,26 @@ describe("commonMarkAltText", () => {
 
   it("flattens a nested link to its label text", () => {
     expect(commonMarkAltText("see [the *docs*](https://x.test)")).toBe("see the docs");
+  });
+
+  // An escaped `]` cannot close a label, so a nested link label in a
+  // block-image alt flattens to its text (commonmark.js gives `a]b` too).
+  it("flattens a nested link whose label holds an escaped `]` (a\\]b -> a]b)", () => {
+    expect(commonMarkAltText("[a\\]b](https://e.test/)")).toBe("a]b");
+  });
+
+  // The alt's neighbours are the image's `[` and `]` (punctuation), not
+  // whitespace, so the edge `*` sits between two punctuation characters and
+  // is both left- and right-flanking: it can open and close. The rule of
+  // three (CommonMark 6.4 rules 9/10) then blocks pairing it with the `**`
+  // run, as the lengths sum to 3 and neither is a multiple of 3. The mirror
+  // row is the same with the dual-flanking `*` as the closer
+  // (commonmark.js gives the same for `![*.a**](u)` and its mirror).
+  it.each([
+    ["*.a**", "*.a**"],
+    ["**a.*", "**a.*"],
+  ])("flanks an edge delimiter run against the label bracket (%s)", (raw, alt) => {
+    expect(commonMarkAltText(raw)).toBe(alt);
   });
 
   it("flattens emphasis around an entity together", () => {

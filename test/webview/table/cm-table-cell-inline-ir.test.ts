@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Resolved, Span } from "../../../src/webview/cm/inline/inline-emphasis.js";
 import type { CellLeaf } from "../../../src/webview/cm/inline/inline-ir.js";
-import { parseCellInline } from "../../../src/webview/cm/inline/inline-ir.js";
+import { commonMarkAltText, parseCellInline } from "../../../src/webview/cm/inline/inline-ir.js";
 
 // ── parseCellInline losslessness ─────────────────────────────────────────────
 
@@ -186,6 +186,211 @@ describe("parseCellInline losslessness", () => {
         expect(oc[0]).toBe(cc[0]);
       }
     }
+  });
+});
+
+// Link/image brackets: a `]` belongs to the nearest open `[` (CommonMark §6.3),
+// so labels nest, while code spans, escapes and autolinks hide their brackets.
+// Nested labels re-enter the parser through the walker's depth budget.
+describe("link/image brackets", () => {
+  it.each([
+    ["![`x]y`](https://e.test/p.png)", "x]y"],
+    ["[![a](u)](v)", "a"],
+    ["[a [b] c](u)", "a [b] c"],
+    ["[stray `]` [good](u)", "[stray ] good"],
+    ["[<https://e.test/a]b>](u)", "https://e.test/a]b"],
+  ])("flattens %s to %s", (raw, text) => {
+    expect(commonMarkAltText(raw)).toBe(text);
+  });
+
+  // CommonMark example 520: the innermost `]` closes the innermost `![`, and an
+  // image does not deactivate its outer openers.
+  it("flattens nested images to the CommonMark alt (example 520)", () => {
+    expect(commonMarkAltText("![[[foo](uri1)](uri2)](uri3)")).toBe("[foo](uri2)");
+  });
+
+  // Nested labels re-enter the parser under the walker's shared depth budget
+  // (MAX_INLINE_NESTING_DEPTH = 100, starting at 0). The top-level image's alt
+  // is flattened at depths 0…99, and the alt reached at depth 100 is returned as
+  // literal source: so 101 nested images flatten fully, 102 leave one image.
+  const nest = (n: number): string => `${"![".repeat(n)}a${"](u)".repeat(n)}`;
+  it.each([
+    [101, "a"],
+    [102, "![a](u)"],
+  ])("caps nested image alts at the depth budget (%i deep)", (n, text) => {
+    expect(commonMarkAltText(nest(n))).toBe(text);
+  });
+
+  // Emphasis spends from the same budget, so one wrapper moves the cap down by
+  // one level; a label re-entry that reset the budget would flatten both fully.
+  it.each([
+    [100, "a"],
+    [101, "![a](u)"],
+  ])("shares the depth budget between emphasis and labels (%i deep)", (n, text) => {
+    expect(commonMarkAltText(`*${nest(n)}*`)).toBe(text);
+  });
+
+  // The autolink shape is the one accepted on main: a scheme of a letter plus
+  // `[a-z0-9+.-]*`, `:`, then a non-empty body without whitespace, `<` or `>`.
+  it.each([
+    ["<a:>", ["text"]],
+    ["<a:b<c>", ["text"]],
+    ["<A:b>", ["autolink"]],
+    ["<a:b c>", ["text"]],
+    ["<a:b>>", ["autolink", "text"]],
+  ])("tokenizes %s as %j", (raw, kinds) => {
+    expect(parseCellInline(raw).map((n) => (n.kind === "leaf" ? n.leaf.kind : n.kind))).toEqual(
+      kinds
+    );
+  });
+
+  // 5000-deep nesting: the shared budget stops re-entry at
+  // MAX_INLINE_NESTING_DEPTH, so the result is the inert source of the deepest
+  // flattened level — not the whole-input fail-closed fallback a stack overflow
+  // would produce.
+  it("bounds nested label re-entry by the depth budget", () => {
+    const raw = `${"![".repeat(5000)}a${"](u)".repeat(5000)}`;
+    const text = commonMarkAltText(raw);
+    expect(text).not.toBe(raw);
+    expect(text.startsWith("![")).toBe(true);
+    expect(text.length).toBeLessThan(raw.length);
+  });
+
+  // Unterminated raw HTML openers: each must not search the rest of the cell
+  // for its closer again.
+  it("searches for raw HTML closers in linear work", () => {
+    const raw = "<!--[".repeat(3200);
+    let work = 0;
+    const indexOf = String.prototype.indexOf;
+    const spy = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+      this: string,
+      search: string,
+      from?: number
+    ): number {
+      const found = indexOf.call(this, search, from);
+      if (search === "-->") {
+        work += (found === -1 ? this.length : found + 1) - Math.max(0, from ?? 0);
+      }
+      return found;
+    });
+    try {
+      parseCellInline(raw);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * raw.length);
+  });
+
+  // A failed tag must not backtrack combinatorially: with Unicode whitespace in
+  // both the separator and the value class, 30 such attributes took minutes.
+  it("rejects a long failed HTML tag without exponential backtracking", () => {
+    const raw = `<a${" b=c\u00a0d".repeat(30)}<`;
+    const start = performance.now();
+    parseCellInline(raw);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  // The opener stack never scans ahead for a label's `]`, so `[\]x` repeated
+  // costs one escape-eligibility test (a RegExp test on `]`) per `\]`; a
+  // per-opener label scan (the pre-rewrite design) was quadratic here.
+  it("scans failed labels in linear work across many openers", () => {
+    const raw = "[\\]x".repeat(3200);
+    let work = 0;
+    const test = RegExp.prototype.test;
+    const spy = vi.spyOn(RegExp.prototype, "test").mockImplementation(function (
+      this: RegExp,
+      s: string
+    ): boolean {
+      if (s === "]") {
+        work++;
+      }
+      return test.call(this, s);
+    });
+    try {
+      parseCellInline(raw);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * 3200);
+  });
+
+  // Many openers whose destinations run into one unterminated tail — through a
+  // shared `]`, or each through its own `](` — must not each re-walk that tail.
+  // Counted as the escape-eligibility tests on `a`, one per `\a` per
+  // destination walk (plus one per `\a` from tokenize).
+  it.each([
+    ["one shared `]`", "[\\]x", "]("],
+    ["distinct `](` after escaped `]`", "[\\]x](", ""],
+    ["distinct `](`", "[a](", ""],
+  ])("walks a failed destination tail once across many openers (%s)", (_, unit, join) => {
+    const n = 3200;
+    const raw = `${unit.repeat(n)}${join}${"\\a".repeat(n)}`;
+    let work = 0;
+    const test = RegExp.prototype.test;
+    const spy = vi.spyOn(RegExp.prototype, "test").mockImplementation(function (
+      this: RegExp,
+      s: string
+    ): boolean {
+      if (s === "a") {
+        work++;
+      }
+      return test.call(this, s);
+    });
+    try {
+      parseCellInline(raw);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(3 * n);
+  });
+
+  // A label of many `<` with no `>`: each autolink candidate must stop at its
+  // first disqualifying character, not search the rest of the cell for `>`.
+  it("rejects many autolink candidates in a label without suffix searches", () => {
+    const raw = `[${"<".repeat(6400)}](u)`;
+    let work = 0;
+    const indexOf = String.prototype.indexOf;
+    const spy = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+      this: string,
+      search: string,
+      from?: number
+    ): number {
+      const found = indexOf.call(this, search, from);
+      if (search === ">") {
+        work += (found === -1 ? this.length : found + 1) - Math.max(0, from ?? 0);
+      }
+      return found;
+    });
+    try {
+      expect(walkLeaves(parseCellInline(raw)).map(({ leaf }) => leaf.kind)).toEqual(["link"]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * raw.length);
+  });
+
+  // The same bound outside any link: `tokenize` itself tries each `<`.
+  it("rejects a bare run of autolink candidates without suffix searches", () => {
+    const raw = "<".repeat(6400);
+    let work = 0;
+    const indexOf = String.prototype.indexOf;
+    const spy = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+      this: string,
+      search: string,
+      from?: number
+    ): number {
+      const found = indexOf.call(this, search, from);
+      if (search === ">") {
+        work += (found === -1 ? this.length : found + 1) - Math.max(0, from ?? 0);
+      }
+      return found;
+    });
+    try {
+      expect(parseCellInline(raw).map((n) => n.kind)).toEqual(["text"]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * raw.length);
   });
 });
 
