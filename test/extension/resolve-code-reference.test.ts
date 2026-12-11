@@ -4,7 +4,7 @@ import { resolveCodeReferenceCandidates } from "../../src/extension/links/resolv
 function uri(path: string) {
   return { scheme: "file", authority: "", path } as never;
 }
-const joinPath = (base: { path: string }, ...segs: string[]) => {
+const joinPath = (base: { scheme: string; authority: string; path: string }, ...segs: string[]) => {
   const parts = base.path.split("/").filter(Boolean);
   for (const seg of segs.flatMap((s) => s.split("/"))) {
     if (seg === "" || seg === ".") {
@@ -16,7 +16,7 @@ const joinPath = (base: { path: string }, ...segs: string[]) => {
       parts.push(seg);
     }
   }
-  return uri(`/${parts.join("/")}`);
+  return { scheme: base.scheme, authority: base.authority, path: `/${parts.join("/")}` } as never;
 };
 const deps = (over = {}) => ({
   documentUri: uri("/ws/docs/notes.md"),
@@ -26,6 +26,18 @@ const deps = (over = {}) => ({
 });
 
 describe("resolveCodeReferenceCandidates", () => {
+  it("does not treat a same-path folder on another scheme as containing the doc", () => {
+    const remote = { scheme: "vscode-remote", authority: "h", path: "/ws" } as never;
+    expect(
+      resolveCodeReferenceCandidates(
+        "src/foo.ts",
+        deps({ workspaceFolderUris: [remote] }) as never
+      ).map(({ target: { scheme, authority, path } }) => ({ scheme, authority, path }))
+    ).toEqual([
+      { scheme: "file", authority: "", path: "/ws/docs/src/foo.ts" },
+      { scheme: "vscode-remote", authority: "h", path: "/ws/src/foo.ts" },
+    ]);
+  });
   it("resolves against the workspace root (not the doc dir)", () => {
     expect(
       resolveCodeReferenceCandidates("src/foo.ts", deps() as never).map((c) => c.target.path)
