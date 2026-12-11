@@ -75,10 +75,7 @@ export function makeClipboardData(data: ClipboardFlavours): {
     // CodeMirror (cm-image-paste.test.ts) would be vacuous. The "url" alias is left
     // out on purpose — the spec returns only the list's first URL, and nothing here
     // reads it.
-    getData: (type: string) => {
-      const format = type.toLowerCase();
-      return store.get(format === "text" ? "text/plain" : format) ?? "";
-    },
+    getData: (type: string) => store.get(type.toLowerCase() === "text" ? "text/plain" : type) ?? "",
     // Cast at the boundary only: these doubles implement the three members the
     // production scans read (kind / type / getAsFile), not the whole interface.
     items: [...stringItems, ...fileItems] as unknown as DataTransferItem[],
