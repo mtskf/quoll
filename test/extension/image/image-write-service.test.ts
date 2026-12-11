@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createSessionVolumeBudget } from "../../../src/extension/image/image-write-budget.js";
 import { handleImageWrite } from "../../../src/extension/image/image-write-service.js";
@@ -31,6 +31,10 @@ function makeDeps(overrides: Partial<Parameters<typeof handleImageWrite>[0]> = {
 }
 
 describe("handleImageWrite", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("writes a valid PNG and posts the relative path", async () => {
     const { deps, writeImage, postResult, showError } = makeDeps();
     await handleImageWrite(deps, "r1", pngBase64);
@@ -47,7 +51,10 @@ describe("handleImageWrite", () => {
       canWrite: () => false,
       budget,
     });
+    const decode = vi.spyOn(Buffer, "from");
     await handleImageWrite(deps, "r1", pngBase64);
+    // The read-only guard runs BEFORE the base64 decode (resource-exhaustion path).
+    expect(decode).not.toHaveBeenCalled();
     expect(writeImage).not.toHaveBeenCalled();
     expect(postResult).toHaveBeenCalledWith("r1", null);
     expect(showError).toHaveBeenCalledTimes(1);
@@ -105,7 +112,9 @@ describe("handleImageWrite", () => {
     const budget = unboundedBudget();
     const { deps, writeImage, postResult } = makeDeps({ budget });
     const huge = "a".repeat(MAX_IMAGE_DATA_LENGTH + 1);
+    const decode = vi.spyOn(Buffer, "from");
     await handleImageWrite(deps, "r1", huge);
+    expect(decode).not.toHaveBeenCalled();
     expect(writeImage).not.toHaveBeenCalled();
     expect(postResult).toHaveBeenCalledWith("r1", null);
     // The over-cap early exit precedes the budget charge — pins that an
