@@ -196,6 +196,12 @@ describe("cell source map — walker rules", () => {
     }
   );
 
+  // A code span's stripped padding is fence, not content: the run covers only
+  // the rendered `a` with backticks, and the padding expands with the fences.
+  it("maps a padded code span's run to its stripped content", () => {
+    expect(runsOf("`` `a` ``")).toEqual([{ from: 3, to: 6, outerFrom: 0, outerTo: 9 }]);
+  });
+
   // Rule 4: a wrapper whose text is followed by an invisible construct must NOT
   // extend its closers over it — that would swallow the image into the left
   // run and make a boundary straddling it look exact.

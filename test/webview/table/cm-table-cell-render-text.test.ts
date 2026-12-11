@@ -43,6 +43,8 @@ describe("renderCellInline — text, code spans and escapes", () => {
     ["`a``b`", "<code>a``b</code>"],
     ["``a`b``", "<code>a`b</code>"],
     ["``x``` y``", "<code>x``` y</code>"],
+    // A wider opener closes on the FIRST run of its width, not a later one.
+    ["```a``` ```b```", "<code>a</code> <code>b</code>"],
     // Multi-backtick spans own their content: no emphasis, image or nested code.
     ["``x``", "<code>x</code>"],
     ["``*x*``", "<code>*x*</code>"],
@@ -51,6 +53,7 @@ describe("renderCellInline — text, code spans and escapes", () => {
     // One leading + trailing space is stripped when both are present and the
     // content is not all spaces.
     ["`` x ``", "<code>x</code>"],
+    ["` a `", "<code>a</code>"],
     ["` a`", "<code> a</code>"],
     ["`  `", "<code>  </code>"],
     // An escaped backtick is not part of the opener run.

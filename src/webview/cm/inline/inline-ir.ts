@@ -280,9 +280,10 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     // closes on the next run of exactly the same length (backslashes inside
     // are literal, so the raw run index is the right closer set). With no
     // closer the WHOLE run is literal — peeling one backtick off it would let
-    // its tail open a shorter span. One space each side is stripped when both
-    // are present and the content is not all spaces; the stripped spaces join
-    // the fences so every consumer reads the CommonMark content.
+    // its tail open a shorter span. Line endings count as spaces (§6.1 turns
+    // them into spaces before stripping): one each side is stripped when both
+    // are present and the content is not all spaces. The stripped characters
+    // join the fences so every consumer reads the CommonMark content.
     if (raw[i] === "`") {
       const runEnd = backtickRunEnd(raw, i);
       const close = findCloser(runEnd - i, runEnd);
@@ -294,18 +295,20 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
         continue;
       }
       const closeEnd = close + (runEnd - i);
-      const strip =
-        raw[runEnd] === " " && raw[close - 1] === " " && /[^ ]/.test(raw.slice(runEnd, close))
-          ? 1
-          : 0;
+      const content = raw.slice(runEnd, close);
+      const lead = /^(?:\r\n|[ \r\n])/.exec(content)?.[0].length ?? 0;
+      const trail = /(?:\r\n|[ \r\n])$/.exec(content)?.[0].length ?? 0;
+      const padded = lead > 0 && trail > 0 && /[^ \r\n]/.test(content);
+      const openTo = runEnd + (padded ? lead : 0);
+      const closeFrom = close - (padded ? trail : 0);
       flushText();
       segments.push({
         kind: "leaf",
         leaf: {
           kind: "code",
-          openFence: { from: i, to: runEnd + strip },
-          content: { from: runEnd + strip, to: close - strip },
-          closeFence: { from: close - strip, to: closeEnd },
+          openFence: { from: i, to: openTo },
+          content: { from: openTo, to: closeFrom },
+          closeFence: { from: closeFrom, to: closeEnd },
         },
         span: { from: i, to: closeEnd },
       });
@@ -611,7 +614,8 @@ function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): st
             out += raw.slice(leaf.char.from, leaf.char.to);
             break;
           case "code":
-            out += raw.slice(leaf.content.from, leaf.content.to);
+            // CommonMark §6.1: a line ending inside a code span is a space.
+            out += raw.slice(leaf.content.from, leaf.content.to).replace(/\r\n|[\r\n]/g, " ");
             break;
           case "link":
             out += commonMarkAltText(raw.slice(leaf.label.from, leaf.label.to));
