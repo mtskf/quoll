@@ -122,13 +122,16 @@ it("does nothing when already disposed on entry", async () => {
 
 it("does not read the directory when disposed during the containment check", async () => {
   let disposed = false;
-  const realContainment = vi.fn<HandleListDirectoryDeps["realContainment"]>(async () => {
-    disposed = true;
-    return "inside";
-  });
+  let settle: (verdict: "inside") => void = () => undefined;
+  const realContainment = vi.fn<HandleListDirectoryDeps["realContainment"]>(
+    () => new Promise((resolve) => (settle = resolve))
+  );
   const { deps, post, readDirectory } = setup({ isDisposed: () => disposed, realContainment });
-  await handleListDirectory("1", "", deps);
+  const pending = handleListDirectory("1", "", deps);
   expect(realContainment).toHaveBeenCalledOnce();
+  disposed = true;
+  settle("inside");
+  await pending;
   expect(readDirectory).not.toHaveBeenCalled();
   expect(post).not.toHaveBeenCalled();
 });

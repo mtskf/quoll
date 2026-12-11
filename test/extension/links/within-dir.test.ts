@@ -6,7 +6,12 @@ const uri = (scheme: string, authority: string, path: string) =>
   ({ scheme, authority, path }) as Uri;
 
 it.each([
-  ["a different scheme", uri("file", "", "/ws/x"), uri("vscode-remote", "h", "/ws")],
+  ["a different scheme", uri("vscode-vfs", "h", "/ws/x"), uri("vscode-remote", "h", "/ws")],
+  [
+    "a file target under an empty-authority remote dir",
+    uri("file", "", "/ws/x"),
+    uri("vscode-remote", "", "/ws"),
+  ],
   [
     "the same scheme on a different authority",
     uri("vscode-remote", "a", "/ws/x"),

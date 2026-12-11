@@ -27,7 +27,7 @@ const deps = (over = {}) => ({
 
 describe("resolveCodeReferenceCandidates", () => {
   it("does not treat a same-path folder on another scheme as containing the doc", () => {
-    const remote = { scheme: "vscode-remote", authority: "h", path: "/ws" } as never;
+    const remote = { scheme: "vscode-remote", authority: "", path: "/ws" } as never;
     expect(
       resolveCodeReferenceCandidates(
         "src/foo.ts",
@@ -35,7 +35,7 @@ describe("resolveCodeReferenceCandidates", () => {
       ).map(({ target: { scheme, authority, path } }) => ({ scheme, authority, path }))
     ).toEqual([
       { scheme: "file", authority: "", path: "/ws/docs/src/foo.ts" },
-      { scheme: "vscode-remote", authority: "h", path: "/ws/src/foo.ts" },
+      { scheme: "vscode-remote", authority: "", path: "/ws/src/foo.ts" },
     ]);
   });
   it("resolves against the workspace root (not the doc dir)", () => {
