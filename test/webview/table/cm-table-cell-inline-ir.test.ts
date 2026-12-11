@@ -12,7 +12,7 @@
 // (vitest.config.ts), so the pragma is not load-bearing today. It stays because
 // the module under test is one import away from the renderer that IS — the
 // first assertion that renders needs no pragma edit to work.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Resolved, Span } from "../../../src/webview/cm/inline/inline-emphasis.js";
 import type { CellLeaf } from "../../../src/webview/cm/inline/inline-ir.js";
@@ -56,6 +56,10 @@ describe("parseCellInline losslessness", () => {
     "==x==",
     "~~*x*~~",
     "a ~~b~~ ==c== d",
+    "``x``",
+    "`` `a` ``",
+    "\\```x``",
+    "``a",
   ];
   for (const raw of corpus) {
     it(`partitions ${JSON.stringify(raw)} into ordered leaves that reconstruct the source`, () => {
@@ -93,6 +97,7 @@ describe("parseCellInline losslessness", () => {
     const samples: Array<{ raw: string; kind: CellLeaf["kind"] }> = [
       { raw: "a\\|b", kind: "escape" },
       { raw: "`code`", kind: "code" },
+      { raw: "`` `a` ``", kind: "code" },
       { raw: "see [docs](https://example.com)", kind: "link" },
       { raw: "![alt](https://x.test/i.png)", kind: "image" },
       { raw: "<https://x.test>", kind: "autolink" },
@@ -112,6 +117,57 @@ describe("parseCellInline losslessness", () => {
       }
       expect(cursor).toBe(matching[0].span.to);
     }
+  });
+
+  // The stripped space of `` `` `a` `` `` is fence, not content, so every
+  // consumer (render, alt text, source map) sees the CommonMark content.
+  it("folds the stripped padding space of a code span into its fences", () => {
+    const raw = "`` `a` ``";
+    const [code] = walkLeaves(parseCellInline(raw));
+    if (code.leaf.kind !== "code") {
+      throw new Error("expected code leaf");
+    }
+    expect(raw.slice(code.leaf.openFence.from, code.leaf.openFence.to)).toBe("`` ");
+    expect(raw.slice(code.leaf.content.from, code.leaf.content.to)).toBe("`a`");
+    expect(raw.slice(code.leaf.closeFence.from, code.leaf.closeFence.to)).toBe(" ``");
+  });
+
+  // An unclosed backtick run must not rescan the rest of the cell per opener:
+  // `\``x` repeated was quadratic after #606. Wall-clock ratios are too noisy
+  // for CI (GC dominates at testable sizes), so this counts the characters the
+  // backtick searches examine and bounds them by the cell length.
+  it("tokenizes repeated unclosed backtick runs in linear search work", () => {
+    const raw = "\\``x".repeat(3200);
+    let work = 0;
+    const indexOf = String.prototype.indexOf;
+    const spy = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+      this: string,
+      search: string,
+      from?: number
+    ): number {
+      const found = indexOf.call(this, search, from);
+      if (search === "`") {
+        // Characters this search examined, up to its match or the end.
+        work += (found === -1 ? this.length : found + 1) - Math.max(0, from ?? 0);
+      }
+      return found;
+    });
+    try {
+      parseCellInline(raw);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * raw.length);
+  });
+
+  // Many successive spans of one width: each opener must close on the FIRST
+  // later run of its width, never a run it already consumed or a later one.
+  it("closes each of many same-width spans on its own next run", () => {
+    const raw = "``a`` ".repeat(200);
+    const codes = walkLeaves(parseCellInline(raw)).filter((n) => n.leaf.kind === "code");
+    expect(codes.map((n) => [n.span.from, n.span.to])).toEqual(
+      Array.from({ length: 200 }, (_, k) => [6 * k, 6 * k + 5])
+    );
   });
 
   it("pins text values and emphasis delimiter span/length/char invariants", () => {

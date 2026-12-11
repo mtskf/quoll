@@ -25,9 +25,10 @@
 // verdict (AllowlistedUrl | null) is handed to the widget, which never re-gates.
 //
 // Alt is the CommonMark-normalized image label: the raw chars between `![` and the
-// label-closing `]` are run through `commonMarkAltText` (backslash/entity decode + emphasis
-// flatten) so `<img alt>` and the blocked placeholder's `aria-label` carry the rendered
-// text, not the raw markup.
+// label-closing `]`, minus each continuation line's leading indentation (a paragraph drops
+// it before inline parsing, CommonMark §4.8), are run through `commonMarkAltText`
+// (backslash/entity decode + emphasis flatten) so `<img alt>` and the blocked placeholder's
+// `aria-label` carry the rendered text, not the raw markup.
 //
 // The payload stores no document position (the block range lives in the record set), so a
 // shifted block keeps the same payload object with no re-parse. Performance numbers: .claude/docs/PERF.md.
@@ -98,7 +99,10 @@ function buildImageBlock(state: EditorState, node: SyntaxNodeRef): BuiltBlock<Im
   const gap = state.sliceDoc(node.from + 2, urlNode.from);
   const parenIdx = gap.lastIndexOf("(");
   const bracketIdx = parenIdx >= 0 ? gap.lastIndexOf("]", parenIdx) : gap.lastIndexOf("]");
-  const altRaw = bracketIdx >= 0 ? gap.slice(0, bracketIdx) : "";
+  // A paragraph drops each continuation line's leading indentation before
+  // inline parsing (CommonMark §4.8), so a multi-line label does too.
+  const altRaw =
+    bracketIdx >= 0 ? gap.slice(0, bracketIdx).replace(/(\r\n|\r|\n)[ \t]+/g, "$1") : "";
   const alt = commonMarkAltText(altRaw);
   return { from: startLine.from, to: endLine.to, block: { alt, safeUrl, imgText } };
 }

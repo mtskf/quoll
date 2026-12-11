@@ -265,6 +265,24 @@ describe("imageBlockField — alt extraction", () => {
     }
   });
 
+  // A block image's alt can span lines; inside a code span a line ending is a
+  // space and pads like one (commonmark.js 0.31.2 gives these alts).
+  it.each([
+    ["``one\ntwo``", "one two"],
+    ["``\none\n``", "one"],
+    // A paragraph continuation line's indentation is not label text.
+    ["``one\n  two``", "one two"],
+    // Outside a table, `\|` in a code span is literal (a table cell unescapes it).
+    ["``a\\|b``", "a\\|b"],
+  ])("CommonMark-normalizes a multi-line code span alt %j -> %j", (alt, expected) => {
+    const view = mount(`![${alt}](https://x.test/a.png)\n`);
+    try {
+      expect(widgetsOf(view.state.field(imageBlockField).decorations)[0]?.alt).toBe(expected);
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("CommonMark-normalizes alt: decodes a backslash escape (a\\*b -> a*b)", () => {
     const view = mount("![a\\*b](https://x.test/a.png)\n");
     try {

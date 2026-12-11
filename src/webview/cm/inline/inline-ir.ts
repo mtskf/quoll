@@ -12,7 +12,8 @@
 // Living in a neutral `cm/inline/` module (rather than in table/) is what lets
 // image/image-field.ts reuse `commonMarkAltText` WITHOUT importing from table/,
 // dissolving the former table ⇄ image import cycle (the block-image widget and
-// the table cell renderer both parse inline alt/label text identically).
+// the table cell renderer both parse inline alt/label text identically; only the
+// callers' block-level preprocessing differs, see below).
 //
 // The `tokenize` pass handles constructs that bind tighter than emphasis —
 // inline links `[text](url)`, images `![alt](url)`, autolinks `<url>`, inline
@@ -135,18 +136,35 @@ function backtickRunEnd(s: string, start: number): number {
   return end;
 }
 
-// Index of the first backtick run of length exactly one at or after `from`,
-// or -1. Longer runs are skipped whole — they cannot close a 1-backtick span.
-function findSingleBacktick(s: string, from: number): number {
-  let i = s.indexOf("`", from);
-  while (i !== -1) {
+// CommonMark §6.1 closer lookup: `find(length, from)` returns the start of the
+// first backtick run of exactly `length` at or after `from`, or -1. One O(N)
+// pass over the N cell characters indexes every maximal run by length
+// (ascending starts); each lookup is then a stateless O(log(r + 1)) binary
+// search over the r runs of that length, so an unclosed opener never rescans
+// the rest of the cell.
+function backtickCloserFinder(s: string): (length: number, from: number) => number {
+  const runsByLength = new Map<number, number[]>();
+  for (let i = s.indexOf("`"); i !== -1; ) {
     const end = backtickRunEnd(s, i);
-    if (end - i === 1) {
-      return i;
-    }
+    const starts = runsByLength.get(end - i) ?? [];
+    starts.push(i);
+    runsByLength.set(end - i, starts);
     i = s.indexOf("`", end);
   }
-  return -1;
+  return (length, from) => {
+    const starts = runsByLength.get(length) ?? [];
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (starts[mid] < from) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo < starts.length ? starts[lo] : -1;
+  };
 }
 
 // The full code point (1–2 UTF-16 units) immediately before / after a
@@ -233,6 +251,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     textVal += ch;
   };
 
+  const findCloser = backtickCloserFinder(raw);
   let i = 0;
   while (i < raw.length) {
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
@@ -263,36 +282,44 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       }
       continue;
     }
-    // Inline code: `…` (single-backtick run only for this slice; multi-backtick
-    // code spans + CommonMark code normalization are deferred out of C6c scope).
-    // A run of 2+ backticks is literal text as a WHOLE run — consuming it here
-    // keeps its tail from opening a single-backtick span. A single-backtick
-    // opener closes only on a run of exactly one backtick (CommonMark §6.1).
+    // Code span — CommonMark §6.1. A backtick run of any length opens; it
+    // closes on the next run of exactly the same length (backslashes inside
+    // are literal, so the raw run index is the right closer set). With no
+    // closer the WHOLE run is literal — peeling one backtick off it would let
+    // its tail open a shorter span. Line endings count as spaces (§6.1 turns
+    // them into spaces before stripping): one each side is stripped when both
+    // are present and the content is not all spaces. The stripped characters
+    // join the fences so every consumer reads the CommonMark content.
     if (raw[i] === "`") {
       const runEnd = backtickRunEnd(raw, i);
-      if (runEnd - i > 1) {
+      const close = findCloser(runEnd - i, runEnd);
+      if (close === -1) {
         for (let k = i; k < runEnd; k++) {
           addChar("`", k);
         }
         i = runEnd;
         continue;
       }
-      const closeBacktick = findSingleBacktick(raw, runEnd);
-      if (closeBacktick !== -1) {
-        flushText();
-        segments.push({
-          kind: "leaf",
-          leaf: {
-            kind: "code",
-            openFence: { from: i, to: i + 1 },
-            content: { from: i + 1, to: closeBacktick },
-            closeFence: { from: closeBacktick, to: closeBacktick + 1 },
-          },
-          span: { from: i, to: closeBacktick + 1 },
-        });
-        i = closeBacktick + 1;
-        continue;
-      }
+      const closeEnd = close + (runEnd - i);
+      const content = raw.slice(runEnd, close);
+      const lead = /^(?:\r\n|[ \r\n])/.exec(content)?.[0].length ?? 0;
+      const trail = /(?:\r\n|[ \r\n])$/.exec(content)?.[0].length ?? 0;
+      const padded = lead > 0 && trail > 0 && /[^ \r\n]/.test(content);
+      const openTo = runEnd + (padded ? lead : 0);
+      const closeFrom = close - (padded ? trail : 0);
+      flushText();
+      segments.push({
+        kind: "leaf",
+        leaf: {
+          kind: "code",
+          openFence: { from: i, to: openTo },
+          content: { from: openTo, to: closeFrom },
+          closeFence: { from: closeFrom, to: closeEnd },
+        },
+        span: { from: i, to: closeEnd },
+      });
+      i = closeEnd;
+      continue;
     }
     // Emphasis delimiter run: `*` or `_`. Flanking is computed from the source
     // characters bounding the run (string boundaries count as whitespace).
@@ -519,7 +546,11 @@ function safeFromCodePoint(code: number, fallback: string): string {
 // string, rather than maintaining a second emphasis parser. Both the block
 // image widget (`image/image-field.ts`) and the table-cell `<img>` renderer
 // call `commonMarkAltText`, so block-image and table-cell-image alt stay in
-// lockstep.
+// lockstep. Each caller first applies its own block-level preprocessing, the
+// part inline parsing never sees: table/cell-render.ts unescapes a cell's `\|`
+// to its pipe (GFM example 200 — inside a code span or autolink too), and
+// image/image-field.ts drops each paragraph continuation line's leading
+// indentation (CommonMark §4.8) from a multi-line label.
 
 // Character/entity decode for DISPLAY text (alt), distinct from the URL-gate
 // decoders: undecodable references stay LITERAL (NOT NUL) because alt is
@@ -593,7 +624,8 @@ function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): st
             out += raw.slice(leaf.char.from, leaf.char.to);
             break;
           case "code":
-            out += raw.slice(leaf.content.from, leaf.content.to);
+            // CommonMark §6.1: a line ending inside a code span is a space.
+            out += raw.slice(leaf.content.from, leaf.content.to).replace(/\r\n|[\r\n]/g, " ");
             break;
           case "link":
             out += commonMarkAltText(raw.slice(leaf.label.from, leaf.label.to));

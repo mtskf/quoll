@@ -26,8 +26,21 @@ describe("commonMarkAltText", () => {
     expect(commonMarkAltText("~~s~~ ==h==")).toBe("s h");
   });
 
-  it("keeps a multi-backtick run literal (``x`` stays ``x``)", () => {
-    expect(commonMarkAltText("``x``")).toBe("``x``");
+  it("flattens a multi-backtick code span to its content (``x`` -> x, as commonmark.js)", () => {
+    expect(commonMarkAltText("``x``")).toBe("x");
+  });
+
+  // §6.1 turns a line ending into a space BEFORE the padding strip, so a
+  // multi-line block-image alt flattens as commonmark.js does.
+  it.each([
+    ["``one\ntwo``", "one two"],
+    ["``\none\n``", "one"],
+    ["``\r\none\r\n``", "one"],
+    ["`` \n``", "  "],
+    ["``a\r\nb``", "a b"],
+    ["``a\rb``", "a b"],
+  ])("normalizes line endings in code span %j to %j (as commonmark.js)", (raw, expected) => {
+    expect(commonMarkAltText(raw)).toBe(expected);
   });
 
   it("decodes a backslash escape (a\\*b -> a*b)", () => {

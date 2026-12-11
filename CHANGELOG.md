@@ -2,6 +2,12 @@
 
 All notable changes to Quoll are documented here.
 
+## Unreleased
+
+### Fixed
+
+- In table cells and image alt text, code spans now follow CommonMark: a run of backticks opens a code span that closes on the next run of the same length, so ``` ``*x*`` ``` shows `*x*` as code. A run with no matching closer still shows as plain backticks.
+
 ## 0.1.97 — 2026-12-11
 
 ### Fixed
