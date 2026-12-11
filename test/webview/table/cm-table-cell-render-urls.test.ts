@@ -229,8 +229,8 @@ describe("renderCellInline — the destination gate", () => {
     }
   );
 
-  // The tag's characters still tokenize as on main, so a cell's `\|` inside an
-  // attribute is its pipe.
+  // Raw HTML is literal source, except a whole cell's `\|`: GFM makes it a pipe
+  // before inline parsing, so it still shows as `|`.
   it("shows a cell's escaped pipe inside an HTML tag as a pipe", () => {
     const nodes = renderCellInline('<span title="a\\|b">');
     expect(nodes.map((n) => n.textContent).join("")).toBe('<span title="a|b">');
