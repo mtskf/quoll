@@ -243,7 +243,20 @@ export const workspace = {
     // Fallback write when no harness override is supplied. The unit test always
     // injects writeFileOverride, so this stays a settled no-op.
     writeFile: (_uri: unknown, _content: Uint8Array): Thenable<void> => Promise.resolve(),
+    // disk-conflict-wiring's readDiskText. The wiring unit test spies on it to
+    // serve the on-disk bytes.
+    readFile: (_uri: unknown): Thenable<Uint8Array> => Promise.resolve(new Uint8Array()),
   },
+  // disk-conflict-wiring builds an fs watcher and filters onDidSaveTextDocument
+  // by URI. Inert defaults; the wiring unit test spies on both to drive events.
+  createFileSystemWatcher: (..._args: unknown[]) => ({
+    onDidChange: (_listener: (uri: unknown) => void) => ({ dispose: (): void => undefined }),
+    onDidCreate: (_listener: (uri: unknown) => void) => ({ dispose: (): void => undefined }),
+    dispose: (): void => undefined,
+  }),
+  onDidSaveTextDocument: (_listener: (doc: { uri: { toString(): string } }) => void) => ({
+    dispose: (): void => undefined,
+  }),
   // QuollEditorPanel's constructor reads `quoll.lint.problems.enabled` and
   // subscribes to config changes to gate the Problems lint mirror. Return the
   // caller's default + a no-op disposable so a direct-import unit test that

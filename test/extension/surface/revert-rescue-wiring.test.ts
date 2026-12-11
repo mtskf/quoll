@@ -171,6 +171,7 @@ describe("createRevertRescueWiring — dispose rescue", () => {
   it("snapshots the write-lock at prepareDispose, NOT at rescueOnDispose (ordering pin)", async () => {
     const t = wire();
     const applySpy = vi.spyOn(workspace, "applyEdit");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     armRevert(t);
 
     // Lock is HELD at prepareDispose (an apply is in flight) → snapshot true.
@@ -183,6 +184,9 @@ describe("createRevertRescueWiring — dispose rescue", () => {
     await flush();
 
     expect(applySpy).not.toHaveBeenCalled();
+    // A declined rescue is silent: no "could not restore" toast, no error log.
+    expect(t.showErrors).toEqual([]);
+    expect(errSpy).not.toHaveBeenCalled();
   });
 
   it("rescues on dispose when the write-lock was free at prepareDispose", async () => {
@@ -205,6 +209,7 @@ describe("createRevertRescueWiring — dispose rescue", () => {
   it("does NOT rescue on dispose when no surviving editor holds the document", async () => {
     const t = wire();
     const applySpy = vi.spyOn(workspace, "applyEdit");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     armRevert(t);
 
     t.survivingFlag.value = false; // last holder — VS Code's revert is the intended UX
@@ -213,6 +218,9 @@ describe("createRevertRescueWiring — dispose rescue", () => {
     await flush();
 
     expect(applySpy).not.toHaveBeenCalled();
+    // A declined rescue is silent: no "could not restore" toast, no error log.
+    expect(t.showErrors).toEqual([]);
+    expect(errSpy).not.toHaveBeenCalled();
   });
 
   it("on dispose-path restore FAILURE shows an error and does NOT reseed (no onFailure)", async () => {
@@ -406,6 +414,30 @@ describe("createRevertRescueWiring — coalescing branch", () => {
     t.fireTabClose(); // pairs → rescue → cancel()
     vi.advanceTimersByTime(100);
     expect(t.dispatched.length).toBe(before); // cancelled timer must NOT fire a stale disk repost
+  });
+
+  it("a successful alive rescue does NOT schedule a trailing dispatch for the revert event itself", async () => {
+    // Close-first: the revert's own change event is what pairs and rescues. It
+    // must return early, not fall through to scheduling a coalesced disk repost
+    // (the stale reverted bytes) on top of the restore.
+    vi.useFakeTimers();
+    const t = wire();
+    vi.spyOn(workspace, "applyEdit").mockImplementation(async () => {
+      t.doc.text = "DIRTY"; // applied → silent, no resync
+      return true;
+    });
+    t.doc.text = "DIRTY";
+    t.doc.isDirty = true;
+    t.fireDocChange();
+    await vi.advanceTimersByTimeAsync(100);
+    const before = t.dispatched.length;
+    t.fireTabClose(); // no pending revert yet → no rescue
+    t.doc.text = "DISK";
+    t.doc.isDirty = false;
+    t.fireDocChange(); // revert pairs with the close → rescue
+    await vi.advanceTimersByTimeAsync(100);
+    expect(workspace.applyEdit).toHaveBeenCalledOnce();
+    expect(t.dispatched.length).toBe(before);
   });
 
   it("a trailing dispatch scheduled before dispose does NOT fire after dispose", () => {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { workspace } from "vscode";
 
 import {
   buildActiveGatedRevert,
@@ -19,10 +20,15 @@ describe("shouldWatchDiskConflicts", () => {
 });
 
 describe("createDiskConflictWiring", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("returns an inert no-op wiring for a non-file document without creating a watcher", () => {
     // A non-file doc must short-circuit BEFORE any workspace.createFileSystemWatcher
-    // call — the vscode stub has no watcher support, so if the gate regressed this
-    // would throw. dispose() must also be a safe no-op.
+    // call. dispose() must also be a safe no-op.
+    const watcherSpy = vi.spyOn(workspace, "createFileSystemWatcher");
     const wiring = createDiskConflictWiring({
       documentUri: { scheme: "untitled", toString: () => "untitled:Untitled-1" } as never,
       isDisposed: () => false,
@@ -35,6 +41,63 @@ describe("createDiskConflictWiring", () => {
       showError: () => {},
     });
     expect(() => wiring.dispose()).not.toThrow();
+    expect(watcherSpy).not.toHaveBeenCalled();
+  });
+
+  // Drives the real wiring over a file-scheme doc. Our own save records the
+  // saved bytes as the baseline; the user then types (dirty); a save event for
+  // `savedUri` arrives; finally our own save's late fs signal fires with disk
+  // still holding the baseline. Returns whether that check prompted.
+  async function promptsAfterSaveOf(savedUri: string): Promise<boolean> {
+    vi.useFakeTimers();
+    const docUri = "file:///dir/doc.md";
+    let onFsChange: (uri: { toString(): string }) => void = () => undefined;
+    let onSave: (doc: { uri: { toString(): string } }) => void = () => undefined;
+    vi.spyOn(workspace, "createFileSystemWatcher").mockReturnValue({
+      onDidChange: (listener: typeof onFsChange) => {
+        onFsChange = listener;
+        return { dispose: () => undefined };
+      },
+      onDidCreate: () => ({ dispose: () => undefined }),
+      dispose: () => undefined,
+    } as never);
+    vi.spyOn(workspace, "onDidSaveTextDocument").mockImplementation((listener) => {
+      onSave = listener as typeof onSave;
+      return { dispose: () => undefined };
+    });
+    vi.spyOn(workspace.fs, "readFile").mockResolvedValue(new TextEncoder().encode("SAVED"));
+    const prompt = vi.fn(async () => undefined);
+    let dirty = false;
+    let buffer = "SAVED";
+    const wiring = createDiskConflictWiring({
+      documentUri: { scheme: "file", path: "/dir/doc.md", toString: () => docUri } as never,
+      isDisposed: () => false,
+      isDirty: () => dirty,
+      readBufferText: () => buffer,
+      promptOverride: () => prompt,
+      isPanelActive: () => true,
+      revealPanel: () => {},
+      subscribePanelViewStateChange: () => () => {},
+      showError: () => {},
+    });
+
+    onSave({ uri: { toString: () => docUri } }); // our save: baseline = "SAVED"
+    dirty = true;
+    buffer = "SAVED + typing";
+    onSave({ uri: { toString: () => savedUri } });
+    onFsChange({ toString: () => docUri }); // our save's late fs signal
+    await vi.advanceTimersByTimeAsync(1000);
+    wiring.dispose();
+    return prompt.mock.calls.length > 0;
+  }
+
+  it("ignores a save of ANOTHER file: the dirty doc keeps its save baseline (no false prompt)", async () => {
+    expect(await promptsAfterSaveOf("file:///dir/other.md")).toBe(false);
+  });
+
+  it("control: a dirty save of THIS doc drops the baseline, so the same signal prompts", async () => {
+    // Proves the harness can reach the prompt — the test above is not vacuous.
+    expect(await promptsAfterSaveOf("file:///dir/doc.md")).toBe(true);
   });
 });
 
