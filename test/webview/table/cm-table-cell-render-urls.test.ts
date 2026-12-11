@@ -131,6 +131,27 @@ describe("renderCellInline — the destination gate", () => {
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="https://e.test/a]b">');
   });
 
+  // The shared autolink shape follows CommonMark §6.5: a scheme is 2–32
+  // characters, so `<a:x…>` is no autolink and cannot swallow the image.
+  it("keeps an image across a one-letter-scheme angle pair (![<a:x](url)>)", () => {
+    const nodes = renderCellInline("![<a:x](https://e.test/p.png)>");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="<a:x">&gt;');
+  });
+
+  // An email autolink binds tighter than the label too, so its backtick does
+  // not pair with a later one.
+  it("keeps an image whose alt holds an email autolink with a backtick", () => {
+    const nodes = renderCellInline("![<a`b@example.com>](https://e.test/p.png) `");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a`b@example.com"> `');
+  });
+
+  it("renders an email autolink <a@example.com> as a mailto: link", () => {
+    const nodes = renderCellInline("<a@example.com>");
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      '<a href="mailto:a@example.com" rel="noopener noreferrer">a@example.com</a>'
+    );
+  });
+
   it("lets a code span that swallows the `](` win over the link ([a`](u)` -> code)", () => {
     const nodes = renderCellInline("[a`](https://e.test/)`");
     expect(html(nodes)).toBe("[a<code>](https://e.test/)</code>");

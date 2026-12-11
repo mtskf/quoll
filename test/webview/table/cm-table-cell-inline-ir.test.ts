@@ -209,6 +209,7 @@ describe("link/image label re-entry depth", () => {
     "![<a:`>[x](u)`](v)",
     "![<https://e.test/`>[x](u)`](https://e.test/p.png)",
     "[<a:``>[<a:`>[x](u)`](u)``](v)",
+    "![<ab:``>[<a`b@e.co>[x](u)`](u)``](v)",
   ];
   // Every `[` opener scans for its label's `]`; a failed scan must not be
   // repeated by each later opener (`[\]x` repeated was quadratic). Counted as
@@ -278,6 +279,30 @@ describe("link/image label re-entry depth", () => {
     });
     try {
       expect(walkLeaves(parseCellInline(raw)).map(({ leaf }) => leaf.kind)).toEqual(["link"]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(work).toBeLessThanOrEqual(2 * raw.length);
+  });
+
+  // The same bound outside any link: `tokenize` itself tries each `<`.
+  it("rejects a bare run of autolink candidates without suffix searches", () => {
+    const raw = "<".repeat(6400);
+    let work = 0;
+    const indexOf = String.prototype.indexOf;
+    const spy = vi.spyOn(String.prototype, "indexOf").mockImplementation(function (
+      this: string,
+      search: string,
+      from?: number
+    ): number {
+      const found = indexOf.call(this, search, from);
+      if (search === ">") {
+        work += (found === -1 ? this.length : found + 1) - Math.max(0, from ?? 0);
+      }
+      return found;
+    });
+    try {
+      expect(parseCellInline(raw).map((n) => n.kind)).toEqual(["text"]);
     } finally {
       spy.mockRestore();
     }

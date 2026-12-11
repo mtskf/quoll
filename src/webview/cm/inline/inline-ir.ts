@@ -167,15 +167,22 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
   };
 }
 
-// Index of the `>` closing an autolink `<scheme:rest>` opened at `i` (a `<`),
-// or -1. Crude shape — scheme:rest with no whitespace or angle brackets. The
-// sticky match stops at the first disqualifying character, so a run of `<`
-// costs O(1) each instead of a suffix search for `>`. Shared by `tokenize` and
-// the label scan so both step over the same autolinks.
-const AUTOLINK = /<[a-z][a-z0-9+.-]*:[^\s<>]+>/iy;
-function autolinkCloseAngle(s: string, i: number): number {
+// The autolink opened at `i` (a `<`): the index of its closing `>` and its
+// destination, or null. CommonMark §6.5 shapes: a URI autolink (scheme of 2–32
+// characters, then no whitespace or angle brackets — crude on the rest) or an
+// email autolink, whose destination is `mailto:` + the address. The sticky
+// match stops at the first disqualifying character, so a run of `<` costs O(1)
+// each instead of a suffix search for `>`. Shared by `tokenize` and the label
+// scan so both step over the same autolinks.
+const AUTOLINK =
+  /<(?:([a-z][a-z0-9+.-]{1,31}:[^\s<>]+)|([a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*))>/iy;
+function autolinkAt(s: string, i: number): { close: number; dest: string } | null {
   AUTOLINK.lastIndex = i;
-  return AUTOLINK.test(s) ? AUTOLINK.lastIndex - 1 : -1;
+  const m = AUTOLINK.exec(s);
+  if (m === null) {
+    return null;
+  }
+  return { close: AUTOLINK.lastIndex - 1, dest: m[1] ?? `mailto:${m[2]}` };
 }
 
 // Inline link/image parser: `find(from)` parses `label](dest)` whose label
@@ -183,7 +190,7 @@ function autolinkCloseAngle(s: string, i: number): number {
 // the first `]` outside every code span, backslash escape and autolink: those
 // bind tighter than link brackets (CommonMark §6.1, §6.3, §6.5), so the scan
 // steps over them exactly as `tokenize` does — sharing its `findBacktick`
-// closer lookup and `autolinkCloseAngle`. A code span or autolink whose end
+// closer lookup and `autolinkAt`. A code span or autolink whose end
 // lies past every `]` swallows the would-be link. The destination is then
 // parsed by `parseLinkTail`, which depends only on that `]`.
 //
@@ -193,8 +200,10 @@ function autolinkCloseAngle(s: string, i: number): number {
 //   - memo: a scan from any later in-step `from` below the last `]` follows the
 //     same path to the same `]` (or to the end), so it gets the same result
 //     without rescanning the label or re-walking the destination — many failed
-//     openers cost linear work in total, not quadratic. (A success moves
+//     openers sharing one `]` cost one scan, not one each. (A success moves
 //     `tokenize` past that `]`, so the memo is only ever hit by failures.)
+//     Openers with DISTINCT `](` still each walk their destination: quadratic
+//     on `[a](` repeated before a long unterminated tail, as on main (TODO.md).
 //   - `commonMarkAltText`'s depth ≤ 1 re-entry (see there).
 // Adding a construct to `tokenize` that jumps over a `]` the scan can see, or
 // lands mid-atom, breaks both — teach the scan the same jump.
@@ -217,8 +226,8 @@ function linkFinder(
         const close = findBacktick(runEnd - j, runEnd);
         j = close === -1 ? runEnd : close + (runEnd - j);
       } else {
-        const closeAngle = s[j] === "<" ? autolinkCloseAngle(s, j) : -1;
-        j = closeAngle === -1 ? j + 1 : closeAngle + 1;
+        const autolink = s[j] === "<" ? autolinkAt(s, j) : null;
+        j = (autolink?.close ?? j) + 1;
       }
     }
     scannedTo = j;
@@ -479,9 +488,10 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
       }
     }
     // Autolink: <url>
-    const closeAngle = raw[i] === "<" ? autolinkCloseAngle(raw, i) : -1;
-    if (closeAngle !== -1) {
-      const safeUrl = resolveDest(raw.slice(i + 1, closeAngle));
+    const autolink = raw[i] === "<" ? autolinkAt(raw, i) : null;
+    if (autolink !== null) {
+      const closeAngle = autolink.close;
+      const safeUrl = resolveDest(autolink.dest);
       flushText();
       segments.push({
         kind: "leaf",
