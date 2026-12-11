@@ -168,14 +168,15 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
 }
 
 // The autolink opened at `i` (a `<`): the index of its closing `>` and its
-// destination, or null. CommonMark §6.5 shapes: a URI autolink (scheme of 2–32
-// characters, then no whitespace or angle brackets — crude on the rest) or an
-// email autolink, whose destination is `mailto:` + the address. The sticky
-// match stops at the first disqualifying character, so a run of `<` costs O(1)
-// each instead of a suffix search for `>`. Shared by `tokenize` and the label
-// scan so both step over the same autolinks.
+// destination, or null. CommonMark §6.5 shapes: a URI autolink (a scheme of
+// 2–32 characters, then any code units above U+0020 except `<` and `>` —
+// CommonMark's `[^<>\x00-\x20]*`, written as ranges to keep control characters
+// out of the regex) or an email autolink, whose destination is `mailto:` + the
+// address. The sticky match stops at the first disqualifying character, so a
+// run of `<` costs O(1) each instead of a suffix search for `>`. Shared by
+// `tokenize` and the label scan so both step over the same autolinks.
 const AUTOLINK =
-  /<(?:([a-z][a-z0-9+.-]{1,31}:[^\s<>]+)|([a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*))>/iy;
+  /<(?:([a-z][a-z0-9+.-]{1,31}:[!-;=?-\uffff]*)|([a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*))>/iy;
 function autolinkAt(s: string, i: number): { close: number; dest: string } | null {
   AUTOLINK.lastIndex = i;
   const m = AUTOLINK.exec(s);
@@ -202,8 +203,8 @@ function autolinkAt(s: string, i: number): { close: number; dest: string } | nul
 //     without rescanning the label or re-walking the destination — many failed
 //     openers sharing one `]` cost one scan, not one each. (A success moves
 //     `tokenize` past that `]`, so the memo is only ever hit by failures.)
-//     Openers with DISTINCT `](` still each walk their destination: quadratic
-//     on `[a](` repeated before a long unterminated tail, as on main (TODO.md).
+//     Openers with DISTINCT `](` share destination walks through
+//     `parseLinkTail`'s `closeOf` instead.
 //   - `commonMarkAltText`'s depth ≤ 1 re-entry (see there).
 // Adding a construct to `tokenize` that jumps over a `]` the scan can see, or
 // lands mid-atom, breaks both — teach the scan the same jump.
@@ -213,6 +214,7 @@ function linkFinder(
 ): (from: number) => ParsedLink | null {
   let scannedTo = -1; // the last scan's `]`, or s.length when it found none
   let last: ParsedLink | null = null;
+  const closeOf = new Map<number, number>(); // see parseLinkTail
   return (from) => {
     if (from < scannedTo) {
       return last;
@@ -231,7 +233,7 @@ function linkFinder(
       }
     }
     scannedTo = j;
-    last = j < s.length ? parseLinkTail(s, j) : null;
+    last = j < s.length ? parseLinkTail(s, j, closeOf) : null;
     return last;
   };
 }
@@ -537,42 +539,56 @@ interface ParsedLink {
 // a `(` opens a depth that a `)` must close before the unescaped `)` at
 // depth 0 terminates the URL. Backslash-escaped chars are pass-through.
 // This unbreaks links like `[Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))`.
-function parseLinkTail(raw: string, labelEnd: number): ParsedLink | null {
-  if (raw[labelEnd + 1] !== "(") {
+//
+// The walk is bracket matching, so it records in `closeOf` every `(` it passes:
+// its matching `)`, or -1 when the walk ends (whitespace, `<`, `>` or the end of
+// the cell) with it still open. A destination opened at such a `(` is exactly
+// that `(`'s match — the walk from it is the same in-step walk (an escape pair
+// never straddles a `(` that follows `]`) — so a later opener whose `(` was
+// already passed is answered from `closeOf`, and the cell is walked once.
+function parseLinkTail(
+  raw: string,
+  labelEnd: number,
+  closeOf: Map<number, number>
+): ParsedLink | null {
+  const open = labelEnd + 1;
+  if (raw[open] !== "(") {
     return null;
   }
-  let j = labelEnd + 2;
-  let depth = 0;
-  while (j < raw.length) {
-    const c = raw[j];
-    if (c === " " || c === "\t" || c === "\n" || c === "<" || c === ">") {
-      return null;
-    }
-    if (c === "\\" && j + 1 < raw.length && ASCII_PUNCT.test(raw[j + 1])) {
-      // Backslash escape — skip the escaped char so a `\)` does not close.
-      // CommonMark §2.4: only ASCII punctuation is escapable; a backslash
-      // before anything else (e.g. `\ `) is a literal backslash, so the
-      // unescaped space then terminates the bare destination and this is
-      // not a link — matching the shared GFM parser.
-      j += 2;
-      continue;
-    }
-    if (c === "(") {
-      depth++;
-    } else if (c === ")") {
-      if (depth === 0) {
-        return {
-          url: raw.slice(labelEnd + 2, j),
-          labelEnd,
-          urlEnd: j,
-          end: j + 1,
-        };
+  let close = closeOf.get(open);
+  if (close === undefined) {
+    const opens = [open];
+    let j = open + 1;
+    while (j < raw.length && opens.length > 0) {
+      const c = raw[j];
+      if (c === " " || c === "\t" || c === "\n" || c === "<" || c === ">") {
+        break;
       }
-      depth--;
+      if (c === "\\" && j + 1 < raw.length && ASCII_PUNCT.test(raw[j + 1])) {
+        // Backslash escape — skip the escaped char so a `\)` does not close.
+        // CommonMark §2.4: only ASCII punctuation is escapable; a backslash
+        // before anything else (e.g. `\ `) is a literal backslash, so the
+        // unescaped space then terminates the bare destination and this is
+        // not a link — matching the shared GFM parser.
+        j += 2;
+        continue;
+      }
+      if (c === "(") {
+        opens.push(j);
+      } else if (c === ")") {
+        closeOf.set(opens.pop() as number, j);
+      }
+      j++;
     }
-    j++;
+    for (const o of opens) {
+      closeOf.set(o, -1);
+    }
+    close = closeOf.get(open) as number;
   }
-  return null;
+  if (close === -1) {
+    return null;
+  }
+  return { url: raw.slice(open + 1, close), labelEnd, urlEnd: close, end: close + 1 };
 }
 
 // `String.fromCodePoint` THROWS on lone surrogates (U+D800–U+DFFF). A

@@ -162,6 +162,11 @@ describe("parseCellInline losslessness", () => {
 
   // Many successive spans of one width: each opener must close on the FIRST
   // later run of its width, never a run it already consumed or a later one.
+  // CommonMark §6.5: a URI autolink body may be empty.
+  it("tokenizes an empty-body URI autolink <ab:> as an autolink", () => {
+    expect(walkLeaves(parseCellInline("<ab:>")).map(({ leaf }) => leaf.kind)).toEqual(["autolink"]);
+  });
+
   it("closes each of many same-width spans on its own next run", () => {
     const raw = "``a`` ".repeat(200);
     const codes = walkLeaves(parseCellInline(raw)).filter((n) => n.leaf.kind === "code");
@@ -235,12 +240,17 @@ describe("link/image label re-entry depth", () => {
     expect(work).toBeLessThanOrEqual(2 * 3200);
   });
 
-  // Many openers sharing one `]` whose destination never closes: each must not
-  // re-walk that destination. Counted as the escape-eligibility tests on `a`,
-  // one per `\a` per destination walk (plus one per `\a` from tokenize).
-  it("parses a shared failed destination once across many openers", () => {
+  // Many openers whose destinations run into one unterminated tail — through a
+  // shared `]`, or each through its own `](` — must not each re-walk that tail.
+  // Counted as the escape-eligibility tests on `a`, one per `\a` per
+  // destination walk (plus one per `\a` from tokenize).
+  it.each([
+    ["one shared `]`", "[\\]x", "]("],
+    ["distinct `](` after escaped `]`", "[\\]x](", ""],
+    ["distinct `](`", "[a](", ""],
+  ])("walks a failed destination tail once across many openers (%s)", (_, unit, join) => {
     const n = 3200;
-    const raw = `${"[\\]x".repeat(n)}](${"\\a".repeat(n)}`;
+    const raw = `${unit.repeat(n)}${join}${"\\a".repeat(n)}`;
     let work = 0;
     const test = RegExp.prototype.test;
     const spy = vi.spyOn(RegExp.prototype, "test").mockImplementation(function (

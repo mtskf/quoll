@@ -152,6 +152,25 @@ describe("renderCellInline — the destination gate", () => {
     );
   });
 
+  // CommonMark's URI body is `[^<>\x00-\x20]*`: a control character ends it, a
+  // no-break space does not (the empty body is pinned in the IR suite).
+  it.each([
+    ["control character", "![<ab:\u0007x](https://e.test/p.png)>", 'alt="<ab:\u0007x">&gt;'],
+    ["no-break space", "![<ab:a\u00a0`>](https://e.test/p.png) `", 'alt="ab:a\u00a0`"> `'],
+  ])("bounds the autolink URI body as CommonMark does (%s)", (_, raw, tail) => {
+    const out = html(renderCellInline(raw));
+    expect(out.startsWith('<img src="https://e.test/p.png" ')).toBe(true);
+    expect(out.endsWith(tail)).toBe(true);
+  });
+
+  it("lets an ordinary link label hold a `]` inside an autolink", () => {
+    const nodes = renderCellInline("[<https://e.test/a]b>](https://e.test/)");
+    expect(nodes).toHaveLength(1);
+    const a = nodes[0] as HTMLAnchorElement;
+    expect(a.getAttribute("href")).toBe("https://e.test/");
+    expect(a.textContent).toBe("<https://e.test/a]b>");
+  });
+
   it("lets a code span that swallows the `](` win over the link ([a`](u)` -> code)", () => {
     const nodes = renderCellInline("[a`](https://e.test/)`");
     expect(html(nodes)).toBe("[a<code>](https://e.test/)</code>");
