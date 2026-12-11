@@ -189,6 +189,10 @@ describe("fencedCodeBody", () => {
     ["- ~~~\n  x\n    \n  ~~~\n", "x\n\n"],
     // A top-level fence indent consumes a tab's first column.
     [" ~~~\n\t", "   \n"],
+    // An item opening on a blank row has a content margin of marker + 1, so a
+    // quote three columns past it still opens on the next rows.
+    ["-\n     > ~~~\n     > body\n     > ~~~", "body\n"],
+    ["-\n     > ~~~\n     > x\n     > ~~~\n", "x\n"],
   ])("reads each body row's container and fence columns as CommonMark does: %j", (doc, body) => {
     // The CommonMark literal is the oracle; the payload drops its last newline.
     expect(codeLiterals(doc)).toEqual([body]);
