@@ -1,10 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { createContextHandoffWiring } from "../../../src/extension/handoff/context-handoff-wiring.js";
 import type { EditSettledBarrier } from "../../../src/extension/session/edit-settled-barrier.js";
 // Relative import (NOT the "vscode" alias) so the symbols type-check; vite
 // resolves both to the same stub module instance the wiring imports.
-import { commands, TabInputCustom, TabInputText, window } from "../vscode-stub.js";
+import { commands, env, TabInputCustom, TabInputText, window } from "../vscode-stub.js";
 
 // A fake barrier that CAPTURES the (run, onDrop) pair without running it — the
 // wiring's single-flight / disposed routing is observable without triggering the
@@ -175,9 +184,12 @@ describe("createContextHandoffWiring: reveal cleanup tab identity", () => {
   // document's may be picked.
   function revealAdds(group: unknown, before: unknown[] = []): void {
     window.tabGroups.all = before;
-    vi.spyOn(window, "showTextDocument").mockImplementation(async () => {
+    // Call through to the stub default so the cases stay coupled to it.
+    const showTextDocument = window.showTextDocument;
+    vi.spyOn(window, "showTextDocument").mockImplementation(async (...args) => {
+      const editor = await showTextDocument(...args);
       window.tabGroups.all = [group, ...before];
-      return undefined;
+      return editor;
     });
   }
 
@@ -191,11 +203,19 @@ describe("createContextHandoffWiring: reveal cleanup tab identity", () => {
   });
 
   it("closes only this document's reveal-opened text tab and reopens nothing", async () => {
+    // The stub env has no clipboard; install one so the fallback's @-mention
+    // (built from workspace.asRelativePath) is observable after cleanup.
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    Object.defineProperty(env, "clipboard", { value: { writeText }, configurable: true });
+    onTestFinished(() => {
+      Reflect.deleteProperty(env, "clipboard");
+    });
     const docTextTab = { input: new TabInputText(uri(DOC)), isActive: false };
     revealAdds(decoyGroup(docTextTab));
     handOff();
     await vi.runAllTimersAsync();
 
+    expect(writeText).toHaveBeenCalledWith("@doc.md");
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect(closeSpy.mock.calls[0][0]).toEqual([docTextTab]);
     expect(openWithCalls()).toHaveLength(0);
