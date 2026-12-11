@@ -160,13 +160,20 @@ describe("parseCellInline losslessness", () => {
     expect(work).toBeLessThanOrEqual(2 * raw.length);
   });
 
-  // Many successive spans of one width: each opener must close on the FIRST
-  // later run of its width, never a run it already consumed or a later one.
-  // CommonMark §6.5: a URI autolink body may be empty.
-  it("tokenizes an empty-body URI autolink <ab:> as an autolink", () => {
-    expect(walkLeaves(parseCellInline("<ab:>")).map(({ leaf }) => leaf.kind)).toEqual(["autolink"]);
+  // CommonMark §6.5: a URI autolink body may be empty, and its scheme is 2–32
+  // characters (one more is text, not an autolink).
+  it.each([
+    ["<ab:>", "autolink"],
+    [`<s${"x".repeat(31)}:a>`, "autolink"],
+    [`<s${"x".repeat(32)}:a>`, "text"],
+  ])("tokenizes %s as %s", (raw, kind) => {
+    expect(parseCellInline(raw).map((n) => (n.kind === "leaf" ? n.leaf.kind : n.kind))).toEqual([
+      kind,
+    ]);
   });
 
+  // Many successive spans of one width: each opener must close on the FIRST
+  // later run of its width, never a run it already consumed or a later one.
   it("closes each of many same-width spans on its own next run", () => {
     const raw = "``a`` ".repeat(200);
     const codes = walkLeaves(parseCellInline(raw)).filter((n) => n.leaf.kind === "code");

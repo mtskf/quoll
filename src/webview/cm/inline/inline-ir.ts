@@ -33,7 +33,7 @@
 // leaf; renderReadonly (in cell-render.ts) only reads it.
 
 import { renderSafeMarkdownDestination } from "../../../markdown/render-safe-markdown-destination.js";
-import type { AllowlistedUrl } from "../../../markdown/url-allowlist.js";
+import { type AllowlistedUrl, renderSafeUrl } from "../../../markdown/url-allowlist.js";
 import { type Resolved, resolveInline, type Segment, type Span } from "./inline-emphasis.js";
 
 // Per-construct IR leaf type. Each leaf carries source-position spans for
@@ -107,6 +107,13 @@ function resolveDest(rawDest: string): AllowlistedUrl | null {
   return safe.kind === "safe" ? safe.url : null;
 }
 
+// The allowlist gate alone, for a destination that is literal by construction
+// (an email autolink's `mailto:` address has no escapes or references).
+function literalSafeUrl(url: string): AllowlistedUrl | null {
+  const safe = renderSafeUrl(url);
+  return safe.kind === "safe" ? safe.url : null;
+}
+
 // CommonMark "Unicode whitespace character": Unicode Zs (which includes the
 // regular space U+0020) plus tab, LF, FF, CR. Deliberately NOT JS `\s`, which
 // also matches vertical tab (U+000B), BOM (U+FEFF), and Zl/Zp — none of which
@@ -167,24 +174,40 @@ function backtickCloserFinder(s: string): (length: number, from: number) => numb
   };
 }
 
-// The autolink opened at `i` (a `<`): the index of its closing `>` and its
-// destination, or null. CommonMark §6.5 shapes: a URI autolink (a scheme of
-// 2–32 characters, then any code units above U+0020 except `<` and `>` —
-// CommonMark's `[^<>\x00-\x20]*`, written as ranges to keep control characters
-// out of the regex) or an email autolink, whose destination is `mailto:` + the
-// address. The sticky match stops at the first disqualifying character, so a
-// run of `<` costs O(1) each instead of a suffix search for `>`. Shared by
-// `tokenize` and the label scan so both step over the same autolinks.
-const AUTOLINK =
-  /<(?:([a-z][a-z0-9+.-]{1,31}:[!-;=?-\uffff]*)|([a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*))>/iy;
-function autolinkAt(s: string, i: number): { close: number; dest: string } | null {
-  AUTOLINK.lastIndex = i;
-  const m = AUTOLINK.exec(s);
-  if (m === null) {
-    return null;
-  }
-  return { close: AUTOLINK.lastIndex - 1, dest: m[1] ?? `mailto:${m[2]}` };
+// Autolink matcher: `match(s, i)` returns the autolink opened at `i` (a `<`)
+// — the index of its closing `>`, and for an email autolink its address — or
+// null. CommonMark §6.5 shapes: a URI autolink (a scheme of 2–32 characters,
+// then any code units above U+0020 except `<` and `>` — CommonMark's
+// `[^<>\x00-\x20]*`, written as ranges to keep control characters out of the
+// regex) or an email autolink. The sticky match stops at the first
+// disqualifying character, so a run of `<` costs O(1) each instead of a suffix
+// search for `>`. Shared by `tokenize` and the label scan so both step over the
+// same autolinks.
+//
+// `cellPipes`: in a GFM table cell `\|` is the cell's pipe before inline
+// parsing (GFM example 200), and `|` is valid in an email local part, so the
+// cell matcher reads `\|` there as `|`. The raw source keeps its offsets; only
+// the returned address is unescaped. A URI body already admits `\|`.
+type AutolinkMatch = (s: string, i: number) => { close: number; email: string | null } | null;
+function autolinkMatcher(cellPipes: boolean): AutolinkMatch {
+  const local = `(?:[a-z0-9.!#$%&'*+/=?^_\`{|}~-]${cellPipes ? "|\\\\\\|" : ""})+`;
+  const label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+  const re = new RegExp(
+    `<(?:[a-z][a-z0-9+.-]{1,31}:[!-;=?-\\uffff]*|(${local}@${label}(?:\\.${label})*))>`,
+    "iy"
+  );
+  return (s, i) => {
+    re.lastIndex = i;
+    const m = re.exec(s);
+    if (m === null) {
+      return null;
+    }
+    const email = m[1] === undefined ? null : cellPipes ? m[1].replaceAll("\\|", "|") : m[1];
+    return { close: re.lastIndex - 1, email };
+  };
 }
+const matchAutolink = autolinkMatcher(false);
+const matchCellAutolink = autolinkMatcher(true);
 
 // Inline link/image parser: `find(from)` parses `label](dest)` whose label
 // starts at `from` (just past the `[`), or returns null. The label closes on
@@ -210,7 +233,8 @@ function autolinkAt(s: string, i: number): { close: number; dest: string } | nul
 // lands mid-atom, breaks both — teach the scan the same jump.
 function linkFinder(
   s: string,
-  findBacktick: (length: number, from: number) => number
+  findBacktick: (length: number, from: number) => number,
+  autolinkAt: AutolinkMatch
 ): (from: number) => ParsedLink | null {
   let scannedTo = -1; // the last scan's `]`, or s.length when it found none
   let last: ParsedLink | null = null;
@@ -299,7 +323,7 @@ function flanking(
 // Output is Segment<CellLeaf>[] — a DOM-free IR. Each leaf carries its
 // boundary spans and the pre-computed URL-safety verdict; renderReadonly
 // drives the DOM from it without re-running the security gate.
-function tokenize(raw: string): Segment<CellLeaf>[] {
+function tokenize(raw: string, autolinkAt: AutolinkMatch): Segment<CellLeaf>[] {
   const segments: Segment<CellLeaf>[] = [];
   let textStart = -1; // start of the current pending-text run (-1 = none)
   let textVal = "";
@@ -323,7 +347,7 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
   };
 
   const findCloser = backtickCloserFinder(raw);
-  const findLink = linkFinder(raw, findCloser);
+  const findLink = linkFinder(raw, findCloser, autolinkAt);
   let i = 0;
   while (i < raw.length) {
     // Backslash escape — CommonMark §6.1. A backslash before an ASCII
@@ -493,7 +517,13 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
     const autolink = raw[i] === "<" ? autolinkAt(raw, i) : null;
     if (autolink !== null) {
       const closeAngle = autolink.close;
-      const safeUrl = resolveDest(autolink.dest);
+      // An email address is literal (commonmark.js): gating `mailto:` + it
+      // without the character-reference decode keeps `&#65` from changing the
+      // recipient. A URI autolink goes through the shared decode → gate.
+      const safeUrl =
+        autolink.email === null
+          ? resolveDest(raw.slice(i + 1, closeAngle))
+          : literalSafeUrl(`mailto:${autolink.email}`);
       flushText();
       segments.push({
         kind: "leaf",
@@ -516,11 +546,14 @@ function tokenize(raw: string): Segment<CellLeaf>[] {
   return segments;
 }
 
-// Parse the IR from a raw cell string. The result is a lossless, DOM-free tree
+// Parse the IR from a raw string. The result is a lossless, DOM-free tree
 // whose ordered leaf spans partition `raw` exactly (guaranteed by the tokenizer
 // + resolveInline). PR2 uses this to map each span to a CodeMirror decoration.
-export function parseCellInline(raw: string): Resolved<CellLeaf>[] {
-  return resolveInline(tokenize(raw));
+// `cellPipes`: `raw` is a GFM table cell, whose `\|` is a pipe (see
+// autolinkMatcher). The table renderer passes true; image alt text (already
+// pipe-unescaped by a cell caller, or block-level) uses the default.
+export function parseCellInline(raw: string, cellPipes = false): Resolved<CellLeaf>[] {
+  return resolveInline(tokenize(raw, cellPipes ? matchCellAutolink : matchAutolink));
 }
 
 interface ParsedLink {

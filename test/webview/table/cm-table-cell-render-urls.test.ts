@@ -145,6 +145,42 @@ describe("renderCellInline — the destination gate", () => {
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a`b@example.com"> `');
   });
 
+  // A scheme is at most 32 characters: one more and the `<…>` is no autolink,
+  // so the inner `]` closes the label and the image is gone.
+  it.each([
+    [32, '<img src="https://e.test/p.png" alt="S:a]b">'],
+    [33, null],
+  ])("bounds the autolink scheme at 32 characters (%i)", (len, expected) => {
+    const scheme = `s${"x".repeat(len - 1)}`;
+    const out = html(renderCellInline(`![<${scheme}:a]b>](https://e.test/p.png)`));
+    if (expected === null) {
+      expect(out).not.toContain("<img");
+    } else {
+      expect(out).toBe(expected.replace("S", scheme));
+    }
+  });
+
+  // GFM: a cell's `\|` is its pipe before inline parsing, and `|` is valid in
+  // an email local part — so the email autolink (with its backtick) still binds
+  // tighter than the image label.
+  it("keeps an image whose alt holds an email autolink with a cell pipe and a backtick", () => {
+    const nodes = renderCellInline("![<a\\|b`c@example.com>](https://e.test/p.png) `");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="a|b`c@example.com"> `');
+  });
+
+  it("links a cell email autolink with an escaped pipe to its unescaped address", () => {
+    const [a] = renderCellInline("<a\\|b@example.com>") as HTMLAnchorElement[];
+    expect(a.getAttribute("href")).toBe("mailto:a|b@example.com");
+  });
+
+  // The address is literal (commonmark.js): no character-reference decode may
+  // change the recipient.
+  it("keeps a reference-shaped email local part literal in the mailto: href", () => {
+    const [a] = renderCellInline("<abc&#65@example.com>") as HTMLAnchorElement[];
+    expect(a.getAttribute("href")).toBe("mailto:abc&#65@example.com");
+    expect(a.textContent).toBe("abc&#65@example.com");
+  });
+
   it("renders an email autolink <a@example.com> as a mailto: link", () => {
     const nodes = renderCellInline("<a@example.com>");
     expect(htmlWithoutTooltip(nodes)).toBe(

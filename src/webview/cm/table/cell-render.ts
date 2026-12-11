@@ -460,7 +460,7 @@ function renderCellWithMap(
   signal: AbortSignal
 ): { nodes: Node[]; map: CellSourceMap } {
   const ctx = newRenderContext();
-  const nodes = renderReadonly(parseCellInline(raw), raw, resourceBase, 0, ctx, signal);
+  const nodes = renderReadonly(parseCellInline(raw, true), raw, resourceBase, 0, ctx, signal);
   const renderedText = nodes.map((n) => n.textContent ?? "").join("");
   // The runs MUST tile `renderedText` exactly: `sourceOffsetAt`'s interior
   // arithmetic (`run.from + (within - rendered)`, where `rendered` is the
