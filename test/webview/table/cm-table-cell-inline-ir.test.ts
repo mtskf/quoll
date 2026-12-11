@@ -256,9 +256,6 @@ describe("link/image brackets", () => {
     expect(text.length).toBeLessThan(raw.length);
   });
 
-  // Every `[` opener scans for its label's `]`; a failed scan must not be
-  // repeated by each later opener (`[\]x` repeated was quadratic). Counted as
-  // the escape-eligibility tests run on `]`, one per escape per scan.
   // Unterminated raw HTML openers: each must not search the rest of the cell
   // for its closer again.
   it("searches for raw HTML closers in linear work", () => {
@@ -293,6 +290,9 @@ describe("link/image brackets", () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
+  // Every `[` opener scans for its label's `]`; a failed scan must not be
+  // repeated by each later opener (`[\]x` repeated was quadratic). Counted as
+  // the escape-eligibility tests run on `]`, one per escape per scan.
   it("scans failed labels in linear work across many openers", () => {
     const raw = "[\\]x".repeat(3200);
     let work = 0;

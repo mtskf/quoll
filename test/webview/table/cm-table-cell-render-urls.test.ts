@@ -208,6 +208,37 @@ describe("renderCellInline — the destination gate", () => {
     expect(nodes.map((n) => n.textContent).join("")).toBe('<span title="a|b">');
   });
 
+  // A `<` inside a recognised raw HTML span is part of it, not a new opener: it
+  // must not stretch the span to a later closer and swallow a live link.
+  it("keeps a link after raw HTML whose body holds another opener", () => {
+    const nodes = renderCellInline("<!-- <? --> [a](https://e.test/) ?>");
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      '&lt;!-- &lt;? --&gt; <a href="https://e.test/" rel="noopener noreferrer">a</a> ?&gt;'
+    );
+  });
+
+  it("ends an alt's raw HTML at its own closer, not a nested opener's", () => {
+    const nodes = renderCellInline("![<!-- <? -->cat](https://e.test/p.png) ?>");
+    expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="<!-- <? -->cat"> ?&gt;');
+  });
+
+  // A backtick inside raw HTML is literal, like its brackets: a code span opened
+  // there would run past the tag's end and swallow the image's `](`.
+  it("keeps a backtick inside an HTML tag in an alt literal", () => {
+    const nodes = renderCellInline('![<span title="`">cat](https://e.test/p.png) `');
+    expect(html(nodes)).toBe(
+      '<img src="https://e.test/p.png" alt="<span title=&quot;`&quot;>cat"> `'
+    );
+  });
+
+  // Form feed separates tag attributes, as in commonmark.js.
+  it("accepts a form feed between an HTML tag's name and attribute", () => {
+    const nodes = renderCellInline('![<a\ftitle="[">cat](https://e.test/p.png)');
+    expect(nodes).toHaveLength(1);
+    const img = nodes[0] as HTMLImageElement;
+    expect([img.src, img.alt]).toEqual(["https://e.test/p.png", '<a\ftitle="[">cat']);
+  });
+
   it("renders an HTML tag in cell text as literal source", () => {
     const nodes = renderCellInline('a <span title="[">b</span> [c](https://e.test/)');
     expect(htmlWithoutTooltip(nodes)).toBe(

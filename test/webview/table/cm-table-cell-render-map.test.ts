@@ -18,7 +18,11 @@ import type {
   CellSourceMap,
   CellSourceRun,
 } from "../../../src/webview/cm/table/cell-source-map.js";
-import { getCellSourceMap } from "../../../src/webview/cm/table/cell-source-map.js";
+import {
+  asRenderedOffset,
+  getCellSourceMap,
+  sourceOffsetAt,
+} from "../../../src/webview/cm/table/cell-source-map.js";
 
 // The source map cell-point.ts consumes: every rendered character run paired
 // with the source characters it came from, plus the markup its construct owns.
@@ -240,6 +244,20 @@ describe("cell source map — walker rules", () => {
   // runs at the same rendered index would make the boundary lookup ambiguous,
   // so it emits none — and records the skip, which the following run's own
   // outerFrom is what proves.
+  // A cell's `\|` inside raw HTML still renders as its pipe: the boundaries on
+  // either side of that `|` map to either end of the two-character source.
+  it("maps the pipe of a `\\|` inside an HTML tag to its escape's source", () => {
+    const src = '<span title="a\\|b">';
+    const cell = document.createElement("td");
+    renderCellInto(cell, src, "", new AbortController().signal);
+    const map = getCellSourceMap(cell) as CellSourceMap;
+    const pipe = map.renderedText.indexOf("|");
+    const escapeAt = src.indexOf("\\|");
+    expect(pipe).toBeGreaterThan(0);
+    expect(sourceOffsetAt(map, asRenderedOffset(pipe))).toBe(escapeAt);
+    expect(sourceOffsetAt(map, asRenderedOffset(pipe + 1))).toBe(escapeAt + 2);
+  });
+
   it("emits no run for a zero-length live link, and marks the skip", () => {
     const empty = "[](https://example.com)";
     expect(runsOf(empty)).toEqual([]);
