@@ -137,10 +137,11 @@ function backtickRunEnd(s: string, start: number): number {
 }
 
 // CommonMark §6.1 closer lookup: `find(length, from)` returns the start of the
-// first backtick run of exactly `length` at or after `from`, or -1. One pass
-// indexes every maximal run by length (ascending starts); each lookup is a
-// stateless binary search, so backtick work for the cell is O(runs · log runs)
-// and an unclosed opener never rescans the rest of the cell.
+// first backtick run of exactly `length` at or after `from`, or -1. One O(N)
+// pass over the N cell characters indexes every maximal run by length
+// (ascending starts); each lookup is then a stateless O(log(r + 1)) binary
+// search over the r runs of that length, so an unclosed opener never rescans
+// the rest of the cell.
 function backtickCloserFinder(s: string): (length: number, from: number) => number {
   const runsByLength = new Map<number, number[]>();
   for (let i = s.indexOf("`"); i !== -1; ) {
