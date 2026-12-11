@@ -181,6 +181,15 @@ describe("createContextHandoffWiring: reveal cleanup tab identity", () => {
     });
   }
 
+  it("neither closes nor reopens anything when only other-viewType / other-uri tabs exist", async () => {
+    revealAdds(decoyGroup());
+    handOff();
+    await vi.runAllTimersAsync();
+
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(openWithCalls()).toHaveLength(0);
+  });
+
   it("closes only this document's reveal-opened text tab and reopens nothing", async () => {
     const docTextTab = { input: new TabInputText(uri(DOC)), isActive: false };
     revealAdds(decoyGroup(docTextTab));
