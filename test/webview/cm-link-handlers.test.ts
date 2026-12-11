@@ -835,36 +835,30 @@ function makeMockEvent(
 }
 
 describe("handleLinkMouseDown — short-circuit branches", () => {
-  // These four fixtures stay a plain EditorState.create rather than going through
-  // stateOf(): every one returns before handleLinkMouseDown reaches tryOpenLinkAt, so no
-  // tree is ever read and there is nothing for a settle to fix. Settling them anyway
-  // would add a parse — and a parse-budget failure mode — to a test about event.button.
-  it("returns false for non-left-button (button !== 0); does NOT preventDefault", () => {
-    const state = EditorState.create({
-      doc: "[t](https://x)",
-      extensions: [markdown({ base: markdownLanguage })],
-    });
-    const event = makeMockEvent(/* button */ 1); // middle click
-    const view = makeMockView(state, () => 1);
+  // The button cases use the success test's settled state, caret (anchor 0, outside the
+  // link's reveal range) and coords: on that view a left click DOES post, so only the
+  // `event.button !== 0` gate can make button 1 / 2 a no-op. The posAtCoords fixtures
+  // below stay a plain EditorState.create: they return before tryOpenLinkAt, so no tree
+  // is ever read and settling would only add a parse-budget failure mode.
+  it.each([
+    [1, "middle"],
+    [2, "right"],
+  ])("returns false for button %i (%s click); does NOT preventDefault", (button) => {
+    const doc = "see [t](https://example.com)";
+    const view = makeMockView(stateOf(doc), () => 5);
     const posted: WebviewToHost[] = [];
     const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
-    expect(handleLinkMouseDown(event, view, host)).toBe(false);
-    expect(event.preventDefault).not.toHaveBeenCalled();
-    expect(posted).toEqual([]);
-  });
 
-  it("returns false for right-click (button = 2); does NOT preventDefault", () => {
-    const state = EditorState.create({
-      doc: "[t](https://x)",
-      extensions: [markdown({ base: markdownLanguage })],
-    });
-    const event = makeMockEvent(/* button */ 2);
-    const view = makeMockView(state, () => 1);
-    const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const event = makeMockEvent(button);
     expect(handleLinkMouseDown(event, view, host)).toBe(false);
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(posted).toEqual([]);
+
+    // Positive control: the same view and coords with button 0 open the link, so
+    // the silence above is the button gate's, not a missed link.
+    const left = makeMockEvent(0, event.clientX, event.clientY);
+    expect(handleLinkMouseDown(left, view, host)).toBe(true);
+    expect(posted).toHaveLength(1);
   });
 
   it("returns false when posAtCoords returns null (click outside text)", () => {
