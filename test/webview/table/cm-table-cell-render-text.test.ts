@@ -62,6 +62,16 @@ describe("renderCellInline — text, code spans and escapes", () => {
     expect(html(renderCellInline(raw))).toBe(expected);
   });
 
+  // GFM tables (spec example 200): `\|` is the cell's pipe even inside a code
+  // span, so only the `|` renders — for every fence width.
+  it.each([
+    ["`a\\|b`", "<code>a|b</code>"],
+    ["``a\\|b``", "<code>a|b</code>"],
+    ["`\\|\\|`", "<code>||</code>"],
+  ])("renders the pipe escape in code span %s as |", (raw, expected) => {
+    expect(html(renderCellInline(raw))).toBe(expected);
+  });
+
   it("decodes escaped pipe `\\|` to a literal `|` in text", () => {
     const nodes = renderCellInline("a\\|b");
     expect(html(nodes)).toBe("a|b");

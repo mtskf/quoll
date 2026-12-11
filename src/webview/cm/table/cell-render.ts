@@ -262,9 +262,26 @@ function renderReadonly(
           case "code": {
             flushPending();
             ctx.pendingOpen ??= node.span.from;
-            emitRun(ctx, leaf.content.from, leaf.content.to, node.span.to);
+            // GFM tables: `\|` is the cell's pipe even inside a code span (spec
+            // example 200), so only its `|` renders and its `\` is an opener,
+            // as for an escape leaf. Each piece before an escape ends at that
+            // escape; only the last piece's outer span reaches the closing fence.
+            const { from, to } = leaf.content;
+            let text = "";
+            let start = from;
+            for (let k = raw.indexOf("\\|", from); k !== -1 && k + 1 < to; ) {
+              if (k > start) {
+                emitRun(ctx, start, k, k);
+                text += raw.slice(start, k);
+              }
+              ctx.pendingOpen ??= k;
+              start = k + 1; // the `|` renders verbatim with the next piece
+              k = raw.indexOf("\\|", start);
+            }
+            emitRun(ctx, start, to, node.span.to);
+            text += raw.slice(start, to);
             const el = document.createElement("code");
-            el.textContent = raw.slice(leaf.content.from, leaf.content.to);
+            el.textContent = text;
             out.push(el);
             break;
           }

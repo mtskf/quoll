@@ -37,6 +37,8 @@ describe("commonMarkAltText", () => {
     ["``\none\n``", "one"],
     ["``\r\none\r\n``", "one"],
     ["`` \n``", "  "],
+    ["``a\r\nb``", "a b"],
+    ["``a\rb``", "a b"],
   ])("normalizes line endings in code span %j to %j (as commonmark.js)", (raw, expected) => {
     expect(commonMarkAltText(raw)).toBe(expected);
   });

@@ -92,6 +92,8 @@ describe("cell source map invariants", () => {
     "~~del~~",
     "==mark==",
     "`code`",
+    "`a\\|b`",
+    "``\\|x\\|``",
     "[label](https://example.com)",
     "[label](./relative.md)",
     "[label](javascript:alert(1))",
@@ -200,6 +202,16 @@ describe("cell source map — walker rules", () => {
   // the rendered `a` with backticks, and the padding expands with the fences.
   it("maps a padded code span's run to its stripped content", () => {
     expect(runsOf("`` `a` ``")).toEqual([{ from: 3, to: 6, outerFrom: 0, outerTo: 9 }]);
+  });
+
+  // A `\|` inside a code span renders its `|` only; the `\` is that piece's
+  // opener, exactly as for an escape leaf, and only the last piece's outer span
+  // reaches the closing fence.
+  it("maps a pipe escape inside a code span like an escape leaf", () => {
+    expect(runsOf("`a\\|b`")).toEqual([
+      { from: 1, to: 2, outerFrom: 0, outerTo: 2 },
+      { from: 3, to: 5, outerFrom: 2, outerTo: 6 },
+    ]);
   });
 
   // Rule 4: a wrapper whose text is followed by an invisible construct must NOT
