@@ -100,6 +100,13 @@ describe("renderCellInline — the destination gate", () => {
     expect((nodes[0] as HTMLImageElement).alt).toBe("a|b");
   });
 
+  // The unescape runs on the whole label (cmark-gfm order), so a literal
+  // construct such as an autolink yields the pipe too.
+  it("unescapes a cell pipe inside an autolink in an image alt (<…a\\|b> -> alt=…a|b)", () => {
+    const nodes = renderCellInline("![<https://x.test/a\\|b>](https://x.test/a.png)");
+    expect((nodes[0] as HTMLImageElement).alt).toBe("https://x.test/a|b");
+  });
+
   it("renders an unsafe inline image as inert text", () => {
     const nodes = renderCellInline("![x](javascript:1)");
     expect(html(nodes)).toBe("![x](javascript:1)");
