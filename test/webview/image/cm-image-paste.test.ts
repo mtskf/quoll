@@ -22,12 +22,18 @@ import { imageWrites, sizedImageFile } from "../helpers/image-paste-doubles.js";
 const views: EditorView[] = [];
 function mount(doc = "", canWrite = true, extras: Extension = []) {
   const post = vi.fn<(message: WebviewToHost) => void>();
-  const paste = createClipboardPaste({ canWrite: () => canWrite, post, onFailure: vi.fn() });
+  const onUnlinkedPath = vi.fn<(path: string) => void>();
+  const paste = createClipboardPaste({
+    canWrite: () => canWrite,
+    post,
+    onFailure: vi.fn(),
+    onUnlinkedPath,
+  });
   const view = new EditorView({
     state: EditorState.create({ doc, extensions: [paste.extension, extras] }),
   });
   views.push(view);
-  return { view, paste, post };
+  return { view, paste, post, onUnlinkedPath };
 }
 // The 8-byte PNG signature plus the head of its IHDR chunk. Real bytes rather than
 // text so a decode of the posted payload can PROVE the file survived the data-URL
@@ -105,9 +111,17 @@ it("transport settles callbacks without inserting", async () => {
   transport.start([pngFile()], settled);
   await vi.waitFor(() => expect(imageWrites(post)).toHaveLength(1));
   expect(decodeBase64(imageWrites(post)[0].data)).toEqual(PNG_BYTES);
-  transport.resolve(imageWrites(post)[0].requestId, "assets/a.png");
+  expect(transport.resolve(imageWrites(post)[0].requestId, "assets/a.png")).toBe(true);
   expect(settled).toHaveBeenCalledWith(0, "assets/a.png");
   expect(view.state.doc.toString()).toBe("hello");
+});
+it("a matched host reply links the image without an unlinked report", async () => {
+  const { view, paste, post, onUnlinkedPath } = mount("old");
+  firePasteAt(view.contentDOM, { files: IMAGE_FILE });
+  await vi.waitFor(() => expect(imageWrites(post)).toHaveLength(1));
+  paste.resolve(imageWrites(post)[0].requestId, "assets/a.png");
+  expect(view.state.doc.toString()).toBe("![](assets/a.png)\nold");
+  expect(onUnlinkedPath).not.toHaveBeenCalled();
 });
 it("cancel prevents a queued reader callback and rejects the host reply", () => {
   let reader: StubFileReader | undefined;
@@ -197,10 +211,17 @@ it.each([0, 2, null])("drop uses its coordinate, falling back to selection (%s)"
     `${"abcd".slice(0, from)}${from ? "\n" : ""}![](assets/a.png)\n${"abcd".slice(from)}`
   );
 });
-it("file drag permits drop; ordinary drag and drop delegate", () => {
-  const { view, post } = mount("old");
+it("file drag permits drop; ordinary drag does not", () => {
+  const { view } = mount("old");
   expect(fireDragOverAt(view.contentDOM, { files: IMAGE_FILE }).defaultPrevented).toBe(true);
-  fireDropAt(view.contentDOM, { text: "" });
+  expect(fireDragOverAt(view.contentDOM, { text: "hi" }).defaultPrevented).toBe(false);
+});
+it("text-only drop is delegated to CodeMirror's own drop handler", () => {
+  const { view, post } = mount("old");
+  stubDropPos(view, 0);
+  fireDropAt(view.contentDOM, { text: "hi" });
+  expect(view.state.doc.toString()).toBe("hiold");
+  expect(view.state.field(pendingPasteOperations)).toEqual([]);
   expect(imageWrites(post)).toEqual([]);
 });
 it("read-only paste and drop start no reads or posts", () => {
@@ -232,6 +253,25 @@ it.each(["read", "abort", "post", "malformed"])(
     const settled = vi.fn();
     createImageFileTransport({ post }).start([pngFile()], settled);
     expect(settled).toHaveBeenCalledExactlyOnceWith(0, null);
+  }
+);
+it.each(["data:image/png;base64,", "eA=="])(
+  "empty or comma-less payload for a non-empty file settles without posting (%s)",
+  (result) => {
+    stubFileReader((reader) => {
+      reader.result = result;
+      reader.onload?.();
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const post = vi.fn<(message: WebviewToHost) => void>();
+    const settled = vi.fn();
+    createImageFileTransport({ post }).start([pngFile()], settled);
+    expect(imageWrites(post)).toEqual([]);
+    expect(settled).toHaveBeenCalledExactlyOnceWith(0, null);
+    expect(warn).toHaveBeenCalledWith(
+      "[quoll] dropped pasted image (data URL carried no base64 payload)",
+      { requestId: expect.any(String) }
+    );
   }
 );
 it("per-file refusal skips oversized file and preserves later slot", () => {
