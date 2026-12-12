@@ -22,7 +22,13 @@
 // frontier). Nothing here reads the wall clock, so a seed replays exactly and the
 // non-vacuity counters are stable under load.
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import { Compartment, EditorState, type Extension, Text, type Transaction } from "@codemirror/state";
+import {
+  Compartment,
+  EditorState,
+  type Extension,
+  Text,
+  type Transaction,
+} from "@codemirror/state";
 import { describe, expect, it, vi } from "vitest";
 import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/callout-marker-conceal.js";
 import {
