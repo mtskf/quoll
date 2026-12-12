@@ -11,9 +11,12 @@
 //  1. main: one group per commit, so no main run can ever supersede another.
 //  2. PRs: one group per ref, so a new push to the same PR replaces the old run.
 //
-// The group expression is evaluated against sample `github` contexts rather
-// than matched as text, so any equivalent spelling of the key passes and any
-// key that merges main commits (e.g. plain `github.ref`) fails.
+// The group expression is evaluated against sample `github` contexts and the
+// rendered group identities are compared, rather than the text being matched.
+// An equivalent key written in the supported expression subset (see
+// `evaluateExpression`) passes; a key that merges main commits (e.g. plain
+// `github.ref`) fails. A key that uses anything outside that subset, such as
+// `format()`, makes the test throw: extend the evaluator rather than weaken it.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
