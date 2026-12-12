@@ -1,7 +1,8 @@
 // @vitest-environment node
 //
 // The TABLE-DELIM arm mirrors @lezer/markdown's PRIVATE table internals, and
-// package.json pins `@lezer/markdown: "1.8.1"` exactly (plus patches/@lezer__markdown@1.8.1.patch).
+// package.json pins `@lezer/markdown: "1.8.3"` exactly (plus patches/@lezer__markdown@1.8.3.patch,
+// whose hunks touch none of the table internals).
 // A doc comment naming a version cannot stop a deliberate bump from changing the thing
 // being mirrored, so this test asserts the mirrored facts against the INSTALLED dist and
 // reds on drift. It is
@@ -16,23 +17,26 @@ import { isTableDelimiterShaped } from "../../src/webview/cm/structural-guard.js
 const require_ = createRequire(import.meta.url);
 const distPath = require_.resolve("@lezer/markdown");
 const dist = readFileSync(distPath, "utf8");
+const esm = readFileSync(join(dirname(distPath), "index.js"), "utf8");
+
+// The installed `delimiterLine`, read from the source so the oracle is the parser's own regex.
+const delimiterLineOf = (text: string) => {
+  const m = /^const delimiterLine = (\/.*\/);$/m.exec(text);
+  expect(m).not.toBeNull();
+  const literal = (m as RegExpExecArray)[1];
+  return { literal, regex: new RegExp(literal.slice(1, -1)) };
+};
 
 describe("@lezer/markdown table internals the guard mirrors", () => {
-  // patches/@lezer__markdown@1.8.1.patch respells upstream's delimiterLine (whose
-  // overlapping `[>\s]*` / `\s*` quantifiers backtrack quadratically on a long
-  // indent) in both builds, the same way as the mirror in structural-guard.ts.
-  it("ships the patched delimiterLine in both builds", () => {
-    const esm = readFileSync(join(dirname(distPath), "index.js"), "utf8");
-    const patched =
-      "const delimiterLine = /^[>\\s]*(?:\\|\\s*)?:?-+:?\\s*\\|(?:\\s*:?-+:?\\s*\\|)*(?:\\s*:?-+:?\\s*)?$/;";
-    expect(dist).toContain(patched);
-    expect(esm).toContain(patched);
+  it("ships the same delimiterLine in both builds", () => {
+    expect(delimiterLineOf(esm).literal).toBe(delimiterLineOf(dist).literal);
   });
 
-  // The oracle is upstream's ORIGINAL 1.8.1 spelling, as a literal: the dist now
-  // carries the respelling, so reading it from there would compare it with itself.
-  it("answers like upstream's original delimiterLine regex on every short line", () => {
-    const upstream = /^[>\s]*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/;
+  // The oracle is the installed regex itself (1.8.3 spells it linearly, so Quoll no longer
+  // patches it). The prefixes cover both call sites: endLeaf's raw peeked line and
+  // TableParser.nextLine's `line.pos`-onward text.
+  it("answers like the installed delimiterLine regex on every short line", () => {
+    const upstream = delimiterLineOf(dist).regex;
     const alphabet = [" ", "\t", ">", "|", ":", "-", "x", "\u00a0"];
     let lines = [""];
     let checked = 0;
@@ -58,7 +62,7 @@ describe("@lezer/markdown table internals the guard mirrors", () => {
   });
 
   it("rejects a long indented non-delimiter line in linear time", () => {
-    // The upstream spelling takes seconds here (quadratic backtracking on the indent).
+    // The 1.8.1 spelling took seconds here (quadratic backtracking on the indent).
     const text = `${" ".repeat(50_000)}plain prose`;
     const start = performance.now();
     expect(isTableDelimiterShaped(text)).toBe(false);
@@ -69,8 +73,9 @@ describe("@lezer/markdown table internals the guard mirrors", () => {
   it("still applies that regex to the RAW peeked line in endLeaf", () => {
     // endLeaf tests `cx.peekLine()` raw while TableParser.nextLine tests
     // `line.text.slice(line.pos)`. `isTableDelimiterShaped` reads the raw line ONCE because the
-    // 1.8.1 regex's `[>\s]*` head absorbs the leading whitespace both call sites differ by.
-    // The patched-regex test pins its text: if it goes red, re-derive how each site reads the line.
+    // regex's head (`(?:\s*>)*(?:\s*\|)?` in 1.8.3) absorbs the leading whitespace both call
+    // sites differ by. The short-line test checks that against the installed regex; if it
+    // goes red, re-derive how each site reads the line.
     expect(dist).toMatch(/let next = cx\.peekLine\(\);\s*\n\s*return delimiterLine\.test\(next\)/);
     expect(dist).toContain("delimiterLine.test(lineText = line.text.slice(line.pos))");
   });
@@ -112,10 +117,10 @@ describe("@lezer/markdown table internals the guard mirrors", () => {
     const manifest = JSON.parse(
       readFileSync(join(dirname(distPath), "..", "package.json"), "utf8")
     ) as { version: string };
-    // The mirrors were re-derived from 1.8.1 (first derived from 1.6.4). A bump is not forbidden, but it must be a
+    // The mirrors were re-checked against 1.8.3 (first derived from 1.6.4, re-derived from 1.8.1). A bump is not forbidden, but it must be a
     // CONSCIOUS edit here — the four assertions above are what actually check the
     // behaviour, and this line is what makes an unnoticed bump visible in the diff.
-    expect(manifest.version).toBe("1.8.1");
+    expect(manifest.version).toBe("1.8.3");
   });
 });
 

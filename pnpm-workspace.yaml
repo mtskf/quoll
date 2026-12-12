@@ -57,11 +57,13 @@ allowBuilds:
   esbuild: false
   keytar: false
 
-# Six @lezer/markdown 1.8.1 changes, in dist/ (index.js + index.cjs):
-#  - `esc` stays set after an escaped backslash in an angle destination, so
-#    `[t](<a\\>) then >)` swallows the prose up to the later `>`;
-#  - `blankFirstLine` ends a bare-marker item at ANY blank line before its body is
-#    attached, so `9. \n   first\n\n   second` drops `second` from the item;
+# Four @lezer/markdown 1.8.3 changes, in dist/ (index.js + index.cjs). 1.8.3 fixed
+# the angle-destination escape and the GFM delimiterLine regex, and the blank line
+# after a bare item's body; those hunks are gone.
+#  - a bare list marker whose line still has whitespace after the one-column
+#    separator (`-  `, `- \t`; a lone tab is fine) is not taken as a blank first
+#    line (1.8.3 compares `basePos`, just past that separator, with the line
+#    length), so `-  \n\n  body` keeps `body` in the item;
 #  - a tab after `>` is taken whole as quote padding on a continuation line and not
 #    at all on an opener (CommonMark: one column), and IndentedCode measures later
 #    lines from the opener's base, so quoted fences close early and list Tab /
@@ -69,17 +71,14 @@ allowBuilds:
 #    base is no quote marker;
 #  - IndentedCode opens on a line a container opener left whitespace-only
 #    (`>\t\t`), giving a zero-width CodeBlock where CommonMark sees a blank line;
-#  - PERFORMANCE ONLY: the GFM table `delimiterLine` regex is respelled without
-#    its overlapping quantifiers (quadratic on a long indent). Drop this hunk at any
-#    bump once upstream's spelling is linear; it changes no parse result.
 #  - PERFORMANCE ONLY: inline `HardBreak` measures a space run only from its first
 #    space (quadratic otherwise on a long lazy paragraph indent). Drop this hunk at
 #    any bump once upstream scans linearly; it changes no parse result.
-# Delete this entry, the patch file and the exact pin in package.json only once an
-# upstream release fixes the first four: test/markdown/url-decode.test.ts, the
-# bare-marker block in test/markdown/gfm-parser.test.ts, and the parse tests in
-# test/webview/cm-lezer-quote-padding.test.ts (not its patched-source literal block)
-# with the quote-padding cases in test/webview/list/cm-list-indent-keymap.test.ts
-# pass unpatched.
+# Drop each hunk once an upstream release passes its tests unpatched: the
+# bare-marker block in test/markdown/gfm-parser.test.ts (list), and the parse tests
+# in test/webview/cm-lezer-quote-padding.test.ts (not its patched-source literal
+# block) with the quote-padding cases in test/webview/list/cm-list-indent-keymap.test.ts
+# (quote / IndentedCode). Delete this entry, the patch file and the exact pin in
+# package.json only when the last hunk is gone.
 patchedDependencies:
-  '@lezer/markdown@1.8.1': patches/@lezer__markdown@1.8.1.patch
+  '@lezer/markdown@1.8.3': patches/@lezer__markdown@1.8.3.patch

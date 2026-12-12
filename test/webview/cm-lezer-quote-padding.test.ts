@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// patches/@lezer__markdown@1.8.1.patch makes lezer take quote padding the way
+// patches/@lezer__markdown@1.8.3.patch makes lezer take quote padding the way
 // CommonMark does: a tab right after `>` gives one column of padding and the
 // rest of its width stays indentation (stock lezer takes the whole tab on a
 // continuation line and none of it on an opener). The IndentedCode hunk
@@ -262,8 +262,10 @@ describe("lezer reads a tab after `>` as CommonMark does", () => {
   it("an incremental reparse across the close threshold matches a fresh parse", () => {
     // The paragraph must stay long (about 200+ chars): only then does the
     // reparse reuse its tree, which is what makes this an incremental test.
+    // Since 1.8.2 lezer reuses only up to the last blank line before the edit,
+    // so a short block sits between the paragraph and the quote.
     const para = "Lorem ipsum ".repeat(40).trim();
-    const before = `${para}\n\n> ~~~\n>\t   ~~~\n> x\n> ~~~`;
+    const before = `${para}\n\nmid\n\n> ~~~\n>\t   ~~~\n> x\n> ~~~`;
     const at = before.indexOf(">\t   ~~~") + 2;
     const after = before.slice(0, at) + before.slice(at + 2);
     const marks = (tree: Tree, doc: string) => {
@@ -312,11 +314,10 @@ describe("@lezer/markdown quote-padding patch", () => {
     expect(dist).toContain("if (line.indent >= line.baseIndent + 4) return false;");
     expect(dist).toContain("if (line.next < 0 || line.indent < base)");
     expect(dist).toContain("if (next == 32 && cx.char(start - 1) == 32) return -1;");
-    // Earlier hunks, so a regenerated patch cannot drop them silently.
-    expect(dist).toContain("bl.blankFirstLine = false;");
-    expect(dist).toContain("esc = !esc && ch == 92;");
-    expect(dist).toContain(
-      "const delimiterLine = /^[>\\s]*(?:\\|\\s*)?:?-+:?\\s*\\|(?:\\s*:?-+:?\\s*\\|)*(?:\\s*:?-+:?\\s*)?$/;"
+    // The other hunk in the same patch (bare-marker list start), so a regenerated
+    // patch cannot drop it silently.
+    expect(count(dist, "cx.block.blank = line.skipSpace(line.basePos) == line.text.length;")).toBe(
+      2
     );
   });
 });

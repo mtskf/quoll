@@ -840,7 +840,7 @@ describe("continueListOnEnter — bare marker line that owns a body below", () =
 
   // A blank line BETWEEN two body paragraphs does not end the item (only one right
   // after the marker does), so widening `9.` shifts both, and they reparse under
-  // the new item. Needs the patched @lezer/markdown 1.8.1 (stock ends it at the blank).
+  // the new item. Needs @lezer/markdown 1.8.3+ or 1.8.1 with Quoll's old patch (stock 1.8.1 ends it at the blank).
   it("shifts every paragraph of a multi-paragraph body when `9. ` widens", () => {
     const out = pressEnter("9. \n   first\n\n   second", 3);
     expect(out).toBe("9. \n10. \n    first\n\n    second");

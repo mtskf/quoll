@@ -114,7 +114,7 @@ describe("renumberRun", () => {
   });
 
   // A blank line between two body paragraphs does not end the item, so widening
-  // `9. ` shifts both. Needs the patched @lezer/markdown 1.8.1.
+  // `9. ` shifts both. Needs @lezer/markdown 1.8.3+ or 1.8.1 with Quoll's old patch (stock 1.8.1 ends it at the blank).
   it("shifts every paragraph of a multi-paragraph body (9. -> 10.)", () => {
     const view = mount("8. prev\n9. \n   first\n\n   second", EditorSelection.cursor(0));
     try {
