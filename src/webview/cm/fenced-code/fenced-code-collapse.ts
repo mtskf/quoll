@@ -201,11 +201,13 @@ function computeExtendedSpan(tr: Transaction): Interval[] {
   return mergeIntervals(raw);
 }
 
-// The fenced policy, unchanged: GF structural edit or a top-level boundary move → full;
-// an incomplete parse frontier → full; otherwise changed lines ±1 ∪ selection lines.
+// A GF structural edit or top-level boundary move requires a full rebuild. When the
+// legacy completeness check reports an incomplete frontier, a published end that differs
+// from the mapped old end also requires a full rebuild. Otherwise use changed lines ±1
+// and selection lines.
 //
-// The frontier gate (an incomplete parse can reveal nodes outside the span, and records
-// built over a partial snapshot miss blocks beyond it) is the shared `frontierIncomplete`,
+// The frontier gate (a parse that advanced can reveal nodes outside the span, one that
+// regressed drops nodes the records still hold) is the shared `frontierIncomplete`,
 // but the structural-reparse half of `requiresFullBoundedRebuild` is deliberately NOT part
 // of this condition, the way it is in the other bounded fields: `touchesStructural` /
 // `topLevelBoundaryRisk` above already return "full" before the gate is reached. That guard

@@ -10,21 +10,15 @@
 // specific bug by uniform random mutation has probability ≈ 0, which is why
 // cm-structural-guard-exhaustive.test.ts enumerates instead of sampling.
 import { syntaxTreeAvailable } from "@codemirror/language";
-import { EditorState, type Extension, type RangeSet } from "@codemirror/state";
-import type { Decoration, GutterMarker } from "@codemirror/view";
+import { EditorState, type Extension } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/callout-marker-conceal.js";
-import {
-  headingFoldGutterLineClass,
-  headingRhythmFoldGutterLineClass,
-  listFoldGutterLineClass,
-  quollFolding,
-} from "../../src/webview/cm/fold/index.js";
+import { quollFolding } from "../../src/webview/cm/fold/index.js";
 import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
-import { ImageBlockWidget } from "../../src/webview/cm/image/image-widget.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import { requiresFullBoundedRebuild } from "../../src/webview/cm/structural-guard.js";
 import { tableBlockField } from "../../src/webview/cm/table/table-field.js";
+import { boundedFieldSnapshot } from "./helpers/bounded-field-snapshot.js";
 import { settledState } from "./helpers/settled-state.js";
 import { recordsOf } from "./helpers/structural-records.js";
 import { SHAPE_CORPUS } from "./helpers/table-shape-corpus.js";
@@ -36,54 +30,6 @@ const extensions = (): Extension[] => [
   tableBlockField,
   calloutMarkerConcealField,
 ];
-
-/** Typed against the fields' REAL value type. `elementClass` is the only thing here that
- *  distinguishes one gutter marker from another — the three fold fields emit
- *  `quoll-fold-heading-1..3` at ranges that are identical whichever level is tagged — so a
- *  hand-rolled `unknown` + cast would let a marker refactor that drops the property degrade
- *  every entry to `from-to:undefined` on BOTH sides, silently reducing the differential to
- *  range-only. With the real type that refactor is a compile error. */
-function serializeGutter(set: RangeSet<GutterMarker>) {
-  const out: string[] = [];
-  const c = set.iter();
-  while (c.value) {
-    out.push(`${c.from}-${c.to}:${c.value.elementClass}`);
-    c.next();
-  }
-  return out.join("|");
-}
-
-/** Compare each record's range and rendered image payload. */
-function serializeImages(set: ReturnType<typeof Decoration.set>) {
-  const out: string[] = [];
-  const c = set.iter();
-  while (c.value) {
-    const w = (c.value.spec as { widget?: unknown }).widget;
-    out.push(
-      w instanceof ImageBlockWidget
-        ? `${c.from}-${c.to}:${w.alt}:${String(w.safeUrl)}:${w.slice}`
-        : `${c.from}-${c.to}:?`
-    );
-    c.next();
-  }
-  return out.join("|");
-}
-
-function snapshot(state: EditorState): Record<string, string> {
-  const callout = state.field(calloutMarkerConcealField);
-  return {
-    table: JSON.stringify(recordsOf(state.field(tableBlockField).records)),
-    image: serializeImages(state.field(imageBlockField).decorations),
-    // The WHOLE callout value: `records` / `markers` / `zones` are what the selection-only
-    // path reuses, so comparing `decorations` alone would miss a stale record.
-    calloutRecords: JSON.stringify(callout.records),
-    calloutMarkers: JSON.stringify(callout.markers),
-    calloutZones: JSON.stringify(callout.zones),
-    foldHeading: serializeGutter(state.field(headingFoldGutterLineClass)),
-    foldList: serializeGutter(state.field(listFoldGutterLineClass)),
-    foldRhythm: serializeGutter(state.field(headingRhythmFoldGutterLineClass)),
-  };
-}
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -189,8 +135,8 @@ describe("structural guard — differential fuzz over the real consumers", () =>
             extensions: extensions(),
           })
         );
-        const got = snapshot(next);
-        const want = snapshot(oracle);
+        const got = boundedFieldSnapshot(next);
+        const want = boundedFieldSnapshot(oracle);
         for (const key of Object.keys(want)) {
           if (got[key] !== want[key]) {
             failures.push(
