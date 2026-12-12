@@ -27,18 +27,14 @@ const workflow = readFileSync(
 const REACHABILITY_STEP = "Verify tag is reachable from main (release gate)";
 const VERSION_STEP = "Verify tag matches package.json version";
 
-// Slice one step, from its `- name:` line to the next entry at the same indent
-// (named or not), as the sibling suites do.
-function stepBlock(yaml: string, name: string): string[] {
+function buildJob(yaml: string): string[] {
   const lines = yaml.split("\n");
-  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
+  const start = lines.indexOf("  build:");
   if (start === -1) {
-    throw new Error(`step not found in ${workflowPath}: ${name}`);
+    throw new Error(`build job not found in ${workflowPath}`);
   }
-  const indent = lines[start].length - lines[start].trimStart().length;
-  const nextEntry = new RegExp(`^ {${indent}}- `);
   const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => nextEntry.test(line));
+  const end = rest.findIndex((line) => /^ {2}\S/.test(line));
   return end === -1 ? rest : rest.slice(0, end);
 }
 
@@ -105,10 +101,40 @@ function stepEnv(
   return env;
 }
 
-const GATES = [REACHABILITY_STEP, VERSION_STEP].map((name) => {
-  const block = stepBlock(workflow, name);
-  return { name, block, script: runScript(block, name) };
-});
+function releaseGates(yaml: string) {
+  if (/^(?:defaults|"defaults"|'defaults')\s*:/m.test(yaml)) {
+    throw new Error(`workflow defaults in ${workflowPath}: revisit the test's shell flags`);
+  }
+
+  const job = buildJob(yaml);
+  // Count every step so an unnamed step also breaks adjacency to checkout.
+  const steps = job.flatMap((line, index) =>
+    /^ {6}- /.test(line) ? [{ entry: line.trim(), index }] : []
+  );
+  const checkout = steps.findIndex(({ entry }) => /^- uses: actions\/checkout@/.test(entry));
+  const reachability = steps.findIndex(({ entry }) => entry === `- name: ${REACHABILITY_STEP}`);
+  const version = steps.findIndex(({ entry }) => entry === `- name: ${VERSION_STEP}`);
+  if (checkout === -1 || reachability !== checkout + 1) {
+    throw new Error("the build job's reachability gate must immediately follow actions/checkout");
+  }
+  if (version <= reachability) {
+    throw new Error("the build job's version gate must follow the reachability gate");
+  }
+
+  return steps.flatMap(({ entry, index }, order) => {
+    if (order !== reachability && order !== version) {
+      return [];
+    }
+    const name = entry.slice("- name: ".length);
+    const block = job.slice(index + 1, steps[order + 1]?.index);
+    if (block.some((line) => /^ {8}(?:shell|"shell"|'shell')\s*:/.test(line))) {
+      throw new Error(`shell override in step ${name}: revisit the test's shell flags`);
+    }
+    return [{ name, block, script: runScript(block, name) }];
+  });
+}
+
+const GATES = releaseGates(workflow);
 
 // Hermetic git: no user/system config (signing, hooks, templates) leaks in.
 const GIT_ENV = {
@@ -133,6 +159,8 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 const VERSION = "1.2.3";
+const MISMATCH_TAG = "v1.2.4";
+const OFF_MAIN_VERSION = "1.2.5";
 
 describe("publish.yml release gates", () => {
   let root: string;
@@ -144,8 +172,8 @@ describe("publish.yml release gates", () => {
     root = mkdtempSync(join(tmpdir(), "quoll-release-gate-"));
     origin = join(root, "origin");
     git(root, "init", "--quiet", "--initial-branch=main", origin);
-    const commit = (message: string) => {
-      writeFileSync(join(origin, "package.json"), `${JSON.stringify({ version: VERSION })}\n`);
+    const commit = (message: string, version = VERSION) => {
+      writeFileSync(join(origin, "package.json"), `${JSON.stringify({ version })}\n`);
       writeFileSync(join(origin, "log.txt"), `${message}\n`);
       git(origin, "add", ".");
       git(origin, "commit", "--quiet", "--no-gpg-sign", "-m", message);
@@ -154,30 +182,35 @@ describe("publish.yml release gates", () => {
     // The tagged commit is an ANCESTOR of main's tip, not the tip, so the gate
     // must walk main's history rather than compare against one SHA.
     onMain = commit("release");
+    git(origin, "tag", `v${VERSION}`, onMain);
+    git(origin, "tag", MISMATCH_TAG, onMain);
     commit("after release");
     git(origin, "checkout", "--quiet", "-b", "feature", onMain);
-    offMain = commit("unreviewed");
+    offMain = commit("unreviewed", OFF_MAIN_VERSION);
+    git(origin, "tag", `v${OFF_MAIN_VERSION}`, offMain);
     git(origin, "checkout", "--quiet", "main");
   });
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  // Model actions/checkout on a tag push: a fresh depth-1 fetch of the tagged
-  // commit only, then run each gate in job order with bash's GitHub `run:`
-  // flags, stopping at the first failure as the job does.
+  // Model actions/checkout's tag-only fetch. Run the gates in job order with
+  // the Linux runner's implicit `bash -e` (pipefail off), stopping on failure.
   function runGates(sha: string, refName: string) {
     const work = mkdtempSync(join(root, "checkout-"));
     git(work, "init", "--quiet");
     git(work, "remote", "add", "origin", `file://${origin}`);
-    git(work, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", sha);
-    git(work, "checkout", "--quiet", "--detach", sha);
+    const tagRef = `refs/tags/${refName}`;
+    git(work, "config", "remote.origin.fetch", `+${tagRef}:${tagRef}`);
+    git(work, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", tagRef);
+    git(work, "checkout", "--quiet", "--detach", tagRef);
+    expect(git(work, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/main")).toBe("");
 
     const github = { sha, ref_name: refName };
     const ran: { name: string; status: number | null; output: string }[] = [];
     for (const gate of GATES) {
       const scriptPath = join(root, `${ran.length}-${refName}-${sha.slice(0, 7)}.sh`);
       writeFileSync(scriptPath, gate.script);
-      const result = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", scriptPath], {
+      const result = spawnSync("bash", ["-e", scriptPath], {
         cwd: work,
         encoding: "utf8",
         env: {
@@ -205,19 +238,21 @@ describe("publish.yml release gates", () => {
   });
 
   it("stops at the reachability gate for a commit main cannot reach", () => {
-    const ran = runGates(offMain, `v${VERSION}`);
+    const ran = runGates(offMain, `v${OFF_MAIN_VERSION}`);
     expect(ran.map(({ name }) => name)).toEqual([REACHABILITY_STEP]);
     expect(ran[0].status).not.toBe(0);
-    expect(ran[0].output).toContain(`Tagged commit ${offMain} is not reachable from origin/main`);
+    expect(ran[0].output).toContain(
+      `::error::Tagged commit ${offMain} is not reachable from origin/main`
+    );
   });
 
   it("stops at the version gate when the tag does not match package.json", () => {
-    const ran = runGates(onMain, "v1.2.4");
+    const ran = runGates(onMain, MISMATCH_TAG);
     expect(ran.map(({ name }) => name)).toEqual([REACHABILITY_STEP, VERSION_STEP]);
     expect(ran[0].status).toBe(0);
     expect(ran[1].status).not.toBe(0);
     expect(ran[1].output).toContain(
-      `Tag version (1.2.4) does not match package.json version (${VERSION})`
+      `Tag version (${MISMATCH_TAG.slice(1)}) does not match package.json version (${VERSION})`
     );
   });
 });
