@@ -247,8 +247,8 @@ export const calloutMarkerConcealField = StateField.define<ConcealState>({
       // heading-interrupt re-context, etc.) re-shapes block boundaries OUTSIDE the
       // changed run, so a callout's Blockquote-ness can flip WITHOUT any edit inside its
       // block — the changed-range bounded window would strand the stale record.
-      // `requiresFullBoundedRebuild` (../structural-guard.ts) also covers the G2 case (an
-      // incomplete post-edit parse frontier). Either → walk the CURRENTLY-AVAILABLE tree
+      // `requiresFullBoundedRebuild` (../structural-guard.ts) also covers the frontier case
+      // (a parse frontier that moved other than by mapping through the edit). Either → walk the CURRENTLY-AVAILABLE tree
       // over the whole doc instead (NOT a guaranteed-complete parse — the same self-heal
       // contract the sibling block + fold-gutter fields use: a later background-parse
       // publication arrives as a !docChanged tree-identity change and re-walks to

@@ -8,13 +8,25 @@
 // helper directly is that an existing suite can stay green while a term is dropped, because
 // no ordinary case discriminates on one term alone.
 //
-// One case per term, plus the both-false case:
+// The frontier term itself has two halves (`frontierIncomplete`): the legacy G2 test (is the
+// post-edit parse — or the snapshot the records were built over — incomplete?) and, only when
+// that says yes, the mapped-frontier comparison (did the published frontier move other than
+// by mapping through the edit?). Bounded is admitted when the legacy test passes OR the
+// frontier only mapped forward.
 //
-//   structural | frontier complete | expected
-//   -----------+-------------------+---------
-//    true      | true              | true    <- the term the block-widget fields lacked
-//    false     | false             | true    <- the term they had (G2)
-//    false     | true              | false   <- the bounded hot path
+//   row | structural | legacy frontier complete | mapped frontier equal | expected
+//   ----+------------+--------------------------+-----------------------+---------
+//    1  | true       | true                     | —                     | true   <- the term the block-widget fields lacked
+//    2a | false      | false                    | yes                   | false  <- a partial snapshot that only mapped forward
+//    2b | false      | false                    | no (regressed)        | true   <- a starved parse published less
+//    2c | false      | false                    | no (advanced)         | true   <- the parse reached blocks the records never saw
+//    2d | false      | false                    | yes (0 / 0 / 0)       | false  <- a parser that never finishes and never moves
+//    3  | false      | true                     | —                     | false  <- the bounded hot path
+//    4  | false      | true (EOF append ×3)     | no (new > mapped)     | false  <- the legacy half alone admits it
+//
+// Row 4 pins the rejected "comparison alone" form: a complete document's mapped frontier
+// stops short of an EOF append (old 11 / mapped 11 / new 12), so dropping the legacy half
+// would send every keystroke at the end of a small document to a full rebuild.
 //
 // ⚠️ Rows 1 and 3 need a COMPLETE frontier, and they read it AFTER an edit — CodeMirror
 // gives that reparse a 20ms wall-clock budget, so under CPU starvation the window can
@@ -28,24 +40,52 @@
 // second `EditorState.create(…)` would carry its own ParseContext and its own 20ms budget,
 // so gating one state would say nothing about the other.
 //
-// Row 2 needs the opposite and is deliberately NOT wrapped: `neverFinishingLanguage()` never
-// completes, so its frontier is starved by construction and stays that way under any load.
-// Its `.toBe(false)` is the shape the guard explicitly does not flag, for the same reason —
-// starvation can only make a frontier less complete.
+// Rows 2a–2c need a PARTIAL frontier at a chosen place, so they run on a controlled clock
+// (`withParseClock`, ./helpers/parse-clock.ts) instead: frozen = every parse reaches the stop
+// CodeMirror asks for, fuel = the budget expires after a fixed amount of work. Neither reads
+// the wall clock, so these rows cannot flake under load. Row 2d keeps the real clock because
+// its never-finishing fixture relies on the budget expiring; its tree is length 0 on both
+// sides under any load. Their `syntaxTreeAvailable(...).toBe(false)` gates are the shape the
+// guard explicitly does not flag — starvation can only make a frontier less complete.
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { syntaxTreeAvailable } from "@codemirror/language";
-import { EditorState, type Extension } from "@codemirror/state";
+import { syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
+import { EditorState, type Extension, type Transaction } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import {
   requiresFullBoundedRebuild,
   touchesStructuralReparse,
 } from "../../src/webview/cm/structural-guard.js";
 import { settledState } from "./helpers/settled-state.js";
+import { FROZEN, type ParseClock, withParseClock } from "./helpers/parse-clock.js";
 import { neverFinishingLanguage } from "./helpers/stub-parsers.js";
 import { withUnstarvedFrontierState } from "./helpers/unstarved-frontier.js";
 
 const DOC = "prose paragraph here\n\nmore text\n";
 const exts = (): Extension[] => [markdown({ base: markdownLanguage })];
+
+/** ≈115 KB of plain prose: the init parse stops near 3 000, so the snapshot is partial. */
+const LONG_DOC = Array.from(
+  { length: 3000 },
+  (_, i) => `Paragraph ${i} of plain prose text here.\n`
+).join("\n");
+
+/** Applies a one-letter inert edit at `from` and evaluates the post-edit state under `clock`
+ *  (`tr.state` is lazy, so it must be read inside the clock). */
+function editUnder(clock: ParseClock, state: EditorState, from = 5): Transaction {
+  return withParseClock(clock, () => {
+    const tr = state.update({ changes: { from, insert: "x" } });
+    void tr.state;
+    return tr;
+  });
+}
+
+function frontiers(tr: Transaction) {
+  const old = syntaxTree(tr.startState).length;
+  return { old, mapped: tr.changes.mapPos(old), next: syntaxTree(tr.state).length };
+}
+
+const longState = () =>
+  withParseClock(FROZEN, () => EditorState.create({ doc: LONG_DOC, extensions: exts() }));
 
 describe("requiresFullBoundedRebuild", () => {
   it("row 1 — structural edit, complete frontier => true (the term block-widget fields lacked)", () => {
@@ -66,12 +106,46 @@ describe("requiresFullBoundedRebuild", () => {
     });
   });
 
-  it("row 2 — inert edit, starved frontier => true (G2, the term the fields already had)", () => {
+  it("row 2a — inert edit, partial snapshot, frontier only mapped forward => false (bounded)", () => {
+    const tr = editUnder(FROZEN, longState());
+    const { old, mapped, next } = frontiers(tr);
+    expect(old).toBeLessThan(tr.startState.doc.length); // the records were built over a partial snapshot
+    expect(syntaxTreeAvailable(tr.state, tr.state.doc.length)).toBe(false); // legacy G2 says "incomplete"
+    expect(next).toBe(mapped);
+    expect(old).toBeGreaterThan(0);
+    expect(touchesStructuralReparse(tr)).toBe(false);
+    expect(requiresFullBoundedRebuild(tr)).toBe(false);
+  });
+
+  it("row 2b — inert edit, the published frontier regressed => true", () => {
+    const tr = editUnder({ kind: "fuel", calls: 1 }, longState());
+    const { mapped, next } = frontiers(tr);
+    expect(next).toBeLessThan(mapped);
+    expect(touchesStructuralReparse(tr)).toBe(false);
+    expect(requiresFullBoundedRebuild(tr)).toBe(true);
+  });
+
+  it("row 2c — inert edit, the published frontier advanced => true", () => {
+    const regressed = editUnder({ kind: "fuel", calls: 1 }, longState()).state;
+    const tr = editUnder(FROZEN, regressed);
+    const { old, mapped, next } = frontiers(tr);
+    expect(old).toBeLessThan(tr.startState.doc.length);
+    expect(next).toBeGreaterThan(mapped);
+    expect(touchesStructuralReparse(tr)).toBe(false);
+    expect(requiresFullBoundedRebuild(tr)).toBe(true);
+  });
+
+  it("row 2d — a parser that never finishes stays bounded while its frontier does not move", () => {
+    // Before the mapped-frontier half this row read `true` (G2 alone). The stub's tree is
+    // length 0 on both sides — 0 maps to 0 — so the frontier "only mapped forward" and the
+    // records built over it (none) cannot be stale outside the window.
     const state = EditorState.create({ doc: DOC, extensions: [neverFinishingLanguage()] });
     const tr = state.update({ changes: { from: 10, insert: "x" } });
     expect(touchesStructuralReparse(tr)).toBe(false);
     expect(syntaxTreeAvailable(tr.state, tr.state.doc.length)).toBe(false);
-    expect(requiresFullBoundedRebuild(tr)).toBe(true);
+    expect(syntaxTree(tr.startState).length).toBe(0);
+    expect(syntaxTree(tr.state).length).toBe(0);
+    expect(requiresFullBoundedRebuild(tr)).toBe(false);
   });
 
   it("row 3 — inert edit, complete frontier => false (the bounded hot path)", () => {
@@ -85,6 +159,26 @@ describe("requiresFullBoundedRebuild", () => {
         expect(touchesStructuralReparse(tr)).toBe(false);
         expect(requiresFullBoundedRebuild(tr)).toBe(false);
         return tr.state;
+      },
+    });
+  });
+
+  it("row 4 — complete document, typing at EOF stays bounded (the legacy half alone admits it)", () => {
+    withUnstarvedFrontierState({
+      what: "the admission verdict on EOF appends to a complete document",
+      observe: (requireUnstarvedFrontier) => {
+        // No trailing newline: appending to a blank last line would be a BLANK-flip, which the
+        // structural half rightly sends to full.
+        const doc = DOC.trimEnd();
+        let state = settledState(EditorState.create({ doc, extensions: exts() }));
+        for (let i = 0; i < 3; i++) {
+          const tr = state.update({ changes: { from: state.doc.length, insert: "x" } });
+          requireUnstarvedFrontier(tr.state);
+          expect(touchesStructuralReparse(tr)).toBe(false);
+          expect(requiresFullBoundedRebuild(tr)).toBe(false);
+          state = tr.state;
+        }
+        return state;
       },
     });
   });

@@ -339,9 +339,8 @@ export function touchesStructuralReparse(tr: Transaction): boolean {
 /** The admission test every changed-range-bounded StateField applies on a docChanged
  *  transaction before it may reuse records: take the FULL rebuild when either the edit
  *  could re-shape a block boundary outside the recomputed window (`touchesStructuralReparse`
- *  — see above), or the post-edit parse frontier is incomplete so the tree cannot be
- *  trusted outside it, or the records were built over a partial snapshot
- *  (`frontierIncomplete` — see below).
+ *  — see above), or the published parse frontier moved in a way the kept records cannot
+ *  follow (`frontierIncomplete` — see below).
  *
  *  The two terms answer DIFFERENT questions and neither implies the other: a structural
  *  reparse happens with a COMPLETE frontier, and a starved frontier happens on edits with
@@ -356,38 +355,61 @@ export function requiresFullBoundedRebuild(tr: Transaction): boolean {
 }
 
 /** The frontier half of `requiresFullBoundedRebuild`: true when the records a bounded field
- *  holds cannot be trusted outside the recomputed window because some parse frontier is
- *  incomplete.
+ *  holds cannot be trusted outside the recomputed window because of the parse frontier.
  *
  *  Two frontiers are in play, and they diverge. The parse CONTEXT (`syntaxTreeAvailable`)
  *  is what an `ensureSyntaxTree` caller advances; the SNAPSHOT (`syntaxTree(state)`, the
  *  tree stored in the state) is what every field walked to build its records, and it is
- *  only replaced by the next transaction. So:
- *   - `!syntaxTreeAvailable(tr.state, …)` — the post-edit parse has not reached the end
- *     (G2): the tree outside the window is not final.
+ *  only replaced by the next transaction.
+ *
+ *  First test (G2, unchanged): the frontier is "complete" — bounded is fine — unless
+ *   - `!syntaxTreeAvailable(tr.state, …)` — the post-edit parse has not reached the end, or
  *   - `syntaxTree(tr.startState).length < tr.startState.doc.length` — the records were
  *     built over a PARTIAL snapshot. Spelled on the snapshot, never as
  *     `syntaxTreeAvailable(tr.startState, …)`: after `ensureSyntaxTree` the context is
  *     already complete while the snapshot is still partial, so the context spelling stays
- *     false on exactly the transaction this term exists for — the first docChanged
- *     transaction after the context advance, whose new tree holds blocks the records never
- *     saw beyond the old snapshot's end. A bounded update there would keep the stale
- *     records and never add those blocks.
- *  A selection-only transaction after `ensureSyntaxTree` self-heals without this term:
- *  the tree identity changes with no doc change, which every bounded field already treats
- *  as "full". The gap is specifically a docChanged first transaction.
+ *     false on exactly the transaction this clause exists for.
  *
- *  Cost: one extra full rebuild on the first docChanged transaction after the snapshot
- *  completes (edits made while the frontier is incomplete are already full through G2).
- *  Rows "frontier advance*" in test/webview/cm-structural-blocks.test.ts pin it.
+ *  Second test, only when the first says "incomplete": did the published frontier only MAP
+ *  through the edit? `syntaxTree(tr.state).length === tr.changes.mapPos(old length)`. On a
+ *  document longer than the idle parser's reach (`viewport.to + 100 000`, beyond which the
+ *  snapshot never completes on its own) the first test is true on EVERY keystroke, and
+ *  without this test every bounded field re-walked the whole parsed prefix per keystroke
+ *  (2026-12-12 audit: 36.7 ms/keystroke at the 50 % point of a 1 MB doc). When the frontier
+ *  only mapped, the tree beyond the recomputed window is the old tree shifted by the edit,
+ *  so the kept records — which already cover exactly that prefix — are still right.
+ *   - Longer (`new > mapped`): the parser reached blocks the records never saw → full. This
+ *     includes the first docChanged transaction after an `ensureSyntaxTree` context advance.
+ *   - Shorter (`new < mapped`): a starved parse published LESS; a forward-only `>` test would
+ *     keep records for blocks no longer in the tree → full.
+ *   The verdict depends on the observed lengths, not on where the edit is: an insert exactly
+ *  at the old snapshot end is usually full (the parse runs on to the next block), but it is
+ *  bounded when the parse stops at the same mapped length.
+ *   This test must not REPLACE the first: on a complete document an EOF append is
+ *  old 11 / mapped 11 / new 12, so the comparison alone would send every keystroke at the
+ *  end of a small document to a full rebuild.
+ *
+ *  ⚠️ No proof: soundness rests on how the upstream parser places its stop (a partial parse
+ *  holds a leaf block whole or not at all — the "frontier pin" rows in
+ *  test/webview/cm-structural-blocks.test.ts). The evidence is the differential oracle in
+ *  test/webview/cm-frontier-mapped-oracle.test.ts. If it ever finds a counterexample, the
+ *  fix is to rebuild from the start of the top-level blocks straddling the old and new
+ *  frontier — not to patch this comparison.
+ *
+ *  A selection-only transaction after `ensureSyntaxTree` self-heals without any of this:
+ *  the tree identity changes with no doc change, which every bounded field already treats
+ *  as "full".
  *
  *  Exported for fenced-code/fenced-code-collapse.ts only, which pairs it with its own
  *  narrower structural check. Any other bounded field calls `requiresFullBoundedRebuild`;
  *  test/build/frontier-gate-needs-structural-guard.test.ts counts calls to this name. */
 export function frontierIncomplete(tr: Transaction): boolean {
-  return (
+  const legacyIncomplete =
     !syntaxTreeAvailable(tr.state, tr.state.doc.length) ||
-    syntaxTree(tr.startState).length < tr.startState.doc.length
+    syntaxTree(tr.startState).length < tr.startState.doc.length;
+  return (
+    legacyIncomplete &&
+    syntaxTree(tr.state).length !== tr.changes.mapPos(syntaxTree(tr.startState).length)
   );
 }
 
