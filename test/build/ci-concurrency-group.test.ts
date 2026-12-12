@@ -18,6 +18,14 @@
 // `evaluateExpression`) passes; a key that merges main commits (e.g. plain
 // `github.ref`) fails. A key that uses anything outside that subset, such as
 // `format()`, makes the test throw: extend the evaluator rather than weaken it.
+//
+// Scope: this test pins the grouping SEMANTICS of a workflow that Actions
+// accepts. It is not a workflow validator. A workflow Actions refuses to load
+// (a malformed expression, a duplicate key, invalid YAML) starts no `build`
+// run on its own PR, which is visible there and blocks the merge gate, so
+// catching those is Actions' job, not this test's. The reader below fails
+// closed on shapes it does not model, so that it never reads a different group
+// key than GitHub would, but it makes no claim to reject every invalid workflow.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -48,10 +56,11 @@ const CANCEL_LINE = /^( +)cancel-in-progress: (true|false|\$\{\{[ -z|~]*\}\})$/;
 
 function concurrencyGroup(yaml: string): string {
   const lines = yaml.split("\n");
-  const start = lines.indexOf("concurrency:");
-  if (start === -1) {
-    throw new Error(`top-level concurrency block not found in ${workflowPath}`);
+  const headers = lines.flatMap((line, i) => (/^concurrency\s*:/.test(line) ? [i] : []));
+  if (headers.length !== 1 || lines[headers[0]] !== "concurrency:") {
+    throw new Error(`expected exactly one top-level concurrency: header in ${workflowPath}`);
   }
+  const start = headers[0];
   const rest = lines.slice(start + 1);
   // A column-0 comment does not end the mapping in YAML, so it must not end the
   // scan either; the first column-0 non-comment line does.
@@ -305,6 +314,18 @@ describe("ci.yml concurrency group test helpers", () => {
     const key = `ci-${expr("github.ref")}`;
     const yaml = `concurrency:\n  group: ${key}\n  cancel-in-progress: false\n  cancel-in-progress: true\n`;
     expect(() => concurrencyGroup(yaml)).toThrow(/at most one/);
+  });
+
+  it("rejects a second top-level concurrency block", () => {
+    const key = `ci-${expr("github.ref")}`;
+    const yaml = `${workflow(`  group: ${key}`)}jobs: {}\nconcurrency:\n  group: other\n`;
+    expect(() => concurrencyGroup(yaml)).toThrow(/exactly one top-level/);
+  });
+
+  it("rejects entries at different indents", () => {
+    const key = `ci-${expr("github.ref")}`;
+    const yaml = `concurrency:\n  group: ${key}\n    cancel-in-progress: true\n`;
+    expect(() => concurrencyGroup(yaml)).toThrow(/share one indent/);
   });
 
   it("rejects a second group line", () => {
