@@ -262,7 +262,7 @@ describe("lezer reads a tab after `>` as CommonMark does", () => {
   it("an incremental reparse across the close threshold matches a fresh parse", () => {
     // The paragraph must stay long (about 200+ chars): only then does the
     // reparse reuse its tree, which is what makes this an incremental test.
-    // Since 1.8.3 lezer reuses only up to the last blank line before the edit,
+    // Since 1.8.2 lezer reuses only up to the last blank line before the edit,
     // so a short block sits between the paragraph and the quote.
     const para = "Lorem ipsum ".repeat(40).trim();
     const before = `${para}\n\nmid\n\n> ~~~\n>\t   ~~~\n> x\n> ~~~`;

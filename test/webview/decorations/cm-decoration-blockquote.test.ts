@@ -424,6 +424,19 @@ describe("blockquote reveal provider", () => {
     }
   });
 
+  it("HIDE covers the `> ` before a quoted Setext underline", () => {
+    // @lezer/markdown 1.8.1 gave the underline line no QuoteMark, so its `> `
+    // stayed visible; 1.8.2+ attaches one (see gfm-parser.test.ts).
+    const doc = "> Title\n> more\n> ---\n\nparagraph";
+    const caret = doc.indexOf("paragraph") + 3;
+    const ranges = tagsOf(blockquoteReveal.build(ctx(doc, EditorSelection.single(caret))));
+    expect(ranges).toEqual([
+      { from: 0, to: 2, kind: "replace" },
+      { from: 8, to: 10, kind: "replace" },
+      { from: 15, to: 17, kind: "replace" },
+    ]);
+  });
+
   it("REVEAL: mark range covers only `>` (NOT trailing space) when caret on the line", () => {
     const doc = "> quoted\nparagraph";
     const set = blockquoteReveal.build(ctx(doc, EditorSelection.single(4))); // in "quoted"

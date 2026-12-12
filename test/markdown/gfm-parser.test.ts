@@ -108,3 +108,72 @@ describe("gfmParser — long indented line after a table-like line", () => {
     expect(tree.toString()).toBe("Document(Paragraph)");
   });
 });
+
+// Upstream 1.8.2 behaviour changes that Quoll now depends on (1.8.1 + its patch
+// fails each of these). CodeMirror stops and resumes the parse at the viewport
+// edge, and the editor reads QuoteMark and LinkReference nodes directly.
+describe("gfmParser — 1.8.2+ behaviour", () => {
+  /** Every node as `name@from-to`, in document order. */
+  const nodes = (tree: Tree): string => {
+    const out: string[] = [];
+    tree.iterate({
+      enter: (n) => {
+        out.push(`${n.name}@${n.from}-${n.to}`);
+      },
+    });
+    return out.join(" ");
+  };
+
+  it("resumes a parse stopped inside nested lists with the fresh tree", () => {
+    // Ported from upstream's test-incremental.ts (1.8.3). 1.8.1 + patch: 74 of
+    // these 398 stop points resume into a different tree.
+    const body =
+      "- Parent\n  - Bullet\n\n  99. Number\n  1000. Next\n        continuation\n\n  - Again\n  - [ ] Task";
+    const docs = [
+      "> - a\n>   - b\n> \n>   1. d\n>   - c\n\nz",
+      ...["", "> ", "> > "].map(
+        (prefix) =>
+          `prefix\n\n${body
+            .split("\n")
+            .map((line) => prefix + line)
+            .join("\n")}\n\nend`
+      ),
+    ];
+    const mismatches: string[] = [];
+    for (const doc of docs) {
+      const fresh = nodes(gfmParser.parse(doc));
+      for (let at = 1; at < doc.length; at++) {
+        const partial = gfmParser.startParse(doc);
+        partial.stopAt(at);
+        let tree = partial.advance();
+        while (tree === null) {
+          tree = partial.advance();
+        }
+        const resumed = gfmParser.parse(doc, TreeFragment.addTree(tree, [], true));
+        if (nodes(resumed) !== fresh) {
+          mismatches.push(`${JSON.stringify(doc)} @${at}`);
+        }
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  it("gives a quoted Setext underline its own QuoteMark", () => {
+    const doc = "> Title\n> more\n> ---";
+    const marks: number[] = [];
+    gfmParser.parse(doc).iterate({
+      enter: (n) => {
+        if (n.name === "QuoteMark") {
+          marks.push(n.from);
+        }
+      },
+    });
+    expect(marks).toEqual([0, 8, 15]);
+  });
+
+  it("accepts a 999-character link label and rejects a 1,000-character one", () => {
+    const def = (n: number) => `[${"a".repeat(n)}]: /url`;
+    expect(gfmParser.parse(def(999)).topNode.firstChild?.name).toBe("LinkReference");
+    expect(gfmParser.parse(def(1000)).topNode.firstChild?.name).toBe("Paragraph");
+  });
+});

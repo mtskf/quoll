@@ -149,8 +149,11 @@ const TABLE_DELIMITER_LINE = /^[>\s]*(?:\|\s*)?:?-+:?\s*\|(?:\s*:?-+:?\s*\|)*(?:
  *  while the parser, starting past the marker, sees `|---|` and says true; that value is
  *  carried by SHAPE's container alternation firing on such a line first, so the pairing is
  *  no more self-contained than the `hasPipe`/`parseRow` offsets above.
- *  ⚠️ If upstream changes the regex, cm-lezer-table-internals-tripwire.test.ts goes red:
- *  re-derive how each call site reads the line then, rather than assuming one read. */
+ *  ⚠️ cm-lezer-table-internals-tripwire.test.ts goes red on any version bump (its version
+ *  pin) and whenever the installed regex answers differently on its short-line corpus. A
+ *  rewrite that matches the same short lines passes the corpus, so at each bump re-read
+ *  upstream's regex and re-derive how each call site reads the line, rather than assuming
+ *  one read. */
 export function isTableDelimiterShaped(text: string): boolean {
   return TABLE_DELIMITER_LINE.test(text);
 }
