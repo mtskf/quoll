@@ -784,20 +784,21 @@ const PARSE_BUDGET = 50;
  *  Node (2026-11-26), far inside the budget. */
 const CLOSURE_LOOKAHEAD = 10_000;
 
-/** Dev-only signal that a planner fell back to a no-op because
- *  `ensureSyntaxTree` did NOT reach the requested position within budget —
- *  distinct from a genuine STRUCTURAL no-op (a well-parsed doc with no list item at the caret). On a
- *  large doc a budget miss is retryable, so surfacing it separates "nothing to
- *  do" from "give it another key press". Gated on `QUOLL_PERF` so production
- *  behaviour (and the packaged .vsix) is byte-identical — dead-coded out — and
- *  the unit suite (QUOLL_PERF=false) stays quiet; the Tab/Shift-Tab result is
- *  the same `{ kind: "noop" }` either way. */
-export function warnBudgetMiss(where: string, state: EditorState): void {
+/** Dev-only signal that a list parse request missed its budget: `ensureSyntaxTree`
+ *  did NOT reach the requested position. It reports the parse only, not the
+ *  key's outcome — Tab / Shift-Tab then make no edit, while Enter may still
+ *  insert from a tree it already holds (without the renumber). On a large doc a
+ *  miss is retryable, so surfacing it separates "nothing to do" from "give it
+ *  another key press". Gated on `QUOLL_PERF` so production behaviour (and the
+ *  packaged .vsix) is byte-identical — dead-coded out — and the unit suite
+ *  (QUOLL_PERF=false) stays quiet. */
+export function warnBudgetMiss(where: string, state: EditorState, upto: number): void {
   if (QUOLL_PERF) {
-    console.warn(
-      `[quoll] ${where}: parse did not reach the list's end within budget — list edit no-op (retryable)`,
-      { docLength: state.doc.length, budgetMs: PARSE_BUDGET }
-    );
+    console.warn(`[quoll] ${where}: parse request missed its budget (retryable)`, {
+      upto,
+      docLength: state.doc.length,
+      budgetMs: PARSE_BUDGET,
+    });
   }
 }
 
@@ -847,7 +848,7 @@ export function resolveClosedItem(
   if (upto > probe) {
     const near = ensureSyntaxTree(state, upto, PARSE_BUDGET);
     if (near === null) {
-      warnBudgetMiss(where, state);
+      warnBudgetMiss(where, state, upto);
       return best;
     }
     if (itemAt(near, probe) === null) {
@@ -860,7 +861,7 @@ export function resolveClosedItem(
   }
   const full = ensureSyntaxTree(state, len, PARSE_BUDGET);
   if (full === null) {
-    warnBudgetMiss(where, state);
+    warnBudgetMiss(where, state, len);
     return best;
   }
   const item = itemAt(full, probe);

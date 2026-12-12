@@ -86,9 +86,8 @@ function resolveListItemThrough(
   const tree = ensureSyntaxTree(state, upto, 50);
   if (tree === null) {
     // Dev-only signal (QUOLL_PERF-gated, prod byte-identical): a budget miss on a
-    // large doc is a retryable no-op, not "nothing to renumber" — mirrors the same
-    // warning on the sibling resolveClosedItem in list-transform.ts.
-    warnBudgetMiss("resolveListItemThrough", state);
+    // large doc is retryable — the same warning resolveClosedItem gives.
+    warnBudgetMiss("resolveListItemThrough", state, upto);
     return null;
   }
   let item: SyntaxNode | null = tree.resolveInner(markFrom, 1);

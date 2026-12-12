@@ -28,6 +28,9 @@ let eofRequests = 0;
 let farRequests = 0;
 /** When set, every request past `missPast` misses too. */
 let missPast: number | null = null;
+/** Successful requests short of EOF that reach past `countPast`. */
+let boundedRequests = 0;
+let countPast = Number.POSITIVE_INFINITY;
 
 vi.mock("@codemirror/language", async (importOriginal) => {
   const orig = await importOriginal<typeof Language>();
@@ -42,6 +45,9 @@ vi.mock("@codemirror/language", async (importOriginal) => {
         eofRequests++;
         return null;
       }
+      if (upto > countPast) {
+        boundedRequests++;
+      }
       return orig.ensureSyntaxTree(state, upto, 10_000);
     },
   };
@@ -51,6 +57,8 @@ beforeEach(() => {
   eofRequests = 0;
   farRequests = 0;
   missPast = null;
+  boundedRequests = 0;
+  countPast = Number.POSITIVE_INFINITY;
 });
 
 afterEach(() => {
@@ -64,16 +72,17 @@ function run(
   doc: string,
   caret: number,
   command: (view: EditorView) => boolean
-): { doc: string; treeShort: boolean } {
+): { doc: string; treeShort: boolean; treeLength: number } {
   const parent = document.createElement("div");
   document.body.appendChild(parent);
   const state = EditorState.create({ doc, extensions: [quollMarkdownLanguage()] });
   const view = new EditorView({ parent, state });
   try {
     view.dispatch({ selection: EditorSelection.cursor(caret) });
-    const treeShort = syntaxTree(view.state).length < view.state.doc.length;
+    const treeLength = syntaxTree(view.state).length;
+    const treeShort = treeLength < view.state.doc.length;
     command(view);
-    return { doc: view.state.doc.toString(), treeShort };
+    return { doc: view.state.doc.toString(), treeShort, treeLength };
   } finally {
     view.destroy();
   }
@@ -131,6 +140,21 @@ describe("list keys on a list closed before the parse frontier", () => {
     expect(eofRequests).toBe(0);
   });
 
+  it("ordered Enter renumbers a follower that only the bounded request shows", () => {
+    // Item 1's body runs past the initial parse, so the state's tree holds
+    // neither the follower nor the heading that closes the run; the bounded
+    // request does. Splitting `1. ab` keeps the content column, so the only
+    // renumber is `2. c` → `3. c`.
+    const body = "   body\n\n".repeat(400);
+    const doc = `1. ab\n\n${body}2. c\n\n# H\n\n${TAIL}`;
+    countPast = lineEnd(doc, 1);
+    const out = run(doc, "1. a".length, continueListOnEnter);
+    expect(out.treeLength).toBeLessThan(doc.indexOf("2. c"));
+    expect(out.doc).toBe(`1. a\n2. b\n\n${body}3. c\n\n# H\n\n${TAIL}`);
+    expect(boundedRequests).toBe(1);
+    expect(eofRequests).toBe(0);
+  });
+
   it("uses the state's own tree when it already proves the run, with no request", () => {
     // The initial parse holds the list and the paragraph after it; a request
     // past the caret line would miss, so only the tree in hand can serve.
@@ -170,6 +194,18 @@ describe("list keys on a list that runs into the parse frontier", () => {
     // run's tail is unproven, so nothing is renumbered. One EOF request.
     expect(out.doc).toBe(`1. item 1\n2. \n${doc.slice(lineEnd(doc, 1) + 1)}`);
     expect(eofRequests).toBe(1);
+  });
+
+  it("ordered Enter after a bounded miss inserts from the state's tree, skipping EOF", () => {
+    // The state's tree proves item 1 (its sibling follows) but not the run; the
+    // bounded request misses, so EOF (further still) is not requested and the
+    // insert lands without a renumber.
+    missPast = lineEnd(doc, 1);
+    const out = run(doc, lineEnd(doc, 1), continueListOnEnter);
+    expect(out.treeShort).toBe(true);
+    expect(out.doc).toBe(`1. item 1\n2. \n${doc.slice(lineEnd(doc, 1) + 1)}`);
+    expect(farRequests).toBe(1);
+    expect(eofRequests).toBe(0);
   });
 
   it("bullet Enter needs only the item, so it inserts with no EOF request", () => {
