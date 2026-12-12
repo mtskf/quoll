@@ -35,11 +35,14 @@ const raw = readFileSync(fileURLToPath(new URL(`../../${workflowPath}`, import.m
 //   - indented with ASCII spaces, then `group:`, one ASCII space, the value
 //   - the value starts with an ASCII letter or digit, contains only printable
 //     ASCII except `#` and `:`, and does not end in a space
-//   - no deeper-indented line follows (no continuation)
+//   - every other non-comment line in the block is a one-line
+//     `cancel-in-progress:` at the same indent (no other keys, no quoted keys,
+//     no continuation lines)
 // A valid but unusual spelling (a trailing comment, a quoted value, a leading
 // `-`) also throws. Rewrite the key in the accepted shape or extend this
 // reader; never loosen it into guessing.
 const GROUP_LINE = /^( +)group: ([A-Za-z0-9][ -~]*)$/;
+const CANCEL_LINE = /^( +)cancel-in-progress: [A-Za-z0-9$][ -~]*$/;
 
 function concurrencyGroup(yaml: string): string {
   const lines = yaml.split("\n");
@@ -50,24 +53,37 @@ function concurrencyGroup(yaml: string): string {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^\S/.test(line));
   const block = end === -1 ? rest : rest.slice(0, end);
-  const groupIndexes = block.flatMap((line, i) => (/^\s*group\s*:/.test(line) ? [i] : []));
-  if (groupIndexes.length !== 1) {
+  // Validate the whole mapping, not just the line that looks like `group:`: a
+  // quoted key or a block scalar elsewhere in the block could otherwise hide a
+  // `group:`-looking line inside another value.
+  const content = block.filter((line) => line.trim() !== "" && !/^ *#/.test(line));
+  const groupValues: string[] = [];
+  const indents = new Set<number>();
+  for (const line of content) {
+    const group = GROUP_LINE.exec(line);
+    const other = CANCEL_LINE.exec(line);
+    if (group !== null) {
+      const value = group[2];
+      if (/[#:]/.test(value) || value.endsWith(" ")) {
+        throw new Error(`concurrency.group is outside the accepted shape: ${line}`);
+      }
+      groupValues.push(value);
+      indents.add(group[1].length);
+    } else if (other !== null) {
+      indents.add(other[1].length);
+    } else if (indents.size === 1 && /^ */.exec(line)?.[0].length !== [...indents][0]) {
+      throw new Error(`concurrency.group must be a single line: ${line}`);
+    } else {
+      throw new Error(`concurrency.group is outside the accepted shape: ${line}`);
+    }
+  }
+  if (indents.size > 1) {
+    throw new Error(`concurrency keys must share one indent in ${workflowPath}`);
+  }
+  if (groupValues.length !== 1) {
     throw new Error(`expected exactly one concurrency.group line in ${workflowPath}`);
   }
-  const groupIndex = groupIndexes[0];
-  const match = GROUP_LINE.exec(block[groupIndex]);
-  const value = match?.[2];
-  if (match === null || value === undefined || /[#:]/.test(value) || value.endsWith(" ")) {
-    throw new Error(`concurrency.group is outside the accepted shape: ${block[groupIndex]}`);
-  }
-  const indent = match[1].length;
-  const following = block
-    .slice(groupIndex + 1)
-    .find((line) => line.trim() !== "" && !/^ *#/.test(line));
-  if (following !== undefined && /^ */.exec(following)?.[0].length !== indent) {
-    throw new Error(`concurrency.group must be a single line: ${following}`);
-  }
-  return value;
+  return groupValues[0];
 }
 
 interface GithubContext {
@@ -164,6 +180,12 @@ function evaluateExpression(expr: string, github: GithubContext): Value {
 // concurrency group names case-insensitively, so two keys that differ only in
 // case are the same group and must compare equal here.
 function evaluateGroup(template: string, github: GithubContext): string {
+  // Fail closed on anything but literal key text and complete `${{ … }}`
+  // expressions: an unclosed `${{` is a parse error in Actions, but a plain
+  // regex replace would carry it through as identical literal text.
+  if (!/^[A-Za-z0-9_./-]*$/.test(template.replace(/\$\{\{.*?\}\}/g, ""))) {
+    throw new Error(`group template has text outside complete expressions: ${template}`);
+  }
   return template
     .replace(/\$\{\{(.*?)\}\}/g, (_match, expr: string) => String(evaluateExpression(expr, github)))
     .toLowerCase();
@@ -241,6 +263,19 @@ describe("ci.yml concurrency group test helpers", () => {
         /accepted shape/
       );
     }
+  });
+
+  it("rejects a group-looking line hidden inside another key's block scalar", () => {
+    const key = `ci-${expr("github.ref")}`;
+    const yaml = `concurrency:\n  "group": >-\n    ci-${expr("github.sha")}\n  group: ${key}\n`;
+    expect(() => concurrencyGroup(yaml)).toThrow(/accepted shape|single line/);
+  });
+
+  it("rejects an unclosed expression after a complete one", () => {
+    const group = `ci-${expr("github.ref")}-\${{ github.sha`;
+    expect(() => evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) })).toThrow(
+      /outside complete expressions/
+    );
   });
 
   it("rejects a second group line", () => {
