@@ -539,7 +539,8 @@ function contentColumnAfterMove(
  *  below the marker line. A bare item may start with at most one blank line —
  *  the marker line itself — so a block after a further blank line belongs to
  *  the enclosing block (CommonMark; stock Lezer 1.8.1 spans `9.\n\n   x`, and
- *  stock 1.8.3 still does after `9.  ` (2+ spaces or a tab); the patched build
+ *  stock 1.8.3 still does when whitespace follows the one-column separator
+ *  (`9.  `, `9. \t`); the patched build
  *  does not). Compares LINES, not `item.to` or a parse bound:
  *  a tree parsed only through the next line can still hold later nodes. */
 function bareMarkerOwnsBody(state: EditorState, mark: SyntaxNode): boolean {

@@ -62,8 +62,9 @@ describe("gfmParser — bare-marker list items", () => {
     ["-\n\n  body", "0-1"],
     ["9.\n\n   body", "0-2"],
     ["9. \n\n   body", "0-3"],
-    // More than one whitespace after the marker: stock 1.8.3 compares `basePos` (one
-    // column past the marker) with the line length and misses these.
+    // Whitespace left after the one-column separator: stock 1.8.3 compares `basePos`
+    // (just past the separator) with the line length and misses these. A lone tab
+    // (`-\t`) is already fine there.
     ["-  \n\n  body", "0-3"],
     ["- \t\n\n  body", "0-3"],
     ["9.   \n\n   body", "0-5"],
@@ -175,5 +176,22 @@ describe("gfmParser — 1.8.2+ behaviour", () => {
     const def = (n: number) => `[${"a".repeat(n)}]: /url`;
     expect(gfmParser.parse(def(999)).topNode.firstChild?.name).toBe("LinkReference");
     expect(gfmParser.parse(def(1000)).topNode.firstChild?.name).toBe("Paragraph");
+  });
+
+  it("applies the same bound to an explicit reference label", () => {
+    const links = (n: number) => {
+      const out: string[] = [];
+      gfmParser.parse(`[name][${"a".repeat(n)}]`).iterate({
+        enter: (node) => {
+          if (node.name === "Link" || node.name === "LinkLabel") {
+            out.push(`${node.name}@${node.from}-${node.to}`);
+          }
+        },
+      });
+      return out;
+    };
+    // 1.8.1 + patch: two separate Links at 999 as well.
+    expect(links(999)).toEqual(["Link@0-1007", "LinkLabel@6-1007"]);
+    expect(links(1000)).toEqual(["Link@0-6", "Link@6-1008"]);
   });
 });

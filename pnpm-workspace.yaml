@@ -60,9 +60,10 @@ allowBuilds:
 # Four @lezer/markdown 1.8.3 changes, in dist/ (index.js + index.cjs). 1.8.3 fixed
 # the angle-destination escape and the GFM delimiterLine regex, and the blank line
 # after a bare item's body; those hunks are gone.
-#  - a bare list marker followed by 2+ spaces or a tab (`-  `, `- \t`) is not taken as
-#    a blank first line (1.8.3 compares `basePos`, one column past the marker, with
-#    the line length), so `-  \n\n  body` keeps `body` in the item;
+#  - a bare list marker whose line still has whitespace after the one-column
+#    separator (`-  `, `- \t`; a lone tab is fine) is not taken as a blank first
+#    line (1.8.3 compares `basePos`, just past that separator, with the line
+#    length), so `-  \n\n  body` keeps `body` in the item;
 #  - a tab after `>` is taken whole as quote padding on a continuation line and not
 #    at all on an opener (CommonMark: one column), and IndentedCode measures later
 #    lines from the opener's base, so quoted fences close early and list Tab /
