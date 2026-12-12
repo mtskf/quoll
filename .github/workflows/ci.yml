@@ -13,9 +13,10 @@ permissions:
 concurrency:
   # Cancel superseded PR runs, but let every main commit's run complete —
   # each main commit must keep a finished check for bisects/reverts.
-  # main gets one group per commit: GitHub keeps only one PENDING run per group
-  # and cancels it when a newer run queues, which `cancel-in-progress: false`
-  # does not prevent. Pinned by test/build/ci-concurrency-group.test.ts.
+  # main gets one group per commit: by default GitHub keeps only one PENDING
+  # run per group and cancels it when a newer run queues, which
+  # `cancel-in-progress: false` does not prevent. Pinned by
+  # test/build/ci-concurrency-group.test.ts.
   group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 

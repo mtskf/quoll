@@ -1,14 +1,15 @@
 // Pins the concurrency contract of ci.yml.
 //
-// GitHub keeps at most ONE pending run per concurrency group: when a newer run
-// queues into a group that already has a pending one, the older pending run is
-// cancelled — `cancel-in-progress: false` protects only the run that is already
-// executing. So with one group for every push to main, three quick merges
-// (A running, B pending, C arrives) silently cancel B and B's commit never gets
-// a finished check, which breaks bisects and reverts.
+// By default GitHub keeps at most ONE pending run per concurrency group: when
+// a newer run queues into a group that already has a pending one, the older
+// pending run is cancelled — `cancel-in-progress: false` protects only the
+// run that is already executing. So with one group for every push to main,
+// three quick merges (A running, B pending, C arrives) silently cancel B and
+// B's commit never gets a finished check, which breaks bisects and reverts.
 //
 // The contract therefore lives in the group key itself:
-//  1. main: one group per commit, so no main run can ever supersede another.
+//  1. main: one group per commit, so a run for a different main commit can
+//     never supersede a pending one (re-runs of the same SHA still share one).
 //  2. PRs: one group per ref, so a new push to the same PR replaces the old run.
 //
 // The group expression is evaluated against sample `github` contexts and the
@@ -161,7 +162,7 @@ const PR = "refs/pull/42/merge";
 describe("ci.yml concurrency group", () => {
   const group = concurrencyGroup(raw);
 
-  it("gives every main commit its own group, so no main run supersedes another", () => {
+  it("gives every main commit its own group, so a later commit cannot supersede a pending run", () => {
     const a = evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) });
     const b = evaluateGroup(group, { ref: MAIN, sha: "b".repeat(40) });
     expect(a).not.toBe(b);
@@ -207,7 +208,13 @@ describe("ci.yml concurrency group test helpers", () => {
     );
   });
 
-  it("compares strings case-insensitively, as Actions does", () => {
+  it("compares strings case-insensitively in both == and !=, as Actions does", () => {
+    const ctx = { ref: MAIN, sha: "a".repeat(40) };
+    expect(evaluateGroup(expr("github.ref == 'REFS/HEADS/MAIN'"), ctx)).toBe("true");
+    expect(evaluateGroup(expr("github.ref != 'REFS/HEADS/MAIN'"), ctx)).toBe("false");
+  });
+
+  it("lets a differently cased guard decide the group the way Actions would", () => {
     const group = `ci-${expr("github.ref != 'refs/heads/Main' && github.ref == 'refs/heads/main' && github.sha || github.ref")}`;
     const a = evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) });
     const b = evaluateGroup(group, { ref: MAIN, sha: "b".repeat(40) });
