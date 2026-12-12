@@ -115,7 +115,8 @@ function releaseGates(yaml: string) {
   const steps = job.flatMap((line, index) =>
     /^ {6}-(?: |$)/.test(line) ? [{ entry: line.trim(), index }] : []
   );
-  const checkout = steps.findIndex(({ entry }) => /^- uses: actions\/checkout@/.test(entry));
+  const checkoutEntry = /^- uses: actions\/checkout@/;
+  const checkout = steps.findIndex(({ entry }) => checkoutEntry.test(entry));
   const reachability = steps.findIndex(({ entry }) => entry === `- name: ${REACHABILITY_STEP}`);
   const version = steps.findIndex(({ entry }) => entry === `- name: ${VERSION_STEP}`);
   if (checkout === -1 || reachability !== checkout + 1) {
@@ -126,11 +127,17 @@ function releaseGates(yaml: string) {
   }
 
   return steps.flatMap(({ entry, index }, order) => {
+    const block = job.slice(index + 1, steps[order + 1]?.index);
+    if (checkoutEntry.test(entry)) {
+      const body = block.find((line) => !/^\s*(?:#|$)/.test(line));
+      if (body && indentOf(body) > indentOf(job[index])) {
+        throw new Error("checkout inputs in the build job: revisit the test's checkout fixture");
+      }
+    }
     if (order !== reachability && order !== version) {
       return [];
     }
     const name = entry.slice("- name: ".length);
-    const block = job.slice(index + 1, steps[order + 1]?.index);
     if (block.some((line) => /^ {8}(?:shell|"shell"|'shell')\s*:/.test(line))) {
       throw new Error(`shell override in step ${name}: revisit the test's shell flags`);
     }
@@ -192,31 +199,36 @@ describe("publish.yml release gates", () => {
       git(origin, "commit", "--quiet", "--no-gpg-sign", "-m", message);
       return git(origin, "rev-parse", "HEAD");
     };
+    const tag = (name: string, sha: string) =>
+      git(origin, "tag", "-a", name, "-m", `Release ${name}`, sha);
     // The tagged commit is an ANCESTOR of main's tip, not the tip, so the gate
     // must walk main's history rather than compare against one SHA.
     onMain = commit("release");
-    git(origin, "tag", `v${VERSION}`, onMain);
-    git(origin, "tag", MISMATCH_TAG, onMain);
+    tag(`v${VERSION}`, onMain);
+    tag(MISMATCH_TAG, onMain);
     // Reading main's tip would reject the valid tag and accept the mismatch.
     commit("after release", MISMATCH_TAG.slice(1));
     git(origin, "checkout", "--quiet", "-b", "feature", onMain);
     offMain = commit("unreviewed", OFF_MAIN_VERSION);
-    git(origin, "tag", `v${OFF_MAIN_VERSION}`, offMain);
+    tag(`v${OFF_MAIN_VERSION}`, offMain);
     git(origin, "checkout", "--quiet", "main");
   });
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   // Mirror the pinned actions/checkout with a plain `git remote add` and a
-  // tag refspec on the depth-1 fetch command line. Run the gates in job order
+  // depth-1 fetch of the remote tag ref to preserve the annotated tag object.
+  // Check that it peels to the event SHA. Run the gates in job order
   // with the Linux runner's implicit `bash -e` (pipefail off), stopping on failure.
   function runGates(sha: string, refName: string) {
     const work = mkdtempSync(join(root, "checkout-"));
     git(work, "init", "--quiet");
     git(work, "remote", "add", "origin", `file://${origin}`);
     const tagRef = `refs/tags/${refName}`;
-    git(work, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", `+${sha}:${tagRef}`);
+    git(work, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", `+${tagRef}:${tagRef}`);
     git(work, "checkout", "--quiet", "--detach", tagRef);
+    expect(git(work, "cat-file", "-t", tagRef)).toBe("tag");
+    expect(git(work, "rev-parse", `${tagRef}^{commit}`)).toBe(sha);
     expect(git(work, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/main")).toBe("");
 
     const github = { sha, ref_name: refName };

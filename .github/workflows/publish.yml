@@ -58,8 +58,9 @@ jobs:
       # refspec, including the default wildcard from checkout's `git remote add`.
       # --unshallow gives merge-base main's full
       # ancestry to walk; the `|| fetch` fallback covers the already-complete case
-      # (where --unshallow errors). A fetch failure or missing origin/main leaves
-      # merge-base to exit non-zero, which blocks the publish — fail-safe.
+      # (where --unshallow errors). If the fallback fetch fails too, `bash -e`
+      # ends the step non-zero. A missing origin/main makes merge-base fail into
+      # the `::error::` branch. Either way the publish is blocked — fail-safe.
       - name: Verify tag is reachable from main (release gate)
         env:
           TAGGED_SHA: ${{ github.sha }}
