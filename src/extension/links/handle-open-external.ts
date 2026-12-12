@@ -37,6 +37,7 @@
 
 import { isAllowedUrl } from "../../markdown/url-allowlist.js";
 import { openExternalUrl } from "./open-external-url.js";
+import { sanitizeForLog } from "./sanitize-for-log.js";
 
 const OPENABLE_SCHEMES = new Set(["http", "https", "mailto"]);
 
@@ -53,14 +54,6 @@ function schemeOf(url: string): string | null {
   // mirrors the canonicalisation in isAllowedUrl.
   const match = /^([a-z][a-z0-9+.-]*):/.exec(url.toLowerCase());
   return match ? match[1] : null;
-}
-
-/** Sanitize an untrusted href for logging. The webview-controlled string
- *  may carry C0/DEL bytes that would corrupt the Output channel
- *  presentation. Sanitize before logging untrusted destinations. */
-function sanitizeForLog(href: string): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional — sanitising untrusted control bytes for logging.
-  return href.replace(/[\u0000-\u001f\u007f]/g, "?").slice(0, 64);
 }
 
 export type HandleOpenExternalDeps = {
