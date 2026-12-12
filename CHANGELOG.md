@@ -2,6 +2,17 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.99 — 2026-12-12
+
+### Fixed
+
+- In long documents, list Tab, Shift-Tab and Enter can now take effect on the first press without waiting for Quoll to read the whole file. If Quoll can't yet confirm an edit is safe, the key may still do nothing, and Enter in a numbered list may not renumber the items after it.
+- In a quote, the `> ` before a heading's `---` underline now hides along with the other quote markers instead of staying visible.
+
+### Changed
+
+- Typing in long documents is faster while Quoll is still reading the file. In a development benchmark on a 1 MB file, the median editor update per keystroke dropped from tens of milliseconds to about 3–4 ms.
+
 ## 0.1.98 — 2026-12-11
 
 ### Fixed
