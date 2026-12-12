@@ -21,7 +21,10 @@ import { describe, expect, it } from "vitest";
 const workflowPath = ".github/workflows/ci.yml";
 const raw = readFileSync(fileURLToPath(new URL(`../../${workflowPath}`, import.meta.url)), "utf8");
 
-// Read the `group:` line inside the top-level `concurrency:` block.
+// Read the `group:` value inside the top-level `concurrency:` block. Only a
+// single-line plain scalar is accepted: a continuation line, a block scalar
+// (`|` / `>`) or a quoted value would make the string GitHub evaluates differ
+// from the one this test evaluates, so those throw instead of being misread.
 function concurrencyGroup(yaml: string): string {
   const lines = yaml.split("\n");
   const start = lines.indexOf("concurrency:");
@@ -31,11 +34,23 @@ function concurrencyGroup(yaml: string): string {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^\S/.test(line));
   const block = end === -1 ? rest : rest.slice(0, end);
-  const groupLine = block.find((line) => /^\s+group:/.test(line));
-  if (groupLine === undefined) {
+  const groupIndex = block.findIndex((line) => /^\s+group:/.test(line));
+  if (groupIndex === -1) {
     throw new Error(`concurrency.group not found in ${workflowPath}`);
   }
-  return groupLine.replace(/^\s+group:\s*/, "").replace(/\s+#.*$/, "");
+  const groupLine = block[groupIndex];
+  const indent = groupLine.length - groupLine.trimStart().length;
+  const following = block
+    .slice(groupIndex + 1)
+    .find((line) => line.trim() !== "" && !line.trim().startsWith("#"));
+  if (following !== undefined && following.length - following.trimStart().length > indent) {
+    throw new Error(`concurrency.group must be a single-line scalar: ${following.trim()}`);
+  }
+  const value = groupLine.replace(/^\s+group:\s*/, "").replace(/\s+#.*$/, "");
+  if (/^[|>'"]/.test(value)) {
+    throw new Error(`concurrency.group must be an unquoted single-line scalar: ${value}`);
+  }
+  return value;
 }
 
 interface GithubContext {
@@ -88,7 +103,12 @@ function evaluateExpression(expr: string, github: GithubContext): Value {
     if (op === "==" || op === "!=") {
       pos++;
       const right = primary();
-      return op === "==" ? left === right : left !== right;
+      // Actions compares strings case-insensitively.
+      const equal =
+        typeof left === "string" && typeof right === "string"
+          ? left.toLowerCase() === right.toLowerCase()
+          : left === right;
+      return op === "==" ? equal : !equal;
     }
     return left;
   };
@@ -147,5 +167,29 @@ describe("ci.yml concurrency group", () => {
     const otherPr = evaluateGroup(group, { ref: "refs/pull/43/merge", sha: "a".repeat(40) });
     const main = evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) });
     expect(new Set([pr, otherPr, main]).size).toBe(3);
+  });
+});
+
+describe("ci.yml concurrency group test helpers", () => {
+  // Builds a `${{ … }}` expression without tripping noTemplateCurlyInString.
+  const expr = (body: string): string => `\${{ ${body} }}`;
+  const workflow = (group: string): string =>
+    `concurrency:\n${group}\n  cancel-in-progress: true\n`;
+
+  it("rejects a group value continued on the next line", () => {
+    const yaml = workflow(`  group: ci-${expr("github.ref")}\n    -${expr("github.sha")}`);
+    expect(() => concurrencyGroup(yaml)).toThrow(/single-line scalar/);
+  });
+
+  it("rejects block and quoted scalars", () => {
+    expect(() => concurrencyGroup(workflow(`  group: >-\n    ci-${expr("github.ref")}`))).toThrow();
+    expect(() => concurrencyGroup(workflow(`  group: 'ci-${expr("github.ref")}'`))).toThrow();
+  });
+
+  it("compares strings case-insensitively, as Actions does", () => {
+    const group = `ci-${expr("github.ref != 'refs/heads/Main' && github.ref == 'refs/heads/main' && github.sha || github.ref")}`;
+    const a = evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) });
+    const b = evaluateGroup(group, { ref: MAIN, sha: "b".repeat(40) });
+    expect(a).toBe(b);
   });
 });
