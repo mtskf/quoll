@@ -51,7 +51,11 @@ function concurrencyGroup(yaml: string): string {
     throw new Error(`concurrency.group must be a single-line scalar: ${following.trim()}`);
   }
   const value = groupLine.replace(/^\s+group:\s*/, "").replace(/\s+#.*$/, "");
-  if (/^[|>'"]/.test(value)) {
+  // Any YAML indicator at the start (block scalar, quote, flow collection,
+  // anchor, alias, tag, sequence or mapping entry, directive, reserved) or a
+  // `: ` inside means the value is not a plain string scalar. Rejecting the
+  // whole indicator set, rather than the styles seen so far, closes the class.
+  if (value === "" || /^[-?:,[\]{}#&*!|>'"%@`]/.test(value) || /:\s/.test(value)) {
     throw new Error(`concurrency.group must be an unquoted single-line scalar: ${value}`);
   }
   return value;
@@ -193,8 +197,20 @@ describe("ci.yml concurrency group test helpers", () => {
     expect(() => concurrencyGroup(yaml)).toThrow(/single-line scalar/);
   });
 
-  it("rejects block and quoted scalars by their style, not only by a continuation line", () => {
-    for (const value of [">-", "|", `'ci-${expr("github.ref")}'`, `"ci-${expr("github.ref")}"`]) {
+  it("rejects every non-plain scalar by its style, not only by a continuation line", () => {
+    const key = `ci-${expr("github.ref")}`;
+    for (const value of [
+      ">-",
+      "|",
+      `'${key}'`,
+      `"${key}"`,
+      `["${key}"]`,
+      `{ k: ${key} }`,
+      `&anchor ${key}`,
+      `!!str ${key}`,
+      `- ${key}`,
+      `k: ${key}`,
+    ]) {
       expect(() => concurrencyGroup(workflow(`  group: ${value}`))).toThrow(
         /unquoted single-line scalar/
       );
