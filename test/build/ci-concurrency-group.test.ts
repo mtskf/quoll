@@ -51,7 +51,9 @@ function concurrencyGroup(yaml: string): string {
     throw new Error(`top-level concurrency block not found in ${workflowPath}`);
   }
   const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => /^\S/.test(line));
+  // A column-0 comment does not end the mapping in YAML, so it must not end the
+  // scan either; the first column-0 non-comment line does.
+  const end = rest.findIndex((line) => /^[^\s#]/.test(line));
   const block = end === -1 ? rest : rest.slice(0, end);
   // Validate the whole mapping, not just the line that looks like `group:`: a
   // quoted key or a block scalar elsewhere in the block could otherwise hide a
@@ -269,6 +271,12 @@ describe("ci.yml concurrency group test helpers", () => {
     const key = `ci-${expr("github.ref")}`;
     const yaml = `concurrency:\n  "group": >-\n    ci-${expr("github.sha")}\n  group: ${key}\n`;
     expect(() => concurrencyGroup(yaml)).toThrow(/accepted shape|single line/);
+  });
+
+  it("keeps scanning the mapping past a column-0 comment", () => {
+    const key = `ci-${expr("github.ref")}`;
+    const yaml = `concurrency:\n  group: ${key}\n# PR cancellation\n  "group": ci-${expr("github.sha")}\n  cancel-in-progress: true\n`;
+    expect(() => concurrencyGroup(yaml)).toThrow(/accepted shape/);
   });
 
   it("rejects an unclosed expression after a complete one", () => {
