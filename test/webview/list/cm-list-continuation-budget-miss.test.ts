@@ -304,8 +304,10 @@ describe("continueListOnEnter — EOF budget miss across a marker-width change",
 
   it("makes no edit when a bare new marker would sit above a blank line", () => {
     // Without the item's lines the blank-separated body cannot be kept under the
-    // new marker (a bare marker owns only a block directly below it).
-    missWhen = (state, upto) => upto >= state.doc.length;
+    // new marker (a bare marker owns only a block directly below it). Every
+    // request past the caret line misses: on a document this small the bounded
+    // request would otherwise reach EOF and hold the item.
+    missWhen = (_state, upto) => upto > 3;
     const doc = "- a\n\n  - child";
     expect(pressEnter(doc, 3)).toBe(doc);
   });

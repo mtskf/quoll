@@ -29,7 +29,7 @@
  *
  * TODO (follow-up, out of scope here to keep 1PR=1purpose): this file has grown
  * past the 500-line guideline — the planners + their private helpers
- * (`resolveItemAtEof`, the adopt/shape builders) form a distinct concern from
+ * (`resolveClosedItem`, the adopt/shape builders) form a distinct concern from
  * the marker primitives / classification and could move to a
  * `list-indent-plan.ts`, leaving the primitives here.
  */
@@ -60,6 +60,7 @@ import {
   lastListItemOf,
   listMarkOf,
   type SyntaxNode,
+  type Tree,
 } from "./list-tree.js";
 
 export type ListMarkShape =
@@ -711,13 +712,17 @@ export function continuationMarkerFor(state: EditorState, item: SyntaxNode): str
  *  marker can absorb a width change. Shift its own lines to that column to
  *  keep nested content under the rewritten marker.
  *
- *  Fail-closed: a null `ensureSyntaxTree` (parse did not reach EOF within
- *  budget — the list tail may be unparsed) or any resulting marker out of the
+ *  Precondition: `afterItem` comes from `resolveClosedItem` with its own list
+ *  (or an ancestor) as the node to close, so every following sibling is in its
+ *  tree — walking the siblings of a run the parse has not finished would
+ *  renumber only the visible prefix (a split-brain run).
+ *
+ *  Fail-closed: any resulting marker out of the
  *  supported 0..9-digit range — over cap (`@lezer/markdown` stops treating a
  *  10+-digit run as a ListMark) OR driven NEGATIVE (below 0) by a delta (which
  *  `ORDERED_RE` rejects = corrupt Markdown; `0.` itself stays valid), both
- *  gated by `orderedShape` — returns `[]` rather than emitting a split-brain /
- *  corrupting renumber. */
+ *  gated by `orderedShape` — returns `[]` rather than emitting a corrupting
+ *  renumber. */
 export function renumberRun(
   state: EditorState,
   afterItem: SyntaxNode,
@@ -735,11 +740,6 @@ export function renumberRun(
     return [];
   }
   const delta = startNumber - (afterShape.number + 1);
-  const tree = ensureSyntaxTree(state, state.doc.length, EOF_BUDGET);
-  if (tree === null) {
-    warnBudgetMiss("renumberRun", state);
-    return [];
-  }
   const changes: ChangeSpec[] = [];
   for (let sib = afterItem.nextSibling; sib !== null; sib = sib.nextSibling) {
     if (sib.name !== "ListItem") {
@@ -774,13 +774,19 @@ export function renumberRun(
   return changes;
 }
 
-/** The parse tree budget (ms) used to reach EOF. Matches `renumberRun` /
- *  `resolveListItemThrough` — big lists resolve within this on the seed path. */
-const EOF_BUDGET = 50;
+/** The parse tree budget (ms) for each request `resolveClosedItem` makes. */
+const PARSE_BUDGET = 50;
+
+/** How far past the probe's line `resolveClosedItem` places its first request,
+ *  in characters. It bounds the request position, not the tree: a request inside
+ *  what is already parsed returns the whole current tree (on a large document,
+ *  everything the idle parse reached). A 10 KB GFM parse took about 1.5 ms in
+ *  Node (2026-11-26), far inside the budget. */
+const CLOSURE_LOOKAHEAD = 10_000;
 
 /** Dev-only signal that a planner fell back to a no-op because
- *  `ensureSyntaxTree` did NOT reach EOF within budget — distinct from a genuine
- *  STRUCTURAL no-op (a well-parsed doc with no list item at the caret). On a
+ *  `ensureSyntaxTree` did NOT reach the requested position within budget —
+ *  distinct from a genuine STRUCTURAL no-op (a well-parsed doc with no list item at the caret). On a
  *  large doc a budget miss is retryable, so surfacing it separates "nothing to
  *  do" from "give it another key press". Gated on `QUOLL_PERF` so production
  *  behaviour (and the packaged .vsix) is byte-identical — dead-coded out — and
@@ -789,41 +795,101 @@ const EOF_BUDGET = 50;
 export function warnBudgetMiss(where: string, state: EditorState): void {
   if (QUOLL_PERF) {
     console.warn(
-      `[quoll] ${where}: parse did not reach EOF within budget — list transform no-op (retryable)`,
-      { docLength: state.doc.length, budgetMs: EOF_BUDGET }
+      `[quoll] ${where}: parse did not reach the list's end within budget — list edit no-op (retryable)`,
+      { docLength: state.doc.length, budgetMs: PARSE_BUDGET }
     );
   }
 }
 
-/** Re-resolve the innermost `ListItem` for the line containing `headPos` from an
- *  EOF-bounded tree (mirrors `list-continuation-keymap.ts`'s `resolveListItemThrough`,
- *  kept private here so the planner owns its resolution). The caret-line-bounded
- *  tree that `listItemAt` builds truncates the item's forced-children and
- *  destination followers (they live BELOW the caret), so the planner MUST parse
- *  to `state.doc.length`.
+/** The innermost `ListItem` at `probe`, from a tree that holds all of
+ *  `scope(item)` — the part of the list the caller reads (the item's own lines,
+ *  its run's siblings, the destination run). Null when no such tree is had
+ *  within budget (fail-closed, retryable) or `probe` is not inside a list item.
  *
- *  Probes the line's first non-whitespace column (NOT the raw `headPos`), the
- *  same as `listItemAt`: a caret at end-of-line / EOF biased forward
- *  (`resolveInner(headPos, 1)`) overshoots an empty marker line's `ListItem`
- *  into `Document`; the first non-whitespace char (the `ListMark` itself on an
- *  empty item) is squarely inside the item. Blank lines probe at `line.from`.
- *  Null when the parse did not reach EOF within budget (fail-closed) or the line
- *  is not inside a list item. */
-function resolveItemAtEof(state: EditorState, headPos: number): SyntaxNode | null {
-  const tree = ensureSyntaxTree(state, state.doc.length, EOF_BUDGET);
-  if (tree === null) {
-    warnBudgetMiss("resolveItemAtEof", state);
-    return null; // budget miss (retryable), NOT a structural no-op — a non-null
-    // tree with no list item at the caret returns null silently below.
+ *  Proof that the tree holds a node completely: the tree reaches EOF, or the
+ *  node or one of its ancestors has a next sibling there. The parser only
+ *  starts a block after the line that ended the blocks before it, and a closed
+ *  block is final. Not proof: the node ending before the tree does — at the
+ *  parse frontier the parser closes every open block, so a list that runs on
+ *  past it gets `to = tree.length - 1` and looks complete.
+ *
+ *  Requests a tree through the line within CLOSURE_LOOKAHEAD past the probe's
+ *  line first (on a large document usually already parsed, so no wait), and
+ *  only when that tree proves nothing, the EOF parse (skipped with
+ *  `eofFallback: false`, for a caller whose EOF request just missed). A miss of
+ *  the first request returns null at once: EOF lies further still. */
+export function resolveClosedItem(
+  state: EditorState,
+  probe: number,
+  scope: (item: SyntaxNode) => SyntaxNode | null,
+  where: string,
+  eofFallback = true
+): SyntaxNode | null {
+  const len = state.doc.length;
+  const cap = state.doc.lineAt(probe).to + CLOSURE_LOOKAHEAD;
+  const last = state.doc.lineAt(Math.min(cap, len));
+  // The last complete line end within the cap, never EOF itself.
+  const upto = last.to <= cap && last.to < len ? last.to : last.from - 1;
+  if (upto > probe) {
+    const near = ensureSyntaxTree(state, upto, PARSE_BUDGET);
+    if (near === null) {
+      warnBudgetMiss(where, state);
+      return null;
+    }
+    const item = itemAt(near, probe);
+    if (item === null || near.length >= len || parsedPast(scope(item) ?? item)) {
+      return item;
+    }
   }
-  const line = state.doc.lineAt(headPos);
-  const wsLen = line.text.length - line.text.trimStart().length;
-  const probe = line.text.trim() === "" ? line.from : line.from + wsLen;
+  if (!eofFallback) {
+    return null;
+  }
+  const full = ensureSyntaxTree(state, len, PARSE_BUDGET);
+  if (full === null) {
+    warnBudgetMiss(where, state);
+    return null;
+  }
+  return itemAt(full, probe);
+}
+
+/** Whether the parser has moved past `node`: it or an ancestor has a next sibling. */
+function parsedPast(node: SyntaxNode): boolean {
+  for (let n: SyntaxNode | null = node; n !== null; n = n.parent) {
+    if (n.nextSibling !== null) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function itemAt(tree: Tree, probe: number): SyntaxNode | null {
   let node: SyntaxNode | null = tree.resolveInner(probe, 1);
   while (node !== null && node.name !== "ListItem") {
     node = node.parent;
   }
   return node;
+}
+
+/** The innermost `ListItem` for the line containing `headPos`, from a tree that
+ *  holds the run `scope` names (`resolveClosedItem`). The caret-line-bounded
+ *  tree that `listItemAt` builds truncates the item's forced-children and
+ *  destination followers (they live BELOW the caret).
+ *
+ *  Probes the line's first non-whitespace column (NOT the raw `headPos`), the
+ *  same as `listItemAt`: a caret at end-of-line / EOF biased forward
+ *  (`resolveInner(headPos, 1)`) overshoots an empty marker line's `ListItem`
+ *  into `Document`; the first non-whitespace char (the `ListMark` itself on an
+ *  empty item) is squarely inside the item. Blank lines probe at `line.from`. */
+function resolveItemForPlan(
+  state: EditorState,
+  headPos: number,
+  scope: (item: SyntaxNode) => SyntaxNode | null,
+  where: string
+): SyntaxNode | null {
+  const line = state.doc.lineAt(headPos);
+  const wsLen = line.text.length - line.text.trimStart().length;
+  const probe = line.text.trim() === "" ? line.from : line.from + wsLen;
+  return resolveClosedItem(state, probe, scope, where);
 }
 
 /** The parent run's marker shape ADOPTED for the promoted item — bullet parents
@@ -864,8 +930,8 @@ export type ListEditPlan =
  *  had) and the returned `selection` places the caret right after it so the
  *  user keeps typing.
  *
- *  Returns `{ kind: "noop" }` — never throws — for: a null EOF parse
- *  (fail-closed), a caret not in a list item, a caret in code, a top-level item
+ *  Returns `{ kind: "noop" }` — never throws — for: no tree that holds the
+ *  run within budget (fail-closed), a caret not in a list item, a caret in code, a top-level item
  *  (no parent to promote to), or a 9-digit renumber overflow.
  *
  *  Disjointness: a body line gets one whitespace shift, its item's
@@ -885,7 +951,14 @@ export function planOutdentItem(state: EditorState, headPos: number): ListEditPl
   if (caretInCode(state, headPos)) {
     return { kind: "noop" };
   }
-  const item = resolveItemAtEof(state, headPos);
+  // The destination run (the parent's list) holds the item's own run, its forced
+  // children and the followers to renumber.
+  const item = resolveItemForPlan(
+    state,
+    headPos,
+    (i) => destinationForOutdent(i)?.parent ?? null,
+    "planOutdentItem"
+  );
   if (item === null) {
     return { kind: "noop" };
   }
@@ -1117,8 +1190,8 @@ function newRunShapeFor(state: EditorState, item: SyntaxNode): ListMarkShape | n
  *  starts a NEW nested run (keeping the item's own kind/glyph/delim, resetting an
  *  ordered number to 1) and RENUMBERS the vacated outer run to close the gap.
  *
- *  Returns `{ kind: "noop" }` — never throws — for: a null EOF parse
- *  (fail-closed), a caret not in a list item, a caret in code, no indent
+ *  Returns `{ kind: "noop" }` — never throws — for: no tree that holds the
+ *  run within budget (fail-closed), a caret not in a list item, a caret in code, no indent
  *  destination (the doc's first list item), grammar drift, or a non-positive
  *  marker-column delta (already at/past the target — pathological alignment).
  *
@@ -1137,7 +1210,9 @@ export function planIndentItem(state: EditorState, headPos: number): ListEditPla
   if (caretInCode(state, headPos)) {
     return { kind: "noop" };
   }
-  const item = resolveItemAtEof(state, headPos);
+  // The item's run holds its own lines and the vacated followers to renumber; the
+  // destination precedes the item.
+  const item = resolveItemForPlan(state, headPos, (i) => i.parent, "planIndentItem");
   if (item === null) {
     return { kind: "noop" };
   }

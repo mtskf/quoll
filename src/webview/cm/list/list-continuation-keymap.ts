@@ -60,6 +60,7 @@ import {
   isEmptyItem,
   parseListMark,
   renumberRun,
+  resolveClosedItem,
   shiftOwnLines,
   warnBudgetMiss,
 } from "./list-transform.js";
@@ -72,16 +73,11 @@ import {
   type SyntaxNode,
 } from "./list-tree.js";
 
-/** Resolve the ListItem at `markFrom` from a tree parsed through `upto`. Callers pass
- *  the bound they need: the next line's end to judge a bare marker's emptiness, or
- *  `state.doc.length` to re-resolve for the shift and `renumberRun`, since
- *  `listItemAt`'s caret-line-bounded tree does not contain the siblings below the
- *  caret. Fail-closed: a null `ensureSyntaxTree` means the
- *  parse did not reach `upto` within budget, so the list tail may be unparsed —
- *  returning null here makes the caller skip renumber entirely (the insert still
- *  lands unless it would move the content column; the tail keeps its original
- *  numbers) rather than renumber only the visible prefix (a split-brain run,
- *  worse than none). */
+/** Resolve the ListItem at `markFrom` from a tree parsed through `upto`: the
+ *  first line a block of the item can start on, to judge a marker line's
+ *  emptiness, or the end of the paragraph a new item takes over. (The shift and
+ *  the renumber resolve through `resolveClosedItem` instead.) Null when the parse
+ *  did not reach `upto` within budget. */
 function resolveListItemThrough(
   state: EditorState,
   markFrom: number,
@@ -91,7 +87,7 @@ function resolveListItemThrough(
   if (tree === null) {
     // Dev-only signal (QUOLL_PERF-gated, prod byte-identical): a budget miss on a
     // large doc is a retryable no-op, not "nothing to renumber" — mirrors the same
-    // warning on the sibling resolveItemAtEof in list-transform.ts.
+    // warning on the sibling resolveClosedItem in list-transform.ts.
     warnBudgetMiss("resolveListItemThrough", state);
     return null;
   }
@@ -131,34 +127,6 @@ function itemThroughFirstBlockLine(
     return item; // only blank lines below: nothing more for the item to own
   }
   return resolveListItemThrough(state, markFrom, below.to);
-}
-
-/** How far past the caret line `closedItemWithin` places its request, in
- *  characters. It bounds the request position, not the tree: after an EOF miss
- *  the returned tree can reach further, holding everything the missed attempt
- *  already parsed. A 10 KB GFM parse took about 1.5 ms in Node (2026-11-26), far
- *  inside the 50 ms budget. */
-const CLOSURE_LOOKAHEAD = 10_000;
-
-/** On an EOF budget miss, the ListItem at `markFrom` from a tree requested
- *  through the last complete line end within CLOSURE_LOOKAHEAD of `from` — never
- *  EOF, the parse that just missed — but only when that tree holds a node after
- *  the item or one of its ancestors: the parser has moved past the item, so every
- *  line it owns is there and its shift can be computed. Null otherwise. */
-function closedItemWithin(state: EditorState, markFrom: number, from: number): SyntaxNode | null {
-  const cap = from + CLOSURE_LOOKAHEAD;
-  const last = state.doc.lineAt(Math.min(cap, state.doc.length));
-  const upto = last.to <= cap && last.to < state.doc.length ? last.to : last.from - 1;
-  if (upto <= from) {
-    return null;
-  }
-  const item = resolveListItemThrough(state, markFrom, upto);
-  for (let n = item; n !== null; n = n.parent) {
-    if (n.nextSibling !== null) {
-      return item;
-    }
-  }
-  return null;
 }
 
 /** Whether, in `after` (the document once the edit lands), the bare item whose
@@ -289,11 +257,20 @@ export const continueListOnEnter: Command = (view) => {
   }
   const at = bare ? caretLine.to : head;
   // The edit lands, so resolve the item past the caret line — the caret-bounded
-  // `item` sees neither its own lines below nor the following siblings. One EOF
-  // parse serves shift and renumber; on a miss, a bounded parse that proves the
-  // item closed still serves the shift, and the renumber (it needs EOF) is skipped.
-  const eofItem = resolveListItemThrough(state, mark.from, state.doc.length);
-  const ownItem = eofItem ?? closedItemWithin(state, mark.from, caretLine.to);
+  // `item` sees neither its own lines below nor the following siblings. An
+  // ordered item's renumber needs its whole run, and one tree that holds the run
+  // serves shift and renumber. When none is had, a tree that holds just the item
+  // still serves the shift (no further EOF request: that one just missed), and
+  // the renumber is skipped. A bullet needs the item only.
+  const runItem = resolveClosedItem(
+    state,
+    mark.from,
+    ordered ? (i) => i.parent : (i) => i,
+    "continueListOnEnter"
+  );
+  const ownItem =
+    runItem ??
+    (ordered ? resolveClosedItem(state, mark.from, (i) => i, "continueListOnEnter", false) : null);
   // The tail can add marker padding. Use the complete new line so the item's
   // own lines move to the column where the split content begins.
   const tail = state.doc.sliceString(at, caretLine.to);
@@ -379,11 +356,11 @@ export const continueListOnEnter: Command = (view) => {
   if (ordered) {
     // Keep the contiguous ordered run sequential.
     const precedingShape = parseListMark(state.doc.sliceString(mark.from, mark.to));
-    if (eofItem !== null && precedingShape !== null && precedingShape.kind === "ordered") {
+    if (runItem !== null && precedingShape !== null && precedingShape.kind === "ordered") {
       // The inserted item's own number is precedingNumber + 1 (continuationMarkerFor's
       // ordered branch); the first following sibling continues one past that.
       const editedNumber = precedingShape.number + 1;
-      changes.push(...renumberRun(state, eofItem, editedNumber + 1));
+      changes.push(...renumberRun(state, runItem, editedNumber + 1));
     }
   }
   const tr = state.update({

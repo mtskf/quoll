@@ -17,7 +17,6 @@
 // via `forceParsing`, which this file leaves real and unmocked.
 
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,8 +29,10 @@ vi.mock("@codemirror/language", async (importActual) => {
   return { ...actual, ensureSyntaxTree: vi.fn(() => null) };
 });
 
-import { outdentListItem } from "../../../src/webview/cm/list/list-indent-keymap.js";
-import { renumberRun } from "../../../src/webview/cm/list/list-transform.js";
+import {
+  indentListItem,
+  outdentListItem,
+} from "../../../src/webview/cm/list/list-indent-keymap.js";
 import { settledMount } from "../helpers/settled-view.js";
 
 function mount(doc: string, headLine: number): EditorView {
@@ -49,34 +50,19 @@ function mount(doc: string, headLine: number): EditorView {
   return view;
 }
 
-function resolveItemAtLine(state: EditorState, n: number) {
-  const line = state.doc.line(n);
-  const wsLen = line.text.length - line.text.trimStart().length;
-  let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(state).resolveInner(
-    line.from + wsLen,
-    1
-  );
-  while (node !== null) {
-    if (node.name === "ListItem") {
-      return node;
-    }
-    node = node.parent;
-  }
-  throw new Error(`no ListItem at line ${n}`);
-}
-
 describe("EOF budget miss (ensureSyntaxTree null) fail-closed no-op", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("renumberRun returns [] (no change) when the EOF re-parse misses", () => {
-    const view = mount("1. a\n2. b\n3. c", 1);
+  it("indentListItem is a doc-unchanged, no-throw no-op when the parse misses", () => {
+    // The renumber of the vacated run needs the whole run; with no tree there is
+    // no item to plan from, so nothing is dispatched (not a nest without renumber).
+    const view = mount("1. a\n2. b\n3. c", 2);
+    const before = view.state.doc.toString();
     try {
-      const a = resolveItemAtLine(view.state, 1);
-      // With a real tree this would renumber the followers; the null tree fails
-      // closed to [] — an empty, non-corrupting change set.
-      expect(renumberRun(view.state, a, 5)).toEqual([]);
+      expect(() => indentListItem(view)).not.toThrow();
+      expect(view.state.doc.toString()).toBe(before);
     } finally {
       view.destroy();
     }
@@ -86,7 +72,7 @@ describe("EOF budget miss (ensureSyntaxTree null) fail-closed no-op", () => {
     const view = mount("- a\n  - b", 2);
     const before = view.state.doc.toString();
     try {
-      // resolveItemAtEof sees a null tree -> planner returns { kind: "noop" } ->
+      // resolveClosedItem sees a null tree -> planner returns { kind: "noop" } ->
       // the keymap dispatches nothing. No throw, doc byte-identical.
       expect(() => outdentListItem(view)).not.toThrow();
       expect(view.state.doc.toString()).toBe(before);
