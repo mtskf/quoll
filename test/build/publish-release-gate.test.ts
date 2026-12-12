@@ -134,6 +134,15 @@ function releaseGates(yaml: string) {
     if (block.some((line) => /^ {8}(?:shell|"shell"|'shell')\s*:/.test(line))) {
       throw new Error(`shell override in step ${name}: revisit the test's shell flags`);
     }
+    if (
+      block.some((line) =>
+        /^ {8}(?:working-directory|"working-directory"|'working-directory')\s*:/.test(line)
+      )
+    ) {
+      throw new Error(
+        `working-directory override in step ${name}: revisit the test's working directory`
+      );
+    }
     return [{ name, block, script: runScript(block, name) }];
   });
 }
@@ -198,15 +207,15 @@ describe("publish.yml release gates", () => {
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  // Model actions/checkout's tag-only fetch. Run the gates in job order with
-  // the Linux runner's implicit `bash -e` (pipefail off), stopping on failure.
+  // Mirror the pinned actions/checkout with a plain `git remote add` and a
+  // tag refspec on the depth-1 fetch command line. Run the gates in job order
+  // with the Linux runner's implicit `bash -e` (pipefail off), stopping on failure.
   function runGates(sha: string, refName: string) {
     const work = mkdtempSync(join(root, "checkout-"));
     git(work, "init", "--quiet");
     git(work, "remote", "add", "origin", `file://${origin}`);
     const tagRef = `refs/tags/${refName}`;
-    git(work, "config", "remote.origin.fetch", `+${tagRef}:${tagRef}`);
-    git(work, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", tagRef);
+    git(work, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", `+${sha}:${tagRef}`);
     git(work, "checkout", "--quiet", "--detach", tagRef);
     expect(git(work, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/main")).toBe("");
 

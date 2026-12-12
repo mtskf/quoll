@@ -53,10 +53,10 @@ jobs:
       # Open VSX. Require the tagged commit ($GITHUB_SHA — a tag push points it at
       # the tagged commit) to be reachable from origin/main, the only history that
       # passes review, before ANY build or publish step. The default checkout is
-      # shallow (depth 1), so deepen main first. The explicit refspec is required:
-      # checkout configures origin to fetch the tag ref, not a branch wildcard, so
-      # a bare `git fetch origin main` would update FETCH_HEAD without writing
-      # refs/remotes/origin/main. --unshallow gives merge-base main's full
+      # shallow (depth 1), so deepen main first. The explicit destination refspec
+      # writes refs/remotes/origin/main regardless of origin's configured fetch
+      # refspec, including the default wildcard from checkout's `git remote add`.
+      # --unshallow gives merge-base main's full
       # ancestry to walk; the `|| fetch` fallback covers the already-complete case
       # (where --unshallow errors). A fetch failure or missing origin/main leaves
       # merge-base to exit non-zero, which blocks the publish — fail-safe.
