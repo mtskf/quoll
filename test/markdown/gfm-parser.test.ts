@@ -159,6 +159,22 @@ describe("gfmParser — 1.8.2+ behaviour", () => {
     expect(mismatches).toEqual([]);
   });
 
+  it("reuses no block that a later table line looked ahead into", () => {
+    // Ported from upstream's test-incremental.ts (1.8.3). Deleting the `-` turns
+    // the table back into a paragraph line. 1.8.1 + patch reuses the paragraph
+    // before it and gives three Paragraphs; a fresh parse gives two.
+    const before = `${"x".repeat(122)}\n\na\na|\n-|`;
+    const at = before.indexOf("-");
+    const after = before.slice(0, at) + before.slice(at + 1);
+    expect(gfmParser.parse(before).toString()).toContain("Table");
+    const fragments = TreeFragment.applyChanges(TreeFragment.addTree(gfmParser.parse(before)), [
+      { fromA: at, toA: at + 1, fromB: at, toB: at },
+    ]);
+    const fresh = gfmParser.parse(after);
+    expect(fresh.toString()).toBe("Document(Paragraph,Paragraph)");
+    expect(nodes(gfmParser.parse(after, fragments))).toBe(nodes(fresh));
+  });
+
   it("gives a quoted Setext underline its own QuoteMark", () => {
     const doc = "> Title\n> more\n> ---";
     const marks: number[] = [];
