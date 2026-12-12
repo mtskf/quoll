@@ -7,13 +7,14 @@ import {
   type Extension,
   type SelectionRange,
 } from "@codemirror/state";
-import { type DecorationSet, EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import {
   fencedCodeCollapseField,
   fencedCodeCollapseFieldFullRecompute,
 } from "../../../src/webview/cm/fenced-code/fenced-code-collapse.js";
 import { setFencedCollapseEffect } from "../../../src/webview/cm/fenced-code/fenced-code-collapse-state.js";
+import { decoRanges, fencedRows } from "../helpers/bounded-field-snapshot.js";
 import { settledState } from "../helpers/settled-state.js";
 import { settledMount, settledView } from "../helpers/settled-view.js";
 import { withUnstarvedFrontier } from "../helpers/unstarved-frontier.js";
@@ -25,40 +26,10 @@ const exts = (): Extension[] => [
   fencedCodeCollapseFieldFullRecompute,
 ];
 
-interface Row {
-  key: number;
-  blockFrom: number;
-  blockTo: number;
-  expanded: boolean;
-  hiddenCount: number;
-  decoFrom: number;
-  decoTo: number;
-}
-function rows(view: EditorView, full: boolean): Row[] {
-  const s = view.state.field(full ? fencedCodeCollapseFieldFullRecompute : fencedCodeCollapseField);
-  return s.blocks.map((b) => ({
-    key: b.key,
-    blockFrom: b.blockFrom,
-    blockTo: b.blockTo,
-    expanded: b.expanded,
-    hiddenCount: b.hiddenCount,
-    decoFrom: b.decoFrom,
-    decoTo: b.decoTo,
-  }));
-}
-function decoRanges(set: DecorationSet): Array<{ from: number; to: number }> {
-  const out: Array<{ from: number; to: number }> = [];
-  const iter = set.iter();
-  while (iter.value !== null) {
-    out.push({ from: iter.from, to: iter.to });
-    iter.next();
-  }
-  return out;
-}
 function assertEquivalent(view: EditorView): void {
   // Compare the BOUNDED field to the full-recompute oracle field (Codex finding 4:
   // compare blocks, not only decorations — expanded point widgets hide blockTo).
-  expect(rows(view, false)).toEqual(rows(view, true));
+  expect(fencedRows(view.state, false)).toEqual(fencedRows(view.state, true));
   expect(decoRanges(view.state.field(fencedCodeCollapseField).decorations)).toEqual(
     decoRanges(view.state.field(fencedCodeCollapseFieldFullRecompute).decorations)
   );
@@ -471,7 +442,7 @@ it("tracks table formation and dissolution that promote and nest a far fence", (
   const view = new EditorView({ state: EditorState.create({ doc, extensions: exts() }), parent });
   try {
     settledView(view, 10_000);
-    const counts = [rows(view, true).length];
+    const counts = [fencedRows(view.state, true).length];
     assertEquivalent(view);
     for (const insert of ["-", "x"]) {
       view.dispatch({ changes: { from: at, to: at + 1, insert } });
@@ -480,7 +451,7 @@ it("tracks table formation and dissolution that promote and nest a far fence", (
       }
       settledView(view, 10_000);
       assertEquivalent(view);
-      counts.push(rows(view, true).length);
+      counts.push(fencedRows(view.state, true).length);
     }
     expect(counts).toEqual([0, 1, 0]);
   } finally {

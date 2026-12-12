@@ -55,8 +55,8 @@ import {
   requiresFullBoundedRebuild,
   touchesStructuralReparse,
 } from "../../src/webview/cm/structural-guard.js";
-import { settledState } from "./helpers/settled-state.js";
 import { FROZEN, type ParseClock, withParseClock } from "./helpers/parse-clock.js";
+import { settledState } from "./helpers/settled-state.js";
 import { neverFinishingLanguage } from "./helpers/stub-parsers.js";
 import { withUnstarvedFrontierState } from "./helpers/unstarved-frontier.js";
 
