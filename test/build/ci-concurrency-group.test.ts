@@ -55,7 +55,9 @@ const GROUP_LINE = /^( +)group: ([A-Za-z0-9][ -~]*)$/;
 const CANCEL_LINE = /^( +)cancel-in-progress: (true|false|\$\{\{[ -z|~]*\}\})$/;
 
 function concurrencyGroup(yaml: string): string {
-  const lines = yaml.split("\n");
+  // Split on CRLF too: a `core.autocrlf=true` checkout gives the workflow CRLF
+  // line endings, and those are the same YAML.
+  const lines = yaml.split(/\r?\n/);
   const headers = lines.flatMap((line, i) => (/^concurrency\s*:/.test(line) ? [i] : []));
   if (headers.length !== 1 || lines[headers[0]] !== "concurrency:") {
     throw new Error(`expected exactly one top-level concurrency: header in ${workflowPath}`);
@@ -246,6 +248,11 @@ describe("ci.yml concurrency group test helpers", () => {
     expect(concurrencyGroup(workflow(`  group: ${key}`))).toBe(key);
   });
 
+  it("reads the same group from LF and CRLF checkouts", () => {
+    const lf = `${workflow(`  group: ci-${expr("github.ref")}`)}\njobs: {}\n`;
+    expect(concurrencyGroup(lf.replaceAll("\n", "\r\n"))).toBe(concurrencyGroup(lf));
+  });
+
   it("rejects a group value continued on the next line", () => {
     const yaml = workflow(`  group: ci-${expr("github.ref")}\n    -${expr("github.sha")}`);
     expect(() => concurrencyGroup(yaml)).toThrow(/single line/);
@@ -274,7 +281,7 @@ describe("ci.yml concurrency group test helpers", () => {
       `  group:${key}`,
       `  group:  ${key}`,
       `\tgroup: ${key}`,
-      `  group: ${key}\r`,
+      `  group: ci-\r${expr("github.ref")}`,
       `  group:`,
     ]) {
       expect(() => concurrencyGroup(workflow(line)), JSON.stringify(line)).toThrow(
