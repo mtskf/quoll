@@ -50,12 +50,21 @@ function concurrencyGroup(yaml: string): string {
   if (following !== undefined && following.length - following.trimStart().length > indent) {
     throw new Error(`concurrency.group must be a single-line scalar: ${following.trim()}`);
   }
-  const value = groupLine.replace(/^\s+group:\s*/, "").replace(/\s+#.*$/, "");
-  // Any YAML indicator at the start (block scalar, quote, flow collection,
-  // anchor, alias, tag, sequence or mapping entry, directive, reserved) or a
-  // `: ` inside means the value is not a plain string scalar. Rejecting the
-  // whole indicator set, rather than the styles seen so far, closes the class.
-  if (value === "" || /^[-?:,[\]{}#&*!|>'"%@`]/.test(value) || /:\s/.test(value)) {
+  const value = groupLine
+    .replace(/^\s+group:\s*/, "")
+    .replace(/\s+#.*$/, "")
+    .trimEnd();
+  // Follows YAML 1.2 plain-scalar rules (§7.3.3): the value may not start with
+  // a flow/quote/anchor/tag/block/directive/reserved indicator, may start with
+  // `-` / `?` / `:` only when a non-space follows, and may not contain a `: `
+  // or end in `:` (that makes it a mapping). Anything else here is not the
+  // plain string the evaluator models.
+  if (
+    value === "" ||
+    /^[,[\]{}#&*!|>'"%@`]/.test(value) ||
+    /^[-?:](\s|$)/.test(value) ||
+    /:(\s|$)/.test(value)
+  ) {
     throw new Error(`concurrency.group must be an unquoted single-line scalar: ${value}`);
   }
   return value;
@@ -210,10 +219,17 @@ describe("ci.yml concurrency group test helpers", () => {
       `!!str ${key}`,
       `- ${key}`,
       `k: ${key}`,
+      `${key}:`,
     ]) {
       expect(() => concurrencyGroup(workflow(`  group: ${value}`))).toThrow(
         /unquoted single-line scalar/
       );
+    }
+  });
+
+  it("accepts a plain scalar that merely starts with -, ? or : followed by a non-space", () => {
+    for (const value of [`-ci-${expr("github.ref")}`, `?ci-${expr("github.ref")}`]) {
+      expect(concurrencyGroup(workflow(`  group: ${value}`))).toBe(value);
     }
   });
 
