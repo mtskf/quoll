@@ -24,7 +24,9 @@ import {
 import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
 
 let eofRequests = 0;
-/** Requests that reach past the probe's line (the bounded and EOF ones). */
+/** Requests short of EOF that reach past `missPast` (and miss). EOF requests are
+ *  counted in `eofRequests` first, so an EOF request in place of a bounded one
+ *  cannot pass as one. */
 let farRequests = 0;
 /** When set, every request past `missPast` misses too. */
 let missPast: number | null = null;
@@ -37,12 +39,12 @@ vi.mock("@codemirror/language", async (importOriginal) => {
   return {
     ...orig,
     ensureSyntaxTree: (state: EditorState, upto: number, _timeout?: number) => {
-      if (missPast !== null && upto > missPast) {
-        farRequests++;
-        return null;
-      }
       if (upto >= state.doc.length) {
         eofRequests++;
+        return null;
+      }
+      if (missPast !== null && upto > missPast) {
+        farRequests++;
         return null;
       }
       if (upto > countPast) {
