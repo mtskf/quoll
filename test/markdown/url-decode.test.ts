@@ -117,15 +117,15 @@ describe("encodeMarkdownDestination", () => {
 
   it("keeps a trailing backslash inside the angle form", () => {
     // `&#92;` cannot escape the closing `>` under any parser, with or without
-    // the 1.8.1 escape-parity patch.
+    // escape parity (1.8.1–1.8.2 lack it).
     expect(encodeMarkdownDestination("x(\\")).toBe("<x(&#92;>");
     expect(parsedDestination(encodeMarkdownDestination("x(\\"))).toBe("x(\\");
   });
 
   it("reads the v0.1.86–0.1.87 spelling `<x(\\\\>` as a destination ending in one backslash", () => {
-    // Stock 1.8.1 reads the `>` after an even backslash run as escaped and drops
-    // the destination; patches/@lezer__markdown@1.8.1.patch restores escape
-    // parity (LEARNING "Dependency policy", 2026-11-25). Red without the patch.
+    // Stock 1.8.1–1.8.2 read the `>` after an even backslash run as escaped and
+    // drop the destination; 1.8.3 restores escape parity (Quoll patched it until
+    // then, LEARNING "Dependency policy", 2026-11-25). Red on 1.8.1–1.8.2.
     expect(parsedDestination("<x(\\\\>")).toBe("x(\\");
   });
 
@@ -135,7 +135,7 @@ describe("encodeMarkdownDestination", () => {
   });
 
   it("ends an angle destination at its own `>` when later prose has another `>)`", () => {
-    // Stock 1.8.1 extends the URL to the later `>)`, so a click opens a
+    // Stock 1.8.1–1.8.2 extend the URL to the later `>)`, so a click opens a
     // different target and the reveal hides ` then >)`.
     const href = "https://example.test/a(b)\\";
     for (const prefix of ["[t]", "![t]"]) {

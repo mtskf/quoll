@@ -133,17 +133,17 @@ function hasUnescapedPipe(text: string): boolean {
   return false;
 }
 
-/** @lezer/markdown 1.8.1's `delimiterLine` regex
- *  `/^[>\s]*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/` (the `[>\s]*` head is new in 1.8.1),
- *  respelled to match the same lines. Upstream's head overlaps the first cell's `\s*`, so a
- *  long indented non-delimiter line backtracks quadratically, and this runs on every edited
- *  line. Here the head takes all leading `>` / whitespace and the first cell starts at its
- *  optional `|` (whitespace before it is the head's, and `[>\s]*\s*` is `[>\s]*`).
+/** @lezer/markdown's `delimiterLine` regex, respelled to match the same lines. 1.7.0–1.8.2
+ *  spelled it `/^[>\s]*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/`, whose head overlaps the first
+ *  cell's `\s*`, so a long indented non-delimiter line backtracked quadratically; this runs
+ *  on every edited line. 1.8.3 respells it linearly (`(?:\s*>)*(?:\s*\|)?…`). Here the head
+ *  takes all leading `>` / whitespace and the first cell starts at its optional `|`
+ *  (whitespace before it is the head's, and `[>\s]*\s*` is `[>\s]*`).
  *  Equivalence with the installed regex is checked in cm-lezer-table-internals-tripwire. */
 const TABLE_DELIMITER_LINE = /^[>\s]*(?:\|\s*)?:?-+:?\s*\|(?:\s*:?-+:?\s*\|)*(?:\s*:?-+:?\s*)?$/;
 
 /** Is this line delimiter-SHAPED? One read of the raw text is enough: the regex opens with
- *  `[>\s]*`, which absorbs any leading whitespace and `>` quote marker, so it answers the
+ *  `[>\s]*` (upstream's `(?:\s*>)*(?:\s*\|)?` likewise), which absorbs any leading whitespace and `>` quote marker, so it answers the
  *  same for `endLeaf`'s raw `peekLine` and for `TableParser.nextLine`'s `line.pos`-onward
  *  text (`> |---|` is true either way). Only a LIST-MARKER prefix (`- |---|`) is false here
  *  while the parser, starting past the marker, sees `|---|` and says true; that value is

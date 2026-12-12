@@ -125,8 +125,8 @@ describe("tryOpenLinkAt — safe URLs", () => {
   });
 
   it("opens the saved href of `<…\\\\>` when later prose has another `>)`", () => {
-    // Stock @lezer/markdown 1.8.1 extends this URL to the later `>)` and posts
-    // `…a(b)\\>) then `; patches/@lezer__markdown@1.8.1.patch fixes it.
+    // Stock @lezer/markdown 1.8.1–1.8.2 extend this URL to the later `>)` and post
+    // `…a(b)\\>) then `; fixed upstream in 1.8.3.
     const doc = "see [t](<https://example.test/a(b)\\\\>) then >)";
     const state = stateOf(doc);
     const posted: Array<{ type: string; href?: string }> = [];

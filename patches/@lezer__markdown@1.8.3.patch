@@ -1,8 +1,8 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..180e9e54702455684fb637826d363725e3347e47 100644
+index 5b8b87c..c1df6f5 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -262,14 +262,18 @@ const DefaultSkipMarkup = {
+@@ -262,8 +262,11 @@ const DefaultSkipMarkup = {
      [Type.Blockquote](bl, cx, line) {
          if (line.next != 62 /* '>' */)
              return false;
@@ -15,15 +15,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..180e9e54702455684fb637826d363725
          bl.end = cx.lineStart + line.text.length;
          return true;
      },
-     [Type.ListItem](bl, _cx, line) {
--        if (line.next < 0 ? bl.blankFirstLine && bl.children.length == 1 : line.indent < line.baseIndent + bl.value)
-+        if (line.next < 0 ? bl.blankFirstLine : line.indent < line.baseIndent + bl.value)
-             return false;
-+        bl.blankFirstLine = false;
-         line.moveBaseColumn(line.baseIndent + bl.value);
-         return true;
-     },
-@@ -414,7 +418,8 @@ const DefaultBlockParsers = {
+@@ -421,7 +424,8 @@ const DefaultBlockParsers = {
      LinkReference: undefined,
      IndentedCode(cx, line) {
          let base = line.baseIndent + 4;
@@ -33,7 +25,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..180e9e54702455684fb637826d363725
              return false;
          let start = line.findColumn(base);
          let from = cx.lineStart + start, to = cx.lineStart + line.text.length;
-@@ -426,7 +431,8 @@ const DefaultBlockParsers = {
+@@ -433,7 +437,8 @@ const DefaultBlockParsers = {
                  for (let m of line.markers)
                      pendingMarks.push(m);
              }
@@ -43,7 +35,7 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..180e9e54702455684fb637826d363725
                  break;
              }
              else {
-@@ -504,7 +510,9 @@ const DefaultBlockParsers = {
+@@ -511,7 +516,9 @@ const DefaultBlockParsers = {
              return false;
          cx.startContext(Type.Blockquote, line.pos);
          cx.addNode(Type.QuoteMark, cx.lineStart + line.pos, cx.lineStart + line.pos + 1);
@@ -54,25 +46,27 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..180e9e54702455684fb637826d363725
          return null;
      },
      HorizontalRule(cx, line) {
-@@ -525,7 +533,7 @@ const DefaultBlockParsers = {
+@@ -532,7 +539,8 @@ const DefaultBlockParsers = {
          cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
          cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
          line.moveBaseColumn(newBase);
--        cx.block.blankFirstLine = newBase >= line.text.length;
-+        cx.block.blankFirstLine = line.skipSpace(line.basePos) == line.text.length;
+-        cx.block.blank = line.basePos == line.text.length;
++        // Any whitespace run after the marker leaves the line blank (Quoll patch).
++        cx.block.blank = line.skipSpace(line.basePos) == line.text.length;
          return null;
      },
      OrderedList(cx, line) {
-@@ -538,7 +546,7 @@ const DefaultBlockParsers = {
+@@ -545,7 +553,8 @@ const DefaultBlockParsers = {
          cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
          cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
          line.moveBaseColumn(newBase);
--        cx.block.blankFirstLine = newBase == line.text.length;
-+        cx.block.blankFirstLine = line.skipSpace(line.basePos) == line.text.length;
+-        cx.block.blank = line.basePos == line.text.length;
++        // Any whitespace run after the marker leaves the line blank (Quoll patch).
++        cx.block.blank = line.skipSpace(line.basePos) == line.text.length;
          return null;
      },
      ATXHeading(cx, line) {
-@@ -1478,6 +1486,8 @@ const DefaultInline = {
+@@ -1487,6 +1496,8 @@ const DefaultInline = {
          return cx.append(new InlineDelimiter(next == 95 ? EmphasisUnderscore : EmphasisAsterisk, start, pos, (canOpen ? 1 /* Mark.Open */ : 0 /* Mark.None */) | (canClose ? 2 /* Mark.Close */ : 0 /* Mark.None */)));
      },
      HardBreak(cx, next, start) {
@@ -81,29 +75,11 @@ index 4a361b0d03d5ed263f09e3eeebbbc2f1b6375ec8..180e9e54702455684fb637826d363725
          if (next == 92 /* '\\' */ && cx.char(start + 1) == 10 /* '\n' */)
              return cx.append(elt(Type.HardBreak, start, start + 2));
          if (next == 32) {
-@@ -1573,7 +1583,7 @@ function parseURL(text, start, offset) {
-                 return elt(Type.URL, start + offset, pos + 1 + offset);
-             if (ch == 60 && !esc || ch == 10 /* '<\n' */)
-                 return false;
--            esc = ch == 92; /* '\\' */
-+            esc = !esc && ch == 92; /* '\\' */
-         }
-         return null;
-     }
-@@ -2133,7 +2143,7 @@ function hasPipe(str, start) {
-     }
-     return false;
- }
--const delimiterLine = /^[>\s]*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/;
-+const delimiterLine = /^[>\s]*(?:\|\s*)?:?-+:?\s*\|(?:\s*:?-+:?\s*\|)*(?:\s*:?-+:?\s*)?$/;
- class TableParser {
-     constructor() {
-         // Null means we haven't seen the second line yet, false means this
 diff --git a/dist/index.js b/dist/index.js
-index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..c7f7b32cd9c498d2358ff091276d3d98372aecf6 100644
+index 4321196..a714eb5 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -260,14 +260,18 @@ const DefaultSkipMarkup = {
+@@ -260,8 +260,11 @@ const DefaultSkipMarkup = {
      [Type.Blockquote](bl, cx, line) {
          if (line.next != 62 /* '>' */)
              return false;
@@ -116,15 +92,7 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..c7f7b32cd9c498d2358ff091276d3d98
          bl.end = cx.lineStart + line.text.length;
          return true;
      },
-     [Type.ListItem](bl, _cx, line) {
--        if (line.next < 0 ? bl.blankFirstLine && bl.children.length == 1 : line.indent < line.baseIndent + bl.value)
-+        if (line.next < 0 ? bl.blankFirstLine : line.indent < line.baseIndent + bl.value)
-             return false;
-+        bl.blankFirstLine = false;
-         line.moveBaseColumn(line.baseIndent + bl.value);
-         return true;
-     },
-@@ -412,7 +416,8 @@ const DefaultBlockParsers = {
+@@ -419,7 +422,8 @@ const DefaultBlockParsers = {
      LinkReference: undefined,
      IndentedCode(cx, line) {
          let base = line.baseIndent + 4;
@@ -134,7 +102,7 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..c7f7b32cd9c498d2358ff091276d3d98
              return false;
          let start = line.findColumn(base);
          let from = cx.lineStart + start, to = cx.lineStart + line.text.length;
-@@ -424,7 +429,8 @@ const DefaultBlockParsers = {
+@@ -431,7 +435,8 @@ const DefaultBlockParsers = {
                  for (let m of line.markers)
                      pendingMarks.push(m);
              }
@@ -144,7 +112,7 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..c7f7b32cd9c498d2358ff091276d3d98
                  break;
              }
              else {
-@@ -502,7 +508,9 @@ const DefaultBlockParsers = {
+@@ -509,7 +514,9 @@ const DefaultBlockParsers = {
              return false;
          cx.startContext(Type.Blockquote, line.pos);
          cx.addNode(Type.QuoteMark, cx.lineStart + line.pos, cx.lineStart + line.pos + 1);
@@ -155,25 +123,27 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..c7f7b32cd9c498d2358ff091276d3d98
          return null;
      },
      HorizontalRule(cx, line) {
-@@ -523,7 +531,7 @@ const DefaultBlockParsers = {
+@@ -530,7 +537,8 @@ const DefaultBlockParsers = {
          cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
          cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
          line.moveBaseColumn(newBase);
--        cx.block.blankFirstLine = newBase >= line.text.length;
-+        cx.block.blankFirstLine = line.skipSpace(line.basePos) == line.text.length;
+-        cx.block.blank = line.basePos == line.text.length;
++        // Any whitespace run after the marker leaves the line blank (Quoll patch).
++        cx.block.blank = line.skipSpace(line.basePos) == line.text.length;
          return null;
      },
      OrderedList(cx, line) {
-@@ -536,7 +544,7 @@ const DefaultBlockParsers = {
+@@ -543,7 +551,8 @@ const DefaultBlockParsers = {
          cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
          cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
          line.moveBaseColumn(newBase);
--        cx.block.blankFirstLine = newBase == line.text.length;
-+        cx.block.blankFirstLine = line.skipSpace(line.basePos) == line.text.length;
+-        cx.block.blank = line.basePos == line.text.length;
++        // Any whitespace run after the marker leaves the line blank (Quoll patch).
++        cx.block.blank = line.skipSpace(line.basePos) == line.text.length;
          return null;
      },
      ATXHeading(cx, line) {
-@@ -1476,6 +1484,8 @@ const DefaultInline = {
+@@ -1485,6 +1494,8 @@ const DefaultInline = {
          return cx.append(new InlineDelimiter(next == 95 ? EmphasisUnderscore : EmphasisAsterisk, start, pos, (canOpen ? 1 /* Mark.Open */ : 0 /* Mark.None */) | (canClose ? 2 /* Mark.Close */ : 0 /* Mark.None */)));
      },
      HardBreak(cx, next, start) {
@@ -182,21 +152,3 @@ index bcaae772b1e92dd3f279b5c0b6607a3df0a2b20a..c7f7b32cd9c498d2358ff091276d3d98
          if (next == 92 /* '\\' */ && cx.char(start + 1) == 10 /* '\n' */)
              return cx.append(elt(Type.HardBreak, start, start + 2));
          if (next == 32) {
-@@ -1571,7 +1581,7 @@ function parseURL(text, start, offset) {
-                 return elt(Type.URL, start + offset, pos + 1 + offset);
-             if (ch == 60 && !esc || ch == 10 /* '<\n' */)
-                 return false;
--            esc = ch == 92; /* '\\' */
-+            esc = !esc && ch == 92; /* '\\' */
-         }
-         return null;
-     }
-@@ -2131,7 +2141,7 @@ function hasPipe(str, start) {
-     }
-     return false;
- }
--const delimiterLine = /^[>\s]*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/;
-+const delimiterLine = /^[>\s]*(?:\|\s*)?:?-+:?\s*\|(?:\s*:?-+:?\s*\|)*(?:\s*:?-+:?\s*)?$/;
- class TableParser {
-     constructor() {
-         // Null means we haven't seen the second line yet, false means this

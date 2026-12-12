@@ -52,15 +52,21 @@ describe("gfmParser", () => {
   });
 });
 
-// Bare-marker items under @lezer/markdown 1.8.1 + patches/@lezer__markdown@1.8.1.patch.
+// Bare-marker items under @lezer/markdown 1.8.3 + patches/@lezer__markdown@1.8.3.patch.
 // CommonMark: a bare item may start with at most one blank line, so a blank right
 // after the marker ends it; a blank between two body blocks does not. Stock 1.8.1
-// ends the item at the later blank too, and its tree depends on edit history.
+// ended the item at the later blank too, and its tree depended on edit history
+// (fixed in 1.8.3). The patch's list hunk covers the marker-line cases below.
 describe("gfmParser — bare-marker list items", () => {
   it.each([
     ["-\n\n  body", "0-1"],
     ["9.\n\n   body", "0-2"],
     ["9. \n\n   body", "0-3"],
+    // More than one whitespace after the marker: stock 1.8.3 compares `basePos` (one
+    // column past the marker) with the line length and misses these.
+    ["-  \n\n  body", "0-3"],
+    ["- \t\n\n  body", "0-3"],
+    ["9.   \n\n   body", "0-5"],
   ])("ends the item at a blank line right after the marker (%j)", (doc, item) => {
     expect(listItems(gfmParser.parse(doc))).toEqual([item]);
     expect(itemAt(doc, doc.indexOf("body"))).toBeNull();
@@ -89,10 +95,10 @@ describe("gfmParser — bare-marker list items", () => {
 });
 
 // The GFM table parser's endLeaf tests the line after a pipe-bearing paragraph line
-// against delimiterLine. Upstream 1.8.1's spelling backtracks quadratically on a
-// long indent (about 1 s here); the patched one is linear. Tabs, not spaces: a long
+// against delimiterLine. The 1.7.0–1.8.2 spelling backtracks quadratically on a
+// long indent (about 1 s here); 1.8.3's is linear. Tabs, not spaces: a long
 // space run also hits the inline HardBreak scan, a separate quadratic path that
-// 1.6.4 already had and this patch does not touch.
+// 1.6.4 already had (patched separately).
 describe("gfmParser — long indented line after a table-like line", () => {
   it("parses a 40,000-tab indent in linear time", () => {
     const doc = `intro\nx | y\n${"\t".repeat(40_000)}plain prose`;
