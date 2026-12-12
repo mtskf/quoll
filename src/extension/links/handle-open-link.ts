@@ -50,6 +50,7 @@
 import type { Uri } from "vscode";
 import { isAllowedUrl } from "../../markdown/url-allowlist.js";
 import type { RealContainment } from "./real-containment.js";
+import { sanitizeForLog } from "./sanitize-for-log.js";
 import { isWithinDir } from "./within-dir.js";
 
 /** User-facing toast when a resolved, in-scope target still fails to open
@@ -73,13 +74,6 @@ const OPEN_LINK_OUT_OF_SCOPE_MESSAGE =
 
 /** Path-free toast shared by missing, inaccessible, and non-regular targets. */
 const OPEN_LINK_UNAVAILABLE_MESSAGE = "Quoll couldn't find an accessible file for this link.";
-
-/** Sanitize an untrusted href for logging (C0/DEL → '?', truncate). Mirrors
- *  handle-open-external.ts's sanitizeForLog. */
-function sanitizeForLog(href: string): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional — sanitising untrusted control bytes for logging.
-  return href.replace(/[\u0000-\u001f\u007f]/g, "?").slice(0, 64);
-}
 
 export type HandleOpenLinkDeps = {
   /** THIS document's Uri — the host owns it; the webview never sends a path. */

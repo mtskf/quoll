@@ -11,6 +11,7 @@ import {
   type ResolveCodeReferenceDeps,
   resolveCodeReferenceCandidates,
 } from "./resolve-code-reference.js";
+import { sanitizeForLog } from "./sanitize-for-log.js";
 
 const OPEN_CODE_REF_FAILURE_MESSAGE =
   "Quoll: couldn't open the referenced file. See the extension host log for details.";
@@ -19,11 +20,6 @@ const OPEN_CODE_REF_FAILURE_MESSAGE =
  *  webview-supplied text (same posture as open-link's out-of-scope toast). */
 const OPEN_CODE_REF_UNAVAILABLE_MESSAGE =
   "Quoll couldn't find an accessible file for this reference.";
-
-function sanitizeForLog(value: string): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional — sanitising untrusted control bytes for logging.
-  return value.replace(/[\u0000-\u001f\u007f]/g, "?").slice(0, 64);
-}
 
 export type HandleOpenCodeReferenceDeps = ResolveCodeReferenceDeps & {
   /** True only when `target` exists, is a regular file, AND canonicalises
