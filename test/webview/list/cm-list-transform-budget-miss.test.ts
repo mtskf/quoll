@@ -1,39 +1,37 @@
 // @vitest-environment happy-dom
 //
 // Isolated file: it mocks `@codemirror/language`'s `ensureSyntaxTree` to force
-// the EOF-parse-budget-miss branch (return null) that the planner treats as a
-// speculative, fail-closed no-op ("never throw, never corrupt"). All other
-// tests reach EOF via forceParsing, so this branch is otherwise unobserved —
-// a future rewrite of the fail-close to an early-return could run the planner
-// over a null/broken tree and emit a corrupt change while the suite stayed
-// green. The mock is scoped to THIS file (vitest module mocks are per-file) so
-// it never leaks into the real-tree transform tests; only `ensureSyntaxTree` is
-// overridden, every other `@codemirror/language` export stays real.
+// every parse request to miss (return null), the branch the planner treats as a
+// fail-closed no-op ("never throw, never corrupt"). The view is mounted without
+// settling, so the only tree is the initial partial one, which ends inside the
+// list: nothing proves the run complete. A rewrite that planned from that tree
+// anyway would renumber only the visible prefix while the suite stayed green.
+// The mock is scoped to THIS file (vitest module mocks are per-file); every
+// other `@codemirror/language` export stays real.
 //
-// Because `ensureSyntaxTree` is mocked to always return `null` here, `settledState`
-// / `fullTree` — which settle by calling THROUGH `ensureSyntaxTree` — would THROW
-// in this file. Do NOT route any state here through them. `settledMount` /
-// `settledView` remain safe (used in `mount()` below): they settle a mounted view
-// via `forceParsing`, which this file leaves real and unmocked.
+// `settledState` / `fullTree` settle by calling THROUGH `ensureSyntaxTree` and
+// would THROW here; `settledMount` would prove the run by settling. Use neither.
 
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Override ONLY ensureSyntaxTree; keep forceParsing / syntaxTree / markdown
-// parsing real so we can build a genuinely-parsed doc and item node, then force
-// the planner's own EOF re-parse to miss.
+// Override ONLY ensureSyntaxTree; keep syntaxTree / markdown parsing real.
 vi.mock("@codemirror/language", async (importActual) => {
   const actual = await importActual<typeof import("@codemirror/language")>();
   return { ...actual, ensureSyntaxTree: vi.fn(() => null) };
 });
 
-import { outdentListItem } from "../../../src/webview/cm/list/list-indent-keymap.js";
-import { renumberRun } from "../../../src/webview/cm/list/list-transform.js";
-import { settledMount } from "../helpers/settled-view.js";
+import {
+  indentListItem,
+  outdentListItem,
+} from "../../../src/webview/cm/list/list-indent-keymap.js";
 
+/** Mounts WITHOUT settling: only the initial parse has run, so the tree ends
+ *  inside the long list and the list's run is not proven complete. Every
+ *  `ensureSyntaxTree` request misses, so no further parse can prove it. */
 function mount(doc: string, headLine: number): EditorView {
   const parent = document.createElement("div");
   document.body.appendChild(parent);
@@ -42,52 +40,37 @@ function mount(doc: string, headLine: number): EditorView {
     selection: EditorSelection.cursor(0),
     extensions: [markdown({ base: markdownLanguage })],
   });
-  // Real EOF parse so the doc is fully structured BEFORE the mocked
-  // ensureSyntaxTree null forces the planner's re-parse to fail closed.
-  const view = settledMount({ state, parent });
+  const view = new EditorView({ state, parent });
   view.dispatch({ selection: EditorSelection.cursor(view.state.doc.line(headLine).to) });
+  expect(syntaxTree(view.state).length).toBeLessThan(view.state.doc.length);
   return view;
 }
 
-function resolveItemAtLine(state: EditorState, n: number) {
-  const line = state.doc.line(n);
-  const wsLen = line.text.length - line.text.trimStart().length;
-  let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(state).resolveInner(
-    line.from + wsLen,
-    1
-  );
-  while (node !== null) {
-    if (node.name === "ListItem") {
-      return node;
-    }
-    node = node.parent;
-  }
-  throw new Error(`no ListItem at line ${n}`);
-}
-
-describe("EOF budget miss (ensureSyntaxTree null) fail-closed no-op", () => {
+describe("parse budget miss (ensureSyntaxTree null) fail-closed no-op", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("renumberRun returns [] (no change) when the EOF re-parse misses", () => {
-    const view = mount("1. a\n2. b\n3. c", 1);
+  it("indentListItem is a doc-unchanged, no-throw no-op when the run is not proven", () => {
+    // The renumber of the vacated run needs the whole run; without a tree that
+    // holds it nothing is dispatched (not a nest without renumber).
+    const tail = Array.from({ length: 5000 }, (_, i) => `${i + 3}. item ${i + 3}`).join("\n");
+    const view = mount(`1. a\n2. b\n${tail}`, 2);
+    const before = view.state.doc.toString();
     try {
-      const a = resolveItemAtLine(view.state, 1);
-      // With a real tree this would renumber the followers; the null tree fails
-      // closed to [] — an empty, non-corrupting change set.
-      expect(renumberRun(view.state, a, 5)).toEqual([]);
+      expect(() => indentListItem(view)).not.toThrow();
+      expect(view.state.doc.toString()).toBe(before);
     } finally {
       view.destroy();
     }
   });
 
-  it("outdentListItem is a doc-unchanged, no-throw no-op when the EOF re-parse misses", () => {
-    const view = mount("- a\n  - b", 2);
+  it("outdentListItem is a doc-unchanged, no-throw no-op when the run is not proven", () => {
+    // The destination (outer) run crosses the frontier: its followers may be
+    // unparsed, so no promotion.
+    const view = mount(`- a\n  - b\n${"  - x\n".repeat(6000)}- z`, 2);
     const before = view.state.doc.toString();
     try {
-      // resolveItemAtEof sees a null tree -> planner returns { kind: "noop" } ->
-      // the keymap dispatches nothing. No throw, doc byte-identical.
       expect(() => outdentListItem(view)).not.toThrow();
       expect(view.state.doc.toString()).toBe(before);
     } finally {

@@ -250,64 +250,99 @@ describe("continueListOnEnter — paragraph handed to a bare new item", () => {
 });
 
 describe("continueListOnEnter — EOF budget miss across a marker-width change", () => {
+  // The state's own tree (the initial parse stops near 3000 characters, but
+  // always holds a leaf block whole) must not already hold the item, so the
+  // items below run on as many short paragraphs well past the stop and the
+  // bounded lookahead. `postEdit` counts requests made on an edited document —
+  // a no-op must come from the unknown item, not from a check on an edit that
+  // was built and then dropped.
+  let postEdit = 0;
+  function eofMissesOn(doc: string): void {
+    postEdit = 0;
+    missWhen = (state, upto) => {
+      if (state.doc.toString() !== doc) {
+        postEdit++;
+        return false;
+      }
+      return upto >= state.doc.length;
+    };
+  }
+  /** Enter with every EOF request missing gives what Enter gives on a full tree. */
+  function expectFullTreeResult(doc: string, caret: number, out: string): void {
+    expect(pressEnter(doc, caret)).toBe(out); // no misses: the reference result
+    missWhen = (state, upto) => upto >= state.doc.length;
+    expect(pressEnter(doc, caret)).toBe(out);
+  }
+  const tail = "para line of some text here\n\n".repeat(1000);
+  const body = "   body\n\n".repeat(3000);
+
   // `9.` → `10. ` moves the content column, so the body must shift with it.
   // Without a tree that shows the item closed the shift cannot be computed:
   // Enter must leave the doc untouched (not insert `10. ` and orphan the body
   // as a paragraph).
   it.each([
-    ["bare marker owning a body", "9.\n   body", 2],
-    ["item with content and a body", "9. a\n   body", 4],
+    ["bare marker owning a body", `9.\n${body}# H\n${tail}`, 2],
+    ["item with content and a body", `9. a\n${body}# H\n${tail}`, 4],
   ])("does not orphan the body (%s)", (_label, doc, caret) => {
-    missWhen = (state, upto) => upto >= state.doc.length;
+    eofMissesOn(doc);
     expect(pressEnter(doc, caret)).toBe(doc);
+    expect(postEdit).toBe(0);
   });
 
-  // A node after the item within the bounded lookahead proves it closed, so its
-  // own lines shift from that tree; only the renumber (it needs EOF) is skipped.
-  const tail = "para line of some text here\n\n".repeat(1000);
+  // A node after the run within the bounded lookahead proves it closed, so the
+  // shift and the renumber (nothing follows `9. a` to renumber) come from that
+  // tree. The body runs past the initial parse, so the bounded request is needed.
+  const shortBody = "   body\n\n".repeat(500);
+  const shifted = "    body\n\n".repeat(500);
   it.each([
-    ["a heading right below", `9. a\n# H\n${tail}`, `9. a\n10. \n# H\n${tail}`],
-    ["a body, then a heading", `9. a\n   body\n# H\n${tail}`, `9. a\n10. \n    body\n# H\n${tail}`],
+    [
+      "a heading after a long body",
+      `9. a\n\n${shortBody}# H\n${tail}`,
+      `9. a\n\n10. \n${shifted}# H\n${tail}`,
+    ],
   ])("still inserts `10. ` when a bounded parse closes the item (%s)", (_l, doc, out) => {
-    missWhen = (state, upto) => upto >= state.doc.length;
-    expect(pressEnter(doc, 4)).toBe(out);
+    expectFullTreeResult(doc, 4, out);
   });
 
   it("does not shift a body the bounded parse cannot see the end of", () => {
     // No node after the item in the tree the request returned, so nothing
     // proves it closed: shifting the visible part only would split the body.
-    missWhen = (state, upto) => upto >= state.doc.length;
-    const doc = `9. a\n${"   body\n".repeat(3000)}# H\n${tail}`;
+    // One EOF request only — no second request for the item alone.
+    let eofRequests = 0;
+    missWhen = (state, upto) => {
+      if (upto >= state.doc.length) {
+        eofRequests++;
+        return true;
+      }
+      return false;
+    };
+    const doc = `9. a\n${body}# H\n${tail}`;
     expect(pressEnter(doc, 4)).toBe(doc);
+    expect(eofRequests).toBe(1);
   });
 
   // The closure request stops at the last complete line within the ceiling, so a
   // long final line cannot push it to EOF (the parse that just missed).
   const longLine = "x".repeat(30_000);
-  it.each([
-    ["a heading right below", `9. a\n# H\n${longLine}`, `9. a\n10. \n# H\n${longLine}`],
-    [
-      "a body, then a heading",
-      `9. a\n   body\n# H\n${longLine}`,
-      `9. a\n10. \n    body\n# H\n${longLine}`,
-    ],
-  ])("inserts `10. ` before a long final line (%s)", (_l, doc, out) => {
-    missWhen = (state, upto) => upto >= state.doc.length;
-    expect(pressEnter(doc, 4)).toBe(out);
+  it("inserts `10. ` when the closing heading sits before a long final line", () => {
+    const doc = `9. a\n\n${shortBody}# H\n${longLine}`;
+    expectFullTreeResult(doc, 4, `9. a\n\n10. \n${shifted}# H\n${longLine}`);
   });
 
-  it("makes no edit when only a long final line follows the item", () => {
-    missWhen = (state, upto) => upto >= state.doc.length;
-    const doc = `9. a\n${longLine}`;
-    expect(pressEnter(doc, 4)).toBe(doc);
+  // The request stops before the long line, but the parser reads that line's
+  // start to end the list, so the tree it returns already shows the list closed.
+  it("inserts `10. ` when only a long final line follows the item", () => {
+    const doc = `9. a\n\n${shortBody}${longLine}`;
+    expectFullTreeResult(doc, 4, `9. a\n\n10. \n${shifted}${longLine}`);
   });
 
   it("makes no edit when a bare new marker would sit above a blank line", () => {
     // Without the item's lines the blank-separated body cannot be kept under the
     // new marker (a bare marker owns only a block directly below it).
-    missWhen = (state, upto) => upto >= state.doc.length;
-    const doc = "- a\n\n  - child";
+    const doc = `- a\n\n  - child\n${"\n    more child text\n".repeat(1500)}`;
+    eofMissesOn(doc);
     expect(pressEnter(doc, 3)).toBe(doc);
+    expect(postEdit).toBe(0);
   });
 
   // A split with text after the caret: the content column does not move and the
@@ -315,13 +350,16 @@ describe("continueListOnEnter — EOF budget miss across a marker-width change",
   // would be bare, and without the item's lines a lazy line below could leave the
   // list, so that case makes no edit; see the next test.)
   it("still inserts when the content column does not move (`- ab`)", () => {
-    missWhen = (state, upto) => upto >= state.doc.length;
-    expect(pressEnter("- ab\n  body", 3)).toBe("- a\n- b\n  body");
+    const rest = "\n  body\n".repeat(3000);
+    const doc = `- ab\n${rest}`;
+    eofMissesOn(doc);
+    expect(pressEnter(doc, 3)).toBe(`- a\n- b\n${rest}`);
   });
 
   it("makes no edit for a bare new marker above an unknown next line", () => {
-    missWhen = (state, upto) => upto >= state.doc.length;
-    const doc = "- a\nbody";
+    const doc = `- a\nbody\n${"\n  more\n".repeat(3000)}`;
+    eofMissesOn(doc);
     expect(pressEnter(doc, 3)).toBe(doc);
+    expect(postEdit).toBe(0);
   });
 });
