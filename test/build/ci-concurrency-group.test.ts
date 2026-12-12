@@ -106,6 +106,11 @@ function evaluateExpression(expr: string, github: GithubContext): Value {
     if (op === "==" || op === "!=") {
       pos++;
       const right = primary();
+      // Actions coerces mixed-type operands to numbers (so `true == '1'`);
+      // this evaluator does not model that, so it refuses mixed types.
+      if (typeof left !== typeof right) {
+        throw new Error(`mixed-type comparison is not supported in: ${expr}`);
+      }
       // Actions compares strings case-insensitively.
       const equal =
         typeof left === "string" && typeof right === "string"
@@ -187,9 +192,19 @@ describe("ci.yml concurrency group test helpers", () => {
     expect(() => concurrencyGroup(yaml)).toThrow(/single-line scalar/);
   });
 
-  it("rejects block and quoted scalars", () => {
-    expect(() => concurrencyGroup(workflow(`  group: >-\n    ci-${expr("github.ref")}`))).toThrow();
-    expect(() => concurrencyGroup(workflow(`  group: 'ci-${expr("github.ref")}'`))).toThrow();
+  it("rejects block and quoted scalars by their style, not only by a continuation line", () => {
+    for (const value of [">-", "|", `'ci-${expr("github.ref")}'`, `"ci-${expr("github.ref")}"`]) {
+      expect(() => concurrencyGroup(workflow(`  group: ${value}`))).toThrow(
+        /unquoted single-line scalar/
+      );
+    }
+  });
+
+  it("refuses mixed-type comparisons instead of misjudging Actions' number coercion", () => {
+    const group = `ci-${expr("(github.ref == 'refs/heads/main') == '1' && 'main' || github.sha")}`;
+    expect(() => evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) })).toThrow(
+      /mixed-type comparison/
+    );
   });
 
   it("compares strings case-insensitively, as Actions does", () => {
