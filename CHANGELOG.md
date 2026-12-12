@@ -6,12 +6,12 @@ All notable changes to Quoll are documented here.
 
 ### Fixed
 
-- In long documents, list keys can now take effect before Quoll has read the whole file. Enter in a bulleted list works on the first press once Quoll has read to the end of the current item. Tab and Shift-Tab work once Quoll has read enough of the list to move the item, and Enter in a numbered list renumbers the items after it once Quoll has read the whole list. Before, Tab could do nothing for the first few presses and Enter could leave two items with the same number. While Quoll is still reading a long item or list, a key can still do nothing, or Enter can still leave a duplicate number.
+- In long documents, list Tab, Shift-Tab and Enter no longer wait for Quoll to read to the end of the file, so they can take effect on the first press. If Quoll can't yet confirm an edit is safe, the key may still do nothing, and Enter in a numbered list may not renumber the items after it.
 - In a quote, the `> ` before a heading's `---` underline now hides along with the other quote markers instead of staying visible.
 
 ### Changed
 
-- Typing is faster in long documents, most noticeably further down the file. In our 1 MB test file, the median time per keystroke halfway down dropped from tens of milliseconds to about 3–4 ms.
+- Typing in long documents is faster while Quoll is still reading the file. In a development benchmark on a 1 MB file, the median editor update per keystroke dropped from tens of milliseconds to about 3–4 ms.
 
 ## 0.1.98 — 2026-12-11
 
