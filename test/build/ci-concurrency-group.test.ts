@@ -138,10 +138,13 @@ function evaluateExpression(expr: string, github: GithubContext): Value {
   return value;
 }
 
+// Returns the group's identity, not its display string: Actions matches
+// concurrency group names case-insensitively, so two keys that differ only in
+// case are the same group and must compare equal here.
 function evaluateGroup(template: string, github: GithubContext): string {
-  return template.replace(/\$\{\{(.*?)\}\}/g, (_match, expr: string) =>
-    String(evaluateExpression(expr, github))
-  );
+  return template
+    .replace(/\$\{\{(.*?)\}\}/g, (_match, expr: string) => String(evaluateExpression(expr, github)))
+    .toLowerCase();
 }
 
 const MAIN = "refs/heads/main";
@@ -188,6 +191,13 @@ describe("ci.yml concurrency group test helpers", () => {
 
   it("compares strings case-insensitively, as Actions does", () => {
     const group = `ci-${expr("github.ref != 'refs/heads/Main' && github.ref == 'refs/heads/main' && github.sha || github.ref")}`;
+    const a = evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) });
+    const b = evaluateGroup(group, { ref: MAIN, sha: "b".repeat(40) });
+    expect(a).toBe(b);
+  });
+
+  it("treats group names that differ only in case as the same group, as Actions does", () => {
+    const group = `ci-${expr(`github.sha == '${"a".repeat(40)}' && 'Main' || 'main'`)}`;
     const a = evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) });
     const b = evaluateGroup(group, { ref: MAIN, sha: "b".repeat(40) });
     expect(a).toBe(b);
