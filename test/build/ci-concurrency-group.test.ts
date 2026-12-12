@@ -36,13 +36,15 @@ const raw = readFileSync(fileURLToPath(new URL(`../../${workflowPath}`, import.m
 //   - the value starts with an ASCII letter or digit, contains only printable
 //     ASCII except `#` and `:`, and does not end in a space
 //   - the only other non-comment line allowed in the block is at most one
-//     one-line `cancel-in-progress:` at the same indent (no other or duplicate
+//     one-line `cancel-in-progress:` at the same indent whose value is `true`,
+//     `false` or one complete `${{ … }}` (no other or duplicate
 //     keys, no quoted keys, no continuation lines)
 // A valid but unusual spelling (a trailing comment, a quoted value, a leading
 // `-`) also throws. Rewrite the key in the accepted shape or extend this
 // reader; never loosen it into guessing.
 const GROUP_LINE = /^( +)group: ([A-Za-z0-9][ -~]*)$/;
-const CANCEL_LINE = /^( +)cancel-in-progress: [A-Za-z0-9$][ -~]*$/;
+// The cancellation value must be a boolean literal or one complete `${{ … }}`.
+const CANCEL_LINE = /^( +)cancel-in-progress: (true|false|\$\{\{[ -z|~]*\}\})$/;
 
 function concurrencyGroup(yaml: string): string {
   const lines = yaml.split("\n");
@@ -289,6 +291,14 @@ describe("ci.yml concurrency group test helpers", () => {
     expect(() => evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) })).toThrow(
       /outside complete expressions/
     );
+  });
+
+  it("rejects a cancel-in-progress value that is not a boolean or one complete expression", () => {
+    const key = `ci-${expr("github.ref")}`;
+    for (const value of [`\${{ github.ref != 'refs/heads/main'`, "yes", `${expr("true")} x`]) {
+      const yaml = `concurrency:\n  group: ${key}\n  cancel-in-progress: ${value}\n`;
+      expect(() => concurrencyGroup(yaml), value).toThrow(/accepted shape/);
+    }
   });
 
   it("rejects a duplicate cancel-in-progress line", () => {
