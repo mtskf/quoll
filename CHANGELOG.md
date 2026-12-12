@@ -6,7 +6,8 @@ All notable changes to Quoll are documented here.
 
 ### Fixed
 
-- In long documents, Tab, Shift-Tab and Enter in a list now take effect on the first press once Quoll has read past the end of that list. Tab used to do nothing for the first few presses, and Enter in a numbered list could leave two items with the same number. A list that runs past the part of the file Quoll has read so far still behaves as before.
+- In long documents, list keys no longer wait for Quoll to read to the end of the file. Enter in a bulleted list always works on the first press. Tab and Shift-Tab work on the first press once Quoll has read enough of the list to move the item, and Enter in a numbered list renumbers the items after it once Quoll has read the whole list. Before, Tab could do nothing for the first few presses and Enter could leave two items with the same number; while Quoll is still reading a list, that can still happen.
+- In a quote, the `> ` before a heading's `---` underline now hides along with the other quote markers instead of staying visible.
 
 ### Changed
 
