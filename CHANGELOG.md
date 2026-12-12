@@ -6,7 +6,7 @@ All notable changes to Quoll are documented here.
 
 ### Fixed
 
-- In long documents, list Tab, Shift-Tab and Enter no longer wait for Quoll to read to the end of the file, so they can take effect on the first press. If Quoll can't yet confirm an edit is safe, the key may still do nothing, and Enter in a numbered list may not renumber the items after it.
+- In long documents, list Tab, Shift-Tab and Enter can now take effect on the first press without waiting for Quoll to read the whole file. If Quoll can't yet confirm an edit is safe, the key may still do nothing, and Enter in a numbered list may not renumber the items after it.
 - In a quote, the `> ` before a heading's `---` underline now hides along with the other quote markers instead of staying visible.
 
 ### Changed
