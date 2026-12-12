@@ -22,7 +22,7 @@
 // frontier). Nothing here reads the wall clock, so a seed replays exactly and the
 // non-vacuity counters are stable under load.
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import { Compartment, EditorState, type Extension, type Transaction } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, Text, type Transaction } from "@codemirror/state";
 import { describe, expect, it, vi } from "vitest";
 import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/callout-marker-conceal.js";
 import {
@@ -30,16 +30,24 @@ import {
   fencedCodeCollapseFieldFullRecompute,
 } from "../../src/webview/cm/fenced-code/fenced-code-collapse.js";
 import { setFencedCollapseEffect } from "../../src/webview/cm/fenced-code/fenced-code-collapse-state.js";
-import { quollFolding } from "../../src/webview/cm/fold/index.js";
+import {
+  headingFoldGutterLineClass,
+  headingRhythmFoldGutterLineClass,
+  listFoldGutterLineClass,
+  quollFolding,
+} from "../../src/webview/cm/fold/index.js";
 import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import {
-  expandToEnclosingBlock,
   requiresFullBoundedRebuild,
   touchesStructuralReparse,
 } from "../../src/webview/cm/structural-guard.js";
 import { tableBlockField } from "../../src/webview/cm/table/table-field.js";
-import { boundedFieldSnapshot, fencedMismatches } from "./helpers/bounded-field-snapshot.js";
+import {
+  boundedFieldSnapshot,
+  fencedMismatches,
+  serializeGutter,
+} from "./helpers/bounded-field-snapshot.js";
 import { FROZEN, type ParseClock, withParseClock } from "./helpers/parse-clock.js";
 import { settledState } from "./helpers/settled-state.js";
 
@@ -55,9 +63,9 @@ const FIELDS: Extension[] = [
 /** `CodeMirror`'s init stop in a bare EditorState: `min(3000, doc.length)`. */
 const INIT_STOP = 3000;
 
-function makeState(doc: string, fields: Compartment): EditorState {
+function makeState(doc: string, fields: Compartment, extensions: Extension = FIELDS): EditorState {
   return withParseClock(FROZEN, () =>
-    EditorState.create({ doc, extensions: [quollMarkdownLanguage(), fields.of(FIELDS)] })
+    EditorState.create({ doc, extensions: [quollMarkdownLanguage(), fields.of(extensions)] })
   );
 }
 
@@ -81,16 +89,24 @@ function frontiers(tr: Transaction): Frontiers {
   return { old, mapped: tr.changes.mapPos(old), next: syntaxTree(tr.state).length };
 }
 
-/** Compares `state`'s bounded fields with fields re-created over the same snapshot, plus
- *  the fenced history check. Returns a failure description, or null. */
-function compareWithRecreated(state: EditorState, fields: Compartment): string | null {
-  const oracle = withParseClock(
+function recreateFields(
+  state: EditorState,
+  fields: Compartment,
+  extensions: Extension = FIELDS
+): EditorState {
+  return withParseClock(
     FROZEN,
     () =>
       state
         .update({ effects: fields.reconfigure([]) })
-        .state.update({ effects: fields.reconfigure(FIELDS) }).state
+        .state.update({ effects: fields.reconfigure(extensions) }).state
   );
+}
+
+/** Compares `state`'s bounded fields with fields re-created over the same snapshot, plus
+ *  the fenced history check. Returns a failure description, or null. */
+function compareWithRecreated(state: EditorState, fields: Compartment): string | null {
+  const oracle = recreateFields(state, fields);
   if (syntaxTree(oracle) !== syntaxTree(state)) {
     return "re-created oracle does not hold the same tree object (CodeMirror re-parsed)";
   }
@@ -246,7 +262,7 @@ const PLACEMENTS: Array<[string, (from: number, to: number) => number]> = [
 ];
 
 function blankFreeHeadings(count: number): string {
-  return `First prose line\n${"## h\n".repeat(count)}`;
+  return `First prose line\n${"## h\n".repeat(count)}Final prose line`;
 }
 
 describe("mapped-frontier admission — geometry", () => {
@@ -292,33 +308,6 @@ describe("mapped-frontier admission — geometry", () => {
     }
   });
 
-  it("bounds block expansion independently of a blank-free ATX suffix", () => {
-    function inspect(count: number) {
-      const state = withParseClock(FROZEN, () =>
-        EditorState.create({ doc: blankFreeHeadings(count), extensions: [quollMarkdownLanguage()] })
-      );
-      const frontier = syntaxTree(state).length;
-      expect(frontier).toBeGreaterThan(0);
-      expect(frontier).toBeLessThan(state.doc.length);
-      const frontierLine = state.doc.lineAt(frontier);
-      const unseenLine = state.doc.line(frontierLine.number + 2);
-      expect(expandToEnclosingBlock(state, unseenLine.from, unseenLine.from + 1, frontier).to).toBe(
-        unseenLine.to
-      );
-      const lineAt = vi.spyOn(state.doc, "lineAt");
-      try {
-        const interval = expandToEnclosingBlock(state, 5, 6, frontier);
-        expect(interval).toEqual({ from: 0, to: frontierLine.to });
-        expect(lineAt.mock.calls.length).toBeLessThanOrEqual(frontierLine.number + 1);
-        return { frontier, to: interval.to, linesInspected: lineAt.mock.calls.length };
-      } finally {
-        lineAt.mockRestore();
-      }
-    }
-
-    expect(inspect(8000)).toEqual(inspect(4000));
-  });
-
   it("matches a full rebuild when the frontier stops inside a blank-free ATX run", () => {
     const fields = new Compartment();
     const state = makeState(blankFreeHeadings(4000), fields);
@@ -349,6 +338,70 @@ describe("mapped-frontier admission — geometry", () => {
     expect(touchesStructuralReparse(tr)).toBe(false);
     expect(compareWithRecreated(tr.state, fields)).toBeNull();
     expect(requiresFullBoundedRebuild(tr)).toBe(false);
+  });
+});
+
+const FOLD_GUTTER_FIELDS = [
+  headingFoldGutterLineClass,
+  listFoldGutterLineClass,
+  headingRhythmFoldGutterLineClass,
+];
+
+describe.each([
+  {
+    consumer: "fold gutters",
+    extensions: FOLD_GUTTER_FIELDS,
+    snapshot: (state: EditorState) =>
+      FOLD_GUTTER_FIELDS.map((field) => serializeGutter(state.field(field))),
+  },
+  {
+    consumer: "callout concealment",
+    extensions: calloutMarkerConcealField,
+    snapshot: (state: EditorState) => {
+      const { records, markers, zones } = state.field(calloutMarkerConcealField);
+      return { records, markers, zones };
+    },
+  },
+])("mapped-frontier line reads — $consumer", ({ extensions, snapshot }) => {
+  it.each([
+    { edit: "first prose line above the frontier", pastFrontier: false },
+    { edit: "final prose line past the frontier", pastFrontier: true },
+  ])("bounds the update on the $edit", ({ pastFrontier }) => {
+    function inspect(count: number) {
+      const fields = new Compartment();
+      const run = blankFreeHeadings(count);
+      // Give the tail edit a parsed callout to retain before the blank-free run.
+      const doc = pastFrontier ? `> [!NOTE]\n> Parsed callout body.\n\n${run}` : run;
+      const state = makeState(doc, fields, extensions);
+      const frontier = syntaxTree(state).length;
+      const lastLine = state.doc.line(state.doc.lines);
+      expect(lastLine.from).toBeGreaterThan(frontier);
+      expect(state.doc.lineAt(frontier).text).toBe("## h");
+      const at = (pastFrontier ? lastLine.from : 0) + 5;
+
+      // Multi-chunk docs are TextNodes, which inherit lineAt from Text. This
+      // counts position-based line reads on both doc versions during the update.
+      let tr: Transaction;
+      let lineReads: number;
+      const lineAt = vi.spyOn(Text.prototype, "lineAt");
+      try {
+        tr = under(FROZEN, () => state.update({ changes: { from: at, insert: "x" } }));
+        lineReads = lineAt.mock.calls.length;
+      } finally {
+        lineAt.mockRestore();
+      }
+
+      const f = frontiers(tr);
+      expect(f.next).toBe(f.mapped);
+      expect(f.next).toBeLessThan(tr.state.doc.length);
+      expect(requiresFullBoundedRebuild(tr)).toBe(false);
+      const oracle = recreateFields(tr.state, fields, extensions);
+      expect(syntaxTree(oracle)).toBe(syntaxTree(tr.state));
+      expect(snapshot(tr.state)).toEqual(snapshot(oracle));
+      return { frontier, lineReads };
+    }
+
+    expect(inspect(8000)).toEqual(inspect(4000));
   });
 });
 

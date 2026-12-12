@@ -427,11 +427,13 @@ export function frontierIncomplete(tr: Transaction): boolean {
  *  blocks (which would resurrect the whole-doc cost this bounding removes). Reads
  *  post-edit `state`, so a merged/split block is measured at its new extent (a
  *  deleted blank line makes two former blocks one contiguous run the walk spans).
- *  Fold and callout cap the downward walk at the line containing the published
- *  tree end. Their records come from that tree, and mapped-frontier admission
- *  means the kept records cover the same prefix after mapping. The changed end's
- *  line is always included, even for edits past the cap. Inline formatting uses
- *  the full text run to decide how far to advance the parser. */
+ *  Fold and callout cap both walks at the line containing the published tree end.
+ *  Their collectors walk the published tree, and mapped-frontier admission keeps
+ *  record coverage within the same mapped prefix. For edits beyond the cap, start
+ *  the up-walk at the published edge so it can still include the boundary block
+ *  without reading the intervening unparsed lines. The interval still includes
+ *  the changed end's line. Inline formatting uses the full text run to decide
+ *  how far to advance the parser. */
 export function expandToEnclosingBlock(
   state: EditorState,
   from: number,
@@ -440,7 +442,7 @@ export function expandToEnclosingBlock(
 ): Interval {
   const doc = state.doc;
   const len = doc.length;
-  let top = doc.lineAt(Math.max(0, Math.min(from, len)));
+  let top = doc.lineAt(Math.max(0, Math.min(from, scanTo, len)));
   while (top.from > 0) {
     const prev = doc.lineAt(top.from - 1);
     if (isBlankLine(prev.text)) {
