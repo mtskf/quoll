@@ -25,10 +25,22 @@ import { describe, expect, it } from "vitest";
 const workflowPath = ".github/workflows/ci.yml";
 const raw = readFileSync(fileURLToPath(new URL(`../../${workflowPath}`, import.meta.url)), "utf8");
 
-// Read the `group:` value inside the top-level `concurrency:` block. Only a
-// single-line plain scalar is accepted: a continuation line, a block scalar
-// (`|` / `>`) or a quoted value would make the string GitHub evaluates differ
-// from the one this test evaluates, so those throw instead of being misread.
+// Read the `group:` value inside the top-level `concurrency:` block.
+//
+// This is deliberately NOT a YAML parser. It accepts one narrow line shape and
+// throws on everything else (fail closed), so no YAML subtlety (scalar styles,
+// indicators, comments, Unicode whitespace, continuation lines) can make the
+// test evaluate a different string than GitHub does. The accepted shape:
+//   - `concurrency:` at column 0, and inside it exactly one `group:` line
+//   - indented with ASCII spaces, then `group:`, one ASCII space, the value
+//   - the value starts with an ASCII letter or digit, contains only printable
+//     ASCII except `#` and `:`, and does not end in a space
+//   - no deeper-indented line follows (no continuation)
+// A valid but unusual spelling (a trailing comment, a quoted value, a leading
+// `-`) also throws. Rewrite the key in the accepted shape or extend this
+// reader; never loosen it into guessing.
+const GROUP_LINE = /^( +)group: ([A-Za-z0-9][ -~]*)$/;
+
 function concurrencyGroup(yaml: string): string {
   const lines = yaml.split("\n");
   const start = lines.indexOf("concurrency:");
@@ -38,34 +50,22 @@ function concurrencyGroup(yaml: string): string {
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^\S/.test(line));
   const block = end === -1 ? rest : rest.slice(0, end);
-  const groupIndex = block.findIndex((line) => /^\s+group:/.test(line));
-  if (groupIndex === -1) {
-    throw new Error(`concurrency.group not found in ${workflowPath}`);
+  const groupIndexes = block.flatMap((line, i) => (/^\s*group\s*:/.test(line) ? [i] : []));
+  if (groupIndexes.length !== 1) {
+    throw new Error(`expected exactly one concurrency.group line in ${workflowPath}`);
   }
-  const groupLine = block[groupIndex];
-  const indent = groupLine.length - groupLine.trimStart().length;
+  const groupIndex = groupIndexes[0];
+  const match = GROUP_LINE.exec(block[groupIndex]);
+  const value = match?.[2];
+  if (match === null || value === undefined || /[#:]/.test(value) || value.endsWith(" ")) {
+    throw new Error(`concurrency.group is outside the accepted shape: ${block[groupIndex]}`);
+  }
+  const indent = match[1].length;
   const following = block
     .slice(groupIndex + 1)
-    .find((line) => line.trim() !== "" && !line.trim().startsWith("#"));
-  if (following !== undefined && following.length - following.trimStart().length > indent) {
-    throw new Error(`concurrency.group must be a single-line scalar: ${following.trim()}`);
-  }
-  const value = groupLine
-    .replace(/^\s+group:\s*/, "")
-    .replace(/\s+#.*$/, "")
-    .trimEnd();
-  // Follows YAML 1.2 plain-scalar rules (§7.3.3): the value may not start with
-  // a flow/quote/anchor/tag/block/directive/reserved indicator, may start with
-  // `-` / `?` / `:` only when a non-space follows, and may not contain a `: `
-  // or end in `:` (that makes it a mapping). Anything else here is not the
-  // plain string the evaluator models.
-  if (
-    value === "" ||
-    /^[,[\]{}#&*!|>'"%@`]/.test(value) ||
-    /^[-?:](\s|$)/.test(value) ||
-    /:(\s|$)/.test(value)
-  ) {
-    throw new Error(`concurrency.group must be an unquoted single-line scalar: ${value}`);
+    .find((line) => line.trim() !== "" && !/^ *#/.test(line));
+  if (following !== undefined && /^ */.exec(following)?.[0].length !== indent) {
+    throw new Error(`concurrency.group must be a single line: ${following}`);
   }
   return value;
 }
@@ -201,36 +201,53 @@ describe("ci.yml concurrency group test helpers", () => {
   const workflow = (group: string): string =>
     `concurrency:\n${group}\n  cancel-in-progress: true\n`;
 
-  it("rejects a group value continued on the next line", () => {
-    const yaml = workflow(`  group: ci-${expr("github.ref")}\n    -${expr("github.sha")}`);
-    expect(() => concurrencyGroup(yaml)).toThrow(/single-line scalar/);
+  it("returns a value in the accepted shape verbatim", () => {
+    const key = `ci-${expr("github.ref == 'refs/heads/main' && github.sha || github.ref")}`;
+    expect(concurrencyGroup(workflow(`  group: ${key}`))).toBe(key);
   });
 
-  it("rejects every non-plain scalar by its style, not only by a continuation line", () => {
+  it("rejects a group value continued on the next line", () => {
+    const yaml = workflow(`  group: ci-${expr("github.ref")}\n    -${expr("github.sha")}`);
+    expect(() => concurrencyGroup(yaml)).toThrow(/single line/);
+  });
+
+  it("fails closed on every line outside the accepted shape", () => {
     const key = `ci-${expr("github.ref")}`;
-    for (const value of [
-      ">-",
-      "|",
-      `'${key}'`,
-      `"${key}"`,
-      `["${key}"]`,
-      `{ k: ${key} }`,
-      `&anchor ${key}`,
-      `!!str ${key}`,
-      `- ${key}`,
-      `k: ${key}`,
-      `${key}:`,
+    for (const line of [
+      `  group: >-`,
+      `  group: |`,
+      `  group: '${key}'`,
+      `  group: "${key}"`,
+      `  group: ["${key}"]`,
+      `  group: { k: ${key} }`,
+      `  group: &anchor ${key}`,
+      `  group: !!str ${key}`,
+      `  group: - ${key}`,
+      `  group: -${key}`,
+      `  group: :${key}`,
+      `  group: k: ${key}`,
+      `  group: ${key}:`,
+      `  group: ${key} # comment`,
+      `  group: ${key} `,
+      `  group: ${key}\u00a0`,
+      `  group: ${key}\u00a0#${expr("github.sha")}`,
+      `  group:${key}`,
+      `  group:  ${key}`,
+      `\tgroup: ${key}`,
+      `  group: ${key}\r`,
+      `  group:`,
     ]) {
-      expect(() => concurrencyGroup(workflow(`  group: ${value}`))).toThrow(
-        /unquoted single-line scalar/
+      expect(() => concurrencyGroup(workflow(line)), JSON.stringify(line)).toThrow(
+        /accepted shape/
       );
     }
   });
 
-  it("accepts a plain scalar that merely starts with -, ? or : followed by a non-space", () => {
-    for (const value of [`-ci-${expr("github.ref")}`, `?ci-${expr("github.ref")}`]) {
-      expect(concurrencyGroup(workflow(`  group: ${value}`))).toBe(value);
-    }
+  it("rejects a second group line", () => {
+    const key = `ci-${expr("github.ref")}`;
+    expect(() => concurrencyGroup(workflow(`  group: ${key}\n  group: ${key}`))).toThrow(
+      /exactly one/
+    );
   });
 
   it("refuses mixed-type comparisons instead of misjudging Actions' number coercion", () => {
