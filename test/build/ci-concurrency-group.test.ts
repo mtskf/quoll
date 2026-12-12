@@ -35,9 +35,9 @@ const raw = readFileSync(fileURLToPath(new URL(`../../${workflowPath}`, import.m
 //   - indented with ASCII spaces, then `group:`, one ASCII space, the value
 //   - the value starts with an ASCII letter or digit, contains only printable
 //     ASCII except `#` and `:`, and does not end in a space
-//   - every other non-comment line in the block is a one-line
-//     `cancel-in-progress:` at the same indent (no other keys, no quoted keys,
-//     no continuation lines)
+//   - the only other non-comment line allowed in the block is at most one
+//     one-line `cancel-in-progress:` at the same indent (no other or duplicate
+//     keys, no quoted keys, no continuation lines)
 // A valid but unusual spelling (a trailing comment, a quoted value, a leading
 // `-`) also throws. Rewrite the key in the accepted shape or extend this
 // reader; never loosen it into guessing.
@@ -60,6 +60,7 @@ function concurrencyGroup(yaml: string): string {
   // `group:`-looking line inside another value.
   const content = block.filter((line) => line.trim() !== "" && !/^ *#/.test(line));
   const groupValues: string[] = [];
+  let cancelLines = 0;
   const indents = new Set<number>();
   for (const line of content) {
     const group = GROUP_LINE.exec(line);
@@ -72,6 +73,7 @@ function concurrencyGroup(yaml: string): string {
       groupValues.push(value);
       indents.add(group[1].length);
     } else if (other !== null) {
+      cancelLines++;
       indents.add(other[1].length);
     } else if (indents.size === 1 && /^ */.exec(line)?.[0].length !== [...indents][0]) {
       throw new Error(`concurrency.group must be a single line: ${line}`);
@@ -81,6 +83,9 @@ function concurrencyGroup(yaml: string): string {
   }
   if (indents.size > 1) {
     throw new Error(`concurrency keys must share one indent in ${workflowPath}`);
+  }
+  if (cancelLines > 1) {
+    throw new Error(`expected at most one concurrency.cancel-in-progress line in ${workflowPath}`);
   }
   if (groupValues.length !== 1) {
     throw new Error(`expected exactly one concurrency.group line in ${workflowPath}`);
@@ -284,6 +289,12 @@ describe("ci.yml concurrency group test helpers", () => {
     expect(() => evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) })).toThrow(
       /outside complete expressions/
     );
+  });
+
+  it("rejects a duplicate cancel-in-progress line", () => {
+    const key = `ci-${expr("github.ref")}`;
+    const yaml = `concurrency:\n  group: ${key}\n  cancel-in-progress: false\n  cancel-in-progress: true\n`;
+    expect(() => concurrencyGroup(yaml)).toThrow(/at most one/);
   });
 
   it("rejects a second group line", () => {
