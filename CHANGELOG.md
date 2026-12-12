@@ -2,6 +2,16 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.99 — 2026-12-12
+
+### Fixed
+
+- In long documents, Tab, Shift-Tab and Enter in a list now take effect on the first press. Tab used to do nothing for the first few presses, and Enter in a numbered list could leave two items with the same number.
+
+### Changed
+
+- Typing is faster in long documents, most noticeably further down the file. In a 1 MB file, each keystroke halfway down now takes a few milliseconds instead of tens.
+
 ## 0.1.98 — 2026-12-11
 
 ### Fixed
