@@ -107,9 +107,13 @@ function releaseGates(yaml: string) {
   }
 
   const job = buildJob(yaml);
+  if (job.some((line) => /^ {4}(?:defaults|"defaults"|'defaults')\s*:/.test(line))) {
+    throw new Error(`build job defaults in ${workflowPath}: revisit the test's shell flags`);
+  }
+
   // Count every step so an unnamed step also breaks adjacency to checkout.
   const steps = job.flatMap((line, index) =>
-    /^ {6}- /.test(line) ? [{ entry: line.trim(), index }] : []
+    /^ {6}-(?: |$)/.test(line) ? [{ entry: line.trim(), index }] : []
   );
   const checkout = steps.findIndex(({ entry }) => /^- uses: actions\/checkout@/.test(entry));
   const reachability = steps.findIndex(({ entry }) => entry === `- name: ${REACHABILITY_STEP}`);
@@ -184,7 +188,8 @@ describe("publish.yml release gates", () => {
     onMain = commit("release");
     git(origin, "tag", `v${VERSION}`, onMain);
     git(origin, "tag", MISMATCH_TAG, onMain);
-    commit("after release");
+    // Reading main's tip would reject the valid tag and accept the mismatch.
+    commit("after release", MISMATCH_TAG.slice(1));
     git(origin, "checkout", "--quiet", "-b", "feature", onMain);
     offMain = commit("unreviewed", OFF_MAIN_VERSION);
     git(origin, "tag", `v${OFF_MAIN_VERSION}`, offMain);
