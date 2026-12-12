@@ -1,0 +1,151 @@
+// Pins the concurrency contract of ci.yml.
+//
+// GitHub keeps at most ONE pending run per concurrency group: when a newer run
+// queues into a group that already has a pending one, the older pending run is
+// cancelled — `cancel-in-progress: false` protects only the run that is already
+// executing. So with one group for every push to main, three quick merges
+// (A running, B pending, C arrives) silently cancel B and B's commit never gets
+// a finished check, which breaks bisects and reverts.
+//
+// The contract therefore lives in the group key itself:
+//  1. main: one group per commit, so no main run can ever supersede another.
+//  2. PRs: one group per ref, so a new push to the same PR replaces the old run.
+//
+// The group expression is evaluated against sample `github` contexts rather
+// than matched as text, so any equivalent spelling of the key passes and any
+// key that merges main commits (e.g. plain `github.ref`) fails.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const workflowPath = ".github/workflows/ci.yml";
+const raw = readFileSync(fileURLToPath(new URL(`../../${workflowPath}`, import.meta.url)), "utf8");
+
+// Read the `group:` line inside the top-level `concurrency:` block.
+function concurrencyGroup(yaml: string): string {
+  const lines = yaml.split("\n");
+  const start = lines.indexOf("concurrency:");
+  if (start === -1) {
+    throw new Error(`top-level concurrency block not found in ${workflowPath}`);
+  }
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => /^\S/.test(line));
+  const block = end === -1 ? rest : rest.slice(0, end);
+  const groupLine = block.find((line) => /^\s+group:/.test(line));
+  if (groupLine === undefined) {
+    throw new Error(`concurrency.group not found in ${workflowPath}`);
+  }
+  return groupLine.replace(/^\s+group:\s*/, "").replace(/\s+#.*$/, "");
+}
+
+interface GithubContext {
+  ref: string;
+  sha: string;
+}
+
+// Evaluate a group template the way Actions would, for the subset of the
+// expression language a group key needs: string literals, `github.ref` /
+// `github.sha`, `==` / `!=`, `&&` / `||` (which return an operand, not a
+// boolean) and parentheses. Anything else throws instead of being misread.
+type Value = string | boolean;
+
+function evaluateExpression(expr: string, github: GithubContext): Value {
+  const tokens = expr.match(/'[^']*'|[A-Za-z_][\w.]*|==|!=|&&|\|\||[()]|\S/g) ?? [];
+  let pos = 0;
+  const peek = (): string | undefined => tokens[pos];
+  const next = (): string => {
+    const token = tokens[pos++];
+    if (token === undefined) {
+      throw new Error(`unexpected end of concurrency group expression: ${expr}`);
+    }
+    return token;
+  };
+  const truthy = (value: Value): boolean => value !== "" && value !== false;
+
+  const primary = (): Value => {
+    const token = next();
+    if (token === "(") {
+      const value = or();
+      if (next() !== ")") {
+        throw new Error(`unbalanced parentheses in: ${expr}`);
+      }
+      return value;
+    }
+    if (/^'[^']*'$/.test(token)) {
+      return token.slice(1, -1);
+    }
+    if (token === "github.ref") {
+      return github.ref;
+    }
+    if (token === "github.sha") {
+      return github.sha;
+    }
+    throw new Error(`unsupported token in concurrency group expression: ${token}`);
+  };
+  const comparison = (): Value => {
+    const left = primary();
+    const op = peek();
+    if (op === "==" || op === "!=") {
+      pos++;
+      const right = primary();
+      return op === "==" ? left === right : left !== right;
+    }
+    return left;
+  };
+  const and = (): Value => {
+    let value = comparison();
+    while (peek() === "&&") {
+      pos++;
+      const right = comparison();
+      value = truthy(value) ? right : value;
+    }
+    return value;
+  };
+  const or = (): Value => {
+    let value = and();
+    while (peek() === "||") {
+      pos++;
+      const right = and();
+      value = truthy(value) ? value : right;
+    }
+    return value;
+  };
+
+  const value = or();
+  if (pos !== tokens.length) {
+    throw new Error(`trailing tokens in concurrency group expression: ${expr}`);
+  }
+  return value;
+}
+
+function evaluateGroup(template: string, github: GithubContext): string {
+  return template.replace(/\$\{\{(.*?)\}\}/g, (_match, expr: string) =>
+    String(evaluateExpression(expr, github))
+  );
+}
+
+const MAIN = "refs/heads/main";
+const PR = "refs/pull/42/merge";
+
+describe("ci.yml concurrency group", () => {
+  const group = concurrencyGroup(raw);
+
+  it("gives every main commit its own group, so no main run supersedes another", () => {
+    const a = evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) });
+    const b = evaluateGroup(group, { ref: MAIN, sha: "b".repeat(40) });
+    expect(a).not.toBe(b);
+  });
+
+  it("puts every update of the same PR ref in one group, so a new push replaces the old run", () => {
+    const first = evaluateGroup(group, { ref: PR, sha: "a".repeat(40) });
+    const second = evaluateGroup(group, { ref: PR, sha: "b".repeat(40) });
+    expect(first).toBe(second);
+  });
+
+  it("keeps different PR refs and main in separate groups", () => {
+    const pr = evaluateGroup(group, { ref: PR, sha: "a".repeat(40) });
+    const otherPr = evaluateGroup(group, { ref: "refs/pull/43/merge", sha: "a".repeat(40) });
+    const main = evaluateGroup(group, { ref: MAIN, sha: "a".repeat(40) });
+    expect(new Set([pr, otherPr, main]).size).toBe(3);
+  });
+});
