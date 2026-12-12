@@ -24,12 +24,20 @@ import {
 import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
 
 let eofRequests = 0;
+/** Requests that reach past the probe's line (the bounded and EOF ones). */
+let farRequests = 0;
+/** When set, every request past `missPast` misses too. */
+let missPast: number | null = null;
 
 vi.mock("@codemirror/language", async (importOriginal) => {
   const orig = await importOriginal<typeof Language>();
   return {
     ...orig,
     ensureSyntaxTree: (state: EditorState, upto: number, _timeout?: number) => {
+      if (missPast !== null && upto > missPast) {
+        farRequests++;
+        return null;
+      }
       if (upto >= state.doc.length) {
         eofRequests++;
         return null;
@@ -41,6 +49,8 @@ vi.mock("@codemirror/language", async (importOriginal) => {
 
 beforeEach(() => {
   eofRequests = 0;
+  farRequests = 0;
+  missPast = null;
 });
 
 afterEach(() => {
@@ -118,6 +128,19 @@ describe("list keys on a list closed before the parse frontier", () => {
     const out = run(doc, lineEnd(doc, 2), continueListOnEnter);
     expect(out.treeShort).toBe(true);
     expect(out.doc).toBe(`1. a\n   1. x\n   2. \n   3. y\n\n   p\n${longOuter}2. b\n\n${TAIL}`);
+    expect(eofRequests).toBe(0);
+  });
+
+  it("uses the state's own tree when it already proves the run, with no request", () => {
+    // The initial parse holds the list and the paragraph after it; a request
+    // past the caret line would miss, so only the tree in hand can serve.
+    const doc = `1. a\n2. b\n3. c\n\npara\n\n${TAIL}`;
+    missPast = lineEnd(doc, 2);
+    const out = run(doc, lineEnd(doc, 2), indentListItem);
+    expect(out.treeShort).toBe(true);
+    expect(out.doc).toBe(`1. a\n   1. b\n2. c\n\npara\n\n${TAIL}`);
+    expect(farRequests).toBe(0);
+    expect(eofRequests).toBe(0);
   });
 });
 
@@ -144,7 +167,16 @@ describe("list keys on a list that runs into the parse frontier", () => {
     const out = run(doc, lineEnd(doc, 1), continueListOnEnter);
     expect(out.treeShort).toBe(true);
     // The item itself is closed (its sibling follows), so the insert lands; the
-    // run's tail is unproven, so nothing is renumbered.
+    // run's tail is unproven, so nothing is renumbered. One EOF request.
     expect(out.doc).toBe(`1. item 1\n2. \n${doc.slice(lineEnd(doc, 1) + 1)}`);
+    expect(eofRequests).toBe(1);
+  });
+
+  it("bullet Enter needs only the item, so it inserts with no EOF request", () => {
+    const bullets = `${"- item\n".repeat(3000)}\n${TAIL}`;
+    const out = run(bullets, lineEnd(bullets, 1), continueListOnEnter);
+    expect(out.treeShort).toBe(true);
+    expect(out.doc).toBe(`- item\n- \n${bullets.slice(lineEnd(bullets, 1) + 1)}`);
+    expect(eofRequests).toBe(0);
   });
 });

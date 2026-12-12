@@ -34,7 +34,7 @@
  * `list-indent-plan.ts`, leaving the primitives here.
  */
 
-import { ensureSyntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import {
   type ChangeSpec,
   countColumn,
@@ -801,31 +801,45 @@ export function warnBudgetMiss(where: string, state: EditorState): void {
   }
 }
 
+/** A `ListItem` from a tree that holds the item completely; `scopeClosed`
+ *  says whether it also holds all of the caller's `scope`. */
+export interface ClosedItem {
+  item: SyntaxNode;
+  scopeClosed: boolean;
+}
+
 /** The innermost `ListItem` at `probe`, from a tree that holds all of
  *  `scope(item)` — the part of the list the caller reads (the item's own lines,
- *  its run's siblings, the destination run). Null when no such tree is had
- *  within budget (fail-closed, retryable) or `probe` is not inside a list item.
+ *  its run's siblings, the destination run) — with `scopeClosed: true`. When no
+ *  such tree is had within budget but one held the item itself, that item with
+ *  `scopeClosed: false` (Enter can still shift the item's own lines). Null when
+ *  neither (fail-closed, retryable) or `probe` is not inside a list item.
  *
- *  Proof that the tree holds a node completely: the tree reaches EOF, or the
+ *  Proof that a tree holds a node completely: the tree reaches EOF, or the
  *  node or one of its ancestors has a next sibling there. The parser only
  *  starts a block after the line that ended the blocks before it, and a closed
  *  block is final. Not proof: the node ending before the tree does — at the
  *  parse frontier the parser closes every open block, so a list that runs on
  *  past it gets `to = tree.length - 1` and looks complete.
  *
- *  Requests a tree through the line within CLOSURE_LOOKAHEAD past the probe's
- *  line first (on a large document usually already parsed, so no wait), and
- *  only when that tree proves nothing, the EOF parse (skipped with
- *  `eofFallback: false`, for a caller whose EOF request just missed). A miss of
- *  the first request returns null at once: EOF lies further still. */
+ *  Order, cheapest first, stopping at the first tree that proves the scope:
+ *  the state's current tree (no parse); a tree through the line within
+ *  CLOSURE_LOOKAHEAD past the probe's line (on a large document usually already
+ *  parsed); the EOF parse. Each key press makes at most one request of each
+ *  kind, and a miss of the bounded one skips EOF, which lies further still. */
 export function resolveClosedItem(
   state: EditorState,
   probe: number,
   scope: (item: SyntaxNode) => SyntaxNode | null,
-  where: string,
-  eofFallback = true
-): SyntaxNode | null {
+  where: string
+): ClosedItem | null {
   const len = state.doc.length;
+  // The current tree may end before the probe's line: no item there is not
+  // "not in a list", so it is only used when it proves something.
+  let best = judgeTree(syntaxTree(state), probe, scope, len);
+  if (best?.scopeClosed) {
+    return best;
+  }
   const cap = state.doc.lineAt(probe).to + CLOSURE_LOOKAHEAD;
   const last = state.doc.lineAt(Math.min(cap, len));
   // The last complete line end within the cap, never EOF itself.
@@ -834,22 +848,41 @@ export function resolveClosedItem(
     const near = ensureSyntaxTree(state, upto, PARSE_BUDGET);
     if (near === null) {
       warnBudgetMiss(where, state);
-      return null;
+      return best;
     }
-    const item = itemAt(near, probe);
-    if (item === null || near.length >= len || parsedPast(scope(item) ?? item)) {
-      return item;
+    if (itemAt(near, probe) === null) {
+      return null; // the probe's line is parsed and is not in a list item
     }
-  }
-  if (!eofFallback) {
-    return null;
+    best = judgeTree(near, probe, scope, len) ?? best;
+    if (best?.scopeClosed) {
+      return best;
+    }
   }
   const full = ensureSyntaxTree(state, len, PARSE_BUDGET);
   if (full === null) {
     warnBudgetMiss(where, state);
+    return best;
+  }
+  const item = itemAt(full, probe);
+  return item === null ? null : { item, scopeClosed: true };
+}
+
+/** The item at `probe` in `tree` when the tree holds it completely, and whether
+ *  it holds `scope(item)` too. Null when it does not hold the item. */
+function judgeTree(
+  tree: Tree,
+  probe: number,
+  scope: (item: SyntaxNode) => SyntaxNode | null,
+  len: number
+): ClosedItem | null {
+  const item = itemAt(tree, probe);
+  if (item === null) {
     return null;
   }
-  return itemAt(full, probe);
+  if (tree.length >= len || parsedPast(scope(item) ?? item)) {
+    return { item, scopeClosed: true };
+  }
+  return parsedPast(item) ? { item, scopeClosed: false } : null;
 }
 
 /** Whether the parser has moved past `node`: it or an ancestor has a next sibling. */
@@ -889,7 +922,8 @@ function resolveItemForPlan(
   const line = state.doc.lineAt(headPos);
   const wsLen = line.text.length - line.text.trimStart().length;
   const probe = line.text.trim() === "" ? line.from : line.from + wsLen;
-  return resolveClosedItem(state, probe, scope, where);
+  const closed = resolveClosedItem(state, probe, scope, where);
+  return closed?.scopeClosed ? closed.item : null;
 }
 
 /** The parent run's marker shape ADOPTED for the promoted item — bullet parents
@@ -1118,9 +1152,10 @@ export function planOutdentItem(state: EditorState, headPos: number): ListEditPl
   // The promoted item takes parentNumber+1, so the parent's followers shift to
   // +2, +3, …. `renumberRun(parent, parentNumber + 2)` yields that uniform +1.
   // (adopted.number === parentNumber + 1, so parentNumber + 2 === adopted.number
-  // + 1.) `renumberRun` is itself fail-closed on a 9-digit overflow / null parse
-  // (returns []), which composes here as "adopt the marker, leave the followers"
-  // — the same conservative degrade its Enter-continuation caller relies on.
+  // + 1.) `item` came from a tree that holds the destination run
+  // (`resolveItemForPlan`), so every follower is there; `renumberRun` degrades
+  // to [] only on a 9-digit overflow, composing as "adopt the marker, leave the
+  // followers".
   if (parentOrdered && adopted.kind === "ordered") {
     changes.push(...renumberRun(state, parent, adopted.number + 1));
   }
@@ -1276,8 +1311,9 @@ export function planIndentItem(state: EditorState, headPos: number): ListEditPla
   // Vacated outer run: the item leaves a gap, so its OWN following siblings must
   // renumber down by one. `renumberRun(item, item.ownNumber)` yields exactly that
   // −1 uniform shift (delta = ownNumber − (ownNumber + 1)) and touches ONLY the
-  // followers — never the item's own (already-rewritten) marker. A bullet outer
-  // run / a null-parse / a 9-digit overflow degrades to `[]` (leave the run).
+  // followers — never the item's own (already-rewritten) marker. `item` came
+  // from a tree that holds its run (`resolveItemForPlan`); a bullet outer run or a
+  // 9-digit overflow degrades to `[]` (leave the run).
   const itemShape = parseListMark(state.doc.sliceString(mark.from, mark.to));
   if (item.parent?.name === "OrderedList" && itemShape !== null && itemShape.kind === "ordered") {
     changes.push(...renumberRun(state, item, itemShape.number));

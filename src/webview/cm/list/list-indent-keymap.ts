@@ -9,8 +9,8 @@
 // (`1. `). This is not a free indent unit — a fixed "2 spaces" would leave
 // ordered lists un-nested (`1. A` + 2-space `2. B` parses as a SIBLING, not a
 // child). Both commands are THIN SHELLS: `planIndentItem` / `planOutdentItem`
-// (in list-transform.ts) own resolution (EOF-bounded), every no-op case, the
-// marker-adopt / renumber transform, and the caret; the shell just dispatches
+// (in list-transform.ts) own resolution (from a tree that holds the run), every
+// no-op case, the marker-adopt / renumber transform, and the caret; the shell just dispatches
 // the returned `ChangeSpec[]` through `view.dispatch` so the change rides the
 // normal updateListener → edit-sync → host write-lock pipeline and round-trips
 // byte-identically.
@@ -71,8 +71,9 @@ function applyShift(
 /** Tab: nest the item at the caret under its indent destination at the parent's
  *  content column, ADOPTING the destination child-run's marker (or starting a
  *  new nested run + renumbering the vacated outer run). `planIndentItem` owns
- *  resolution (EOF-bounded) and every no-op case (caret in code, non-list, first
- *  item, fail-closed parse), each a `{ kind: "noop" }` plan. */
+ *  resolution (from a tree that holds the run) and every no-op case (caret in
+ *  code, non-list, first item, run not proven complete within budget), each a
+ *  `{ kind: "noop" }` plan. */
 export const indentListItem: Command = (view) => {
   const { state } = view;
   if (state.readOnly) {
@@ -84,9 +85,10 @@ export const indentListItem: Command = (view) => {
 /** Shift-Tab: promote the item at the caret to its parent's level, ADOPTING the
  *  destination run's marker (bullet glyph ↔ ordered next-number), renumbering
  *  the run, re-homing forced children, and — for an EMPTY item — adopting the
- *  parent's task-ness. `planOutdentItem` owns resolution (EOF-bounded) and every
- *  no-op case (caret in code, non-list, top-level, fail-closed parse), each
- *  returning a `{ kind: "noop" }` plan. */
+ *  parent's task-ness. `planOutdentItem` owns resolution (from a tree that
+ *  holds the destination run) and every no-op case (caret in code, non-list,
+ *  top-level, run not proven complete within budget), each returning a
+ *  `{ kind: "noop" }` plan. */
 export const outdentListItem: Command = (view) => {
   const { state } = view;
   if (state.readOnly) {

@@ -260,17 +260,16 @@ export const continueListOnEnter: Command = (view) => {
   // `item` sees neither its own lines below nor the following siblings. An
   // ordered item's renumber needs its whole run, and one tree that holds the run
   // serves shift and renumber. When none is had, a tree that holds just the item
-  // still serves the shift (no further EOF request: that one just missed), and
-  // the renumber is skipped. A bullet needs the item only.
-  const runItem = resolveClosedItem(
+  // still serves the shift, and the renumber is skipped. A bullet needs the item
+  // only.
+  const resolved = resolveClosedItem(
     state,
     mark.from,
     ordered ? (i) => i.parent : (i) => i,
     "continueListOnEnter"
   );
-  const ownItem =
-    runItem ??
-    (ordered ? resolveClosedItem(state, mark.from, (i) => i, "continueListOnEnter", false) : null);
+  const ownItem = resolved?.item ?? null;
+  const runItem = ordered && resolved?.scopeClosed ? resolved.item : null;
   // The tail can add marker padding. Use the complete new line so the item's
   // own lines move to the column where the split content begins.
   const tail = state.doc.sliceString(at, caretLine.to);
