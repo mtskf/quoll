@@ -23,7 +23,7 @@
 // non-vacuity counters are stable under load.
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { Compartment, EditorState, type Extension, type Transaction } from "@codemirror/state";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/callout-marker-conceal.js";
 import {
   fencedCodeCollapseField,
@@ -34,6 +34,7 @@ import { quollFolding } from "../../src/webview/cm/fold/index.js";
 import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import {
+  expandToEnclosingBlock,
   requiresFullBoundedRebuild,
   touchesStructuralReparse,
 } from "../../src/webview/cm/structural-guard.js";
@@ -244,6 +245,10 @@ const PLACEMENTS: Array<[string, (from: number, to: number) => number]> = [
   ["end - 1", (_from, to) => to - 1],
 ];
 
+function blankFreeHeadings(count: number): string {
+  return `First prose line\n${"## h\n".repeat(count)}`;
+}
+
 describe("mapped-frontier admission — geometry", () => {
   it.each(GEOMETRIES)("is sound when the frontier is requested inside a $kind", (g) => {
     for (const [where, pick] of PLACEMENTS) {
@@ -285,6 +290,45 @@ describe("mapped-frontier admission — geometry", () => {
       expect(mappedEqualBounded, `${g.kind} ${where} mappedEqualBounded`).toBeGreaterThan(0);
       expect(unexpectedFull, `${g.kind} ${where} mapped-equal edits`).toEqual([]);
     }
+  });
+
+  it("bounds block expansion independently of a blank-free ATX suffix", () => {
+    function inspect(count: number) {
+      const state = withParseClock(FROZEN, () =>
+        EditorState.create({ doc: blankFreeHeadings(count), extensions: [quollMarkdownLanguage()] })
+      );
+      const frontier = syntaxTree(state).length;
+      expect(frontier).toBeGreaterThan(0);
+      expect(frontier).toBeLessThan(state.doc.length);
+      const frontierLine = state.doc.lineAt(frontier);
+      const unseenLine = state.doc.line(frontierLine.number + 2);
+      expect(expandToEnclosingBlock(state, unseenLine.from, unseenLine.from + 1, frontier).to).toBe(
+        unseenLine.to
+      );
+      const lineAt = vi.spyOn(state.doc, "lineAt");
+      try {
+        const interval = expandToEnclosingBlock(state, 5, 6, frontier);
+        expect(interval).toEqual({ from: 0, to: frontierLine.to });
+        expect(lineAt.mock.calls.length).toBeLessThanOrEqual(frontierLine.number + 1);
+        return { frontier, to: interval.to, linesInspected: lineAt.mock.calls.length };
+      } finally {
+        lineAt.mockRestore();
+      }
+    }
+
+    expect(inspect(8000)).toEqual(inspect(4000));
+  });
+
+  it("matches a full rebuild when the frontier stops inside a blank-free ATX run", () => {
+    const fields = new Compartment();
+    const state = makeState(blankFreeHeadings(4000), fields);
+    const tr = under(FROZEN, () => state.update({ changes: { from: 5, insert: "x" } }));
+    const f = frontiers(tr);
+    expect(state.doc.lineAt(f.old).text).toBe("## h");
+    expect(f.next).toBeLessThan(tr.state.doc.length);
+    expect(f.next).toBe(f.mapped);
+    expect(requiresFullBoundedRebuild(tr)).toBe(false);
+    expect(compareWithRecreated(tr.state, fields)).toBeNull();
   });
 
   it("admits a mapped-equal insert exactly at the published end", () => {
@@ -376,6 +420,55 @@ const STEPS = 25;
 const DOC_SIZE = 400_000;
 
 describe("mapped-frontier admission — differential chains", () => {
+  it("restores the same expanded fence after it leaves and re-enters the published tree", () => {
+    const fields = new Compartment();
+    const prefix = padding(1800);
+    const key = prefix.length;
+    const state = makeState(`${prefix}${FENCE}\n\n${padding(6000)}`, fields);
+    const initialEnd = syntaxTree(state).length;
+    expect(initialEnd).toBeGreaterThan(key + FENCE.length);
+    expect(initialEnd).toBeLessThan(state.doc.length);
+    expect(state.field(fencedCodeCollapseField).blocks).toMatchObject([{ key, expanded: false }]);
+    expect(compareWithRecreated(state, fields)).toBeNull();
+
+    const expandedState = under(FROZEN, () =>
+      state.update({
+        selection: { anchor: 1 },
+        effects: setFencedCollapseEffect.of({ key, expanded: true }),
+      })
+    ).state;
+    expect(expandedState.field(fencedCodeCollapseField).blocks).toMatchObject([
+      { key, expanded: true },
+    ]);
+    expect(compareWithRecreated(expandedState, fields)).toBeNull();
+
+    const regressed = under({ kind: "fuel", calls: 1 }, () =>
+      expandedState.update({ changes: { from: 5, insert: "x" } })
+    );
+    const hiddenKey = regressed.changes.mapPos(key, 1);
+    expect(hiddenKey).toBe(key + 1);
+    expect(syntaxTree(regressed.state).length).toBeLessThan(hiddenKey);
+    for (const field of [fencedCodeCollapseField, fencedCodeCollapseFieldFullRecompute]) {
+      const { blocks, expanded } = regressed.state.field(field);
+      expect(blocks).toEqual([]);
+      expect([...expanded]).toEqual([hiddenKey]);
+    }
+    expect(compareWithRecreated(regressed.state, fields)).toBeNull();
+
+    const readvanced = under(FROZEN, () =>
+      regressed.state.update({ changes: { from: 5, insert: "x" } })
+    );
+    const restoredKey = readvanced.changes.mapPos(hiddenKey, 1);
+    expect(restoredKey).toBe(hiddenKey + 1);
+    expect(syntaxTree(readvanced.state).length).toBeGreaterThan(restoredKey + FENCE.length);
+    for (const field of [fencedCodeCollapseField, fencedCodeCollapseFieldFullRecompute]) {
+      const { blocks, expanded } = readvanced.state.field(field);
+      expect(blocks).toMatchObject([{ key: restoredKey, expanded: true }]);
+      expect([...expanded]).toEqual([restoredKey]);
+    }
+    expect(compareWithRecreated(readvanced.state, fields)).toBeNull();
+  });
+
   it("bounded fields equal a full rebuild over the same partial snapshot, and converge once EOF is published", () => {
     const rng = mulberry32(0x0f40_7731);
     const pick = (n: number) => Math.floor(rng() * n);
@@ -386,7 +479,6 @@ describe("mapped-frontier admission — differential chains", () => {
       pastFrontierEdits: 0,
       ensureSteps: 0,
       expansionSteps: 0,
-      expandedAcrossRegressionAndReadvance: 0,
       settledCompared: 0,
     };
     const failures: string[] = [];
@@ -394,7 +486,6 @@ describe("mapped-frontier admission — differential chains", () => {
     for (let chain = 0; chain < CHAINS && failures.length === 0; chain++) {
       const fields = new Compartment();
       let state = makeState(chainDoc(DOC_SIZE, chain), fields);
-      let expandedThroughRegression = false;
 
       for (let step = 0; step < STEPS && failures.length === 0; step++) {
         const frontier = syntaxTree(state).length;
@@ -457,16 +548,10 @@ describe("mapped-frontier admission — differential chains", () => {
           if (f.old < tr.startState.doc.length && !verdictFull) {
             counts.boundedOnPartial++;
           }
-          const expandedNow = tr.state.field(fencedCodeCollapseField).expanded.size > 0;
           if (f.next < f.mapped) {
             counts.regressions++;
-            expandedThroughRegression = expandedNow;
           } else if (f.next > f.mapped) {
             counts.advances++;
-            if (expandedThroughRegression && expandedNow) {
-              counts.expandedAcrossRegressionAndReadvance++;
-            }
-            expandedThroughRegression = false;
           }
         }
 
@@ -509,15 +594,14 @@ describe("mapped-frontier admission — differential chains", () => {
     expect(failures).toEqual([]);
     // First green run (fixed seed and controlled clock): 1,000 chain comparisons,
     // 150 bounded on partial, 464 regressions, 203 advances, 270 past-frontier edits,
-    // 152 ensure steps, 87 expansion steps, 53 expanded across regression and
-    // re-advance, and 240 settled comparisons. Floors retain at least 30% coverage.
+    // 152 ensure steps, 87 expansion steps, and 240 settled comparisons.
+    // Floors retain at least 30% coverage.
     expect(counts.boundedOnPartial).toBeGreaterThan(44);
     expect(counts.regressions).toBeGreaterThan(139);
     expect(counts.advances).toBeGreaterThan(60);
     expect(counts.pastFrontierEdits).toBeGreaterThan(80);
     expect(counts.ensureSteps).toBeGreaterThan(45);
     expect(counts.expansionSteps).toBeGreaterThan(26);
-    expect(counts.expandedAcrossRegressionAndReadvance).toBeGreaterThan(15);
     expect(counts.settledCompared).toBe(CHAINS * 6);
   }, 300_000);
 });
