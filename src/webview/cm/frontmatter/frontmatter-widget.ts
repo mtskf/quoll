@@ -148,7 +148,13 @@ export class FrontmatterBlockWidget extends QuollWidget {
         }
         event.preventDefault();
         const anchor = view.state.doc.lines >= 2 ? view.state.doc.line(2).from : 0;
-        revealFrontmatterAt(view, anchor);
+        // preventDefault on mousedown also suppresses the browser's focus transfer to
+        // the contenteditable, so a click made while focus sits outside the editor
+        // would land a caret the user cannot type into: take focus ourselves. Only on
+        // a successful reveal — a read-only no-op must not pull focus into the view.
+        if (revealFrontmatterAt(view, anchor)) {
+          view.focus();
+        }
       },
       { signal }
     );

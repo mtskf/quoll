@@ -263,12 +263,9 @@ export function openLinkTarget(
  *  interaction, or focus sitting in the outline panel — would scroll and place a
  *  caret the user then cannot type into. Idempotent when already focused.
  *
- *  NOT the only in-content preventDefault handler that moves the caret, and the
- *  other one appears to share the defect: frontmatter/frontmatter-widget.ts
- *  preventDefaults a left mousedown on the collapsed widget and then dispatches
- *  a selection (frontmatter/reveal-state.ts's revealFrontmatterAt) with no
- *  `view.focus()`. Recorded so a future audit of the focus contract is not
- *  steered away from it; fixing it is a separate change, tracked on its own.
+ *  NOT the only in-content preventDefault handler that moves the caret: the
+ *  collapsed frontmatter widget's left mousedown (frontmatter/frontmatter-widget.ts)
+ *  reveals the block and takes focus the same way, for the same reason.
  *
  *  `pos` is a heading line start that resolveLinkTarget derived from this same
  *  state, so it is in range by construction. */
