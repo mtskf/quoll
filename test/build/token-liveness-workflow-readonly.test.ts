@@ -203,7 +203,7 @@ describe("token liveness workflow shell steps", () => {
     return { result, output: readFileSync(outputPath, "utf8") };
   }
 
-  function verifyToken(pat: string) {
+  function verifyToken(pat: string | undefined) {
     const argvPath = join(cwd, "pnpm-argv");
     // NUL delimiters preserve argument boundaries, and appending exposes repeat calls.
     writeFileSync(join(cwd, "pnpm"), '#!/bin/sh\nprintf "%s\\0" "$@" >> "$PNPM_ARGV"\n', {
@@ -212,14 +212,17 @@ describe("token liveness workflow shell steps", () => {
     const result = runStep(OPENVSX_STEP, {
       PATH: [cwd, process.env.PATH].join(delimiter),
       NAMESPACE: publisher,
-      OVSX_PAT: pat,
+      ...(pat === undefined ? {} : { OVSX_PAT: pat }),
       PNPM_ARGV: argvPath,
     });
     return { result, argvPath };
   }
 
-  it("fails without writing a publisher id when package.json has no publisher", () => {
-    const { result, output } = resolvePublisher({ name: "fixture" });
+  it.each([
+    { state: "missing", manifest: {} },
+    { state: "empty", manifest: { publisher: "" } },
+  ])("fails without writing an id when the publisher is $state", ({ manifest }) => {
+    const { result, output } = resolvePublisher({ name: "fixture", ...manifest });
     expect(result.status).toBeGreaterThan(0);
     expect(result.stdout).toContain("::error::package.json has no 'publisher' field");
     expect(output).not.toMatch(/^id=/m);
@@ -231,8 +234,11 @@ describe("token liveness workflow shell steps", () => {
     expect(output).toBe(`id=${publisher}\n`);
   });
 
-  it("fails before calling pnpm when the Open VSX PAT is empty", () => {
-    const { result, argvPath } = verifyToken("");
+  it.each([
+    { state: "unset", pat: undefined },
+    { state: "empty", pat: "" },
+  ])("fails before calling pnpm when the Open VSX PAT is $state", ({ pat }) => {
+    const { result, argvPath } = verifyToken(pat);
     expect(result.status).toBeGreaterThan(0);
     expect(result.stdout).toContain("::error::OPENVSX_PAT is unset or empty");
     expect(existsSync(argvPath)).toBe(false);
