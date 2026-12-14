@@ -15,9 +15,13 @@
 // The Marketplace is published via OIDC Trusted Publishing, so there is no
 // Marketplace PAT to probe; the suite also pins that the retired VSCODE_PAT
 // secret stays out of this file.
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { indentOf, runScript } from "./workflow-run-script";
 
 const workflowPath = ".github/workflows/token-liveness.yml";
 const raw = readFileSync(fileURLToPath(new URL(`../../${workflowPath}`, import.meta.url)), "utf8");
@@ -56,7 +60,7 @@ function stepBlock(yaml: string, name: string): string {
   if (start === -1) {
     throw new Error(`step not found in ${workflowPath}: ${name}`);
   }
-  const indent = lines[start].length - lines[start].trimStart().length;
+  const indent = indentOf(lines[start]);
   const nextEntry = new RegExp(`^ {${indent}}- `);
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => nextEntry.test(line));
@@ -66,6 +70,7 @@ function stepBlock(yaml: string, name: string): string {
 const workflow = stripComments(raw);
 
 const OPENVSX_STEP = "Verify Open VSX token (OPENVSX_PAT)";
+const PUBLISHER_STEP = "Resolve publisher id";
 
 describe("token liveness workflow is read-only", () => {
   // Every line that names a registry CLI, comments already removed.
@@ -134,26 +139,9 @@ describe("token liveness workflow probes only the Open VSX token", () => {
     // needs. Comments are stripped, so the header's history may still name it.
     expect(workflow).not.toMatch(/VSCODE_PAT|VSCE_PAT/);
   });
-
-  it("fails loudly on an empty secret instead of falling through to a prompt", () => {
-    // WHY this guard exists (`ovsx` prompts interactively on an empty token):
-    // see the step's own comment in token-liveness.yml.
-    // Regex rather than toContain: the shell's `${VAR:-}` reads as a JS template
-    // placeholder to the linter inside a plain string literal.
-    expect(stepBlock(workflow, OPENVSX_STEP)).toMatch(/if \[ -z "\$\{OVSX_PAT:-\}" \]; then/);
-  });
 });
 
 describe("token liveness workflow fails closed", () => {
-  it("fails loudly when package.json has no publisher", () => {
-    // WHY the publisher is derived rather than hard-coded: see the "Resolve
-    // publisher id" step's own comment in token-liveness.yml. Without this guard the
-    // derivation degrades instead of failing: an empty id flows into the
-    // probe, and what the run reports is an argument error dressed up as a
-    // token verdict.
-    expect(stepBlock(workflow, "Resolve publisher id")).toMatch(/if \[ -z "\$publisher" \]; then/);
-  });
-
   it("refuses any ref but the main BRANCH, so a tag named main cannot pass", () => {
     // WHY the full ref and not `github.ref_name` (a tag can be named `main`):
     // see the guard step's own comment in token-liveness.yml. Pinning the
@@ -181,5 +169,84 @@ describe("token liveness workflow fails closed", () => {
     for (const line of usesLines) {
       expect(line).toMatch(/^- uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
     }
+  });
+});
+
+describe("token liveness workflow shell steps", () => {
+  const publisher = "fixture-publisher";
+  let cwd: string;
+
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), "quoll-token-liveness-"));
+  });
+
+  afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+
+  function runStep(name: string, env: Record<string, string>) {
+    const scriptPath = join(cwd, "step.sh");
+    writeFileSync(scriptPath, runScript(stepBlock(raw, name).split("\n"), name));
+    // Match the runner's implicit bash -e, as in the publish gate tests.
+    const result = spawnSync("bash", ["-e", scriptPath], {
+      cwd,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, ...env },
+    });
+    expect(result.error).toBeUndefined();
+    return result;
+  }
+
+  function resolvePublisher(packageJson: { name: string; publisher?: string }) {
+    writeFileSync(join(cwd, "package.json"), JSON.stringify(packageJson));
+    const outputPath = join(cwd, "github-output");
+    writeFileSync(outputPath, "");
+    const result = runStep(PUBLISHER_STEP, { GITHUB_OUTPUT: outputPath });
+    return { result, output: readFileSync(outputPath, "utf8") };
+  }
+
+  function verifyToken(pat: string) {
+    const argvPath = join(cwd, "pnpm-argv");
+    // NUL delimiters preserve argument boundaries, and appending exposes repeat calls.
+    writeFileSync(join(cwd, "pnpm"), '#!/bin/sh\nprintf "%s\\0" "$@" >> "$PNPM_ARGV"\n', {
+      mode: 0o755,
+    });
+    const result = runStep(OPENVSX_STEP, {
+      PATH: [cwd, process.env.PATH].join(delimiter),
+      NAMESPACE: publisher,
+      OVSX_PAT: pat,
+      PNPM_ARGV: argvPath,
+    });
+    return { result, argvPath };
+  }
+
+  it("fails without writing a publisher id when package.json has no publisher", () => {
+    const { result, output } = resolvePublisher({ name: "fixture" });
+    expect(result.status).toBeGreaterThan(0);
+    expect(result.stdout).toContain("::error::package.json has no 'publisher' field");
+    expect(output).not.toMatch(/^id=/m);
+  });
+
+  it("writes the publisher id from package.json", () => {
+    const { result, output } = resolvePublisher({ name: "fixture", publisher });
+    expect(result.status, result.stderr).toBe(0);
+    expect(output).toBe(`id=${publisher}\n`);
+  });
+
+  it("fails before calling pnpm when the Open VSX PAT is empty", () => {
+    const { result, argvPath } = verifyToken("");
+    expect(result.status).toBeGreaterThan(0);
+    expect(result.stdout).toContain("::error::OPENVSX_PAT is unset or empty");
+    expect(existsSync(argvPath)).toBe(false);
+  });
+
+  it("calls pnpm with the verify-pat arguments when the Open VSX PAT is set", () => {
+    const { result, argvPath } = verifyToken("fixture-pat");
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(argvPath, "utf8").split("\0")).toEqual([
+      "exec",
+      "ovsx",
+      "verify-pat",
+      publisher,
+      "",
+    ]);
   });
 });
