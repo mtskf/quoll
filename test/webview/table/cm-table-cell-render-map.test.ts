@@ -342,6 +342,28 @@ describe("cell source map — walker rules", () => {
     ]);
     expect(src.slice(from, from + literal.length)).toBe(literal);
   });
+
+  // A link is a wrapper too: at the cap it renders its source (no anchor, one
+  // run over `[b](u)`), and one level shallower it is still a live link. Each
+  // `**` pair is one <strong>, so k pairs put the link at depth k.
+  it.each([
+    [MAX_INLINE_NESTING_DEPTH, false],
+    [MAX_INLINE_NESTING_DEPTH - 1, true],
+  ])("renders a link at depth %i live: %s", (k, live) => {
+    const pad = "*".repeat(2 * k);
+    const link = "[b](u)";
+    const src = `${pad}${link}${pad}`;
+    const cell = document.createElement("td");
+    renderCellInto(cell, src, "", new AbortController().signal);
+    expect(cell.querySelectorAll("strong")).toHaveLength(k);
+    expect(cell.querySelectorAll("a")).toHaveLength(live ? 1 : 0);
+    const runs = (getCellSourceMap(cell) as CellSourceMap).runs;
+    expect(runs).toEqual([
+      live
+        ? { from: pad.length + 1, to: pad.length + 2, outerFrom: 0, outerTo: src.length }
+        : { from: pad.length, to: pad.length + link.length, outerFrom: 0, outerTo: src.length },
+    ]);
+  });
 });
 
 describe("renderCellInto", () => {

@@ -393,7 +393,11 @@ function renderReadonly(
           }
           case "autolink": {
             const href = renderableHref(leaf.safeUrl);
-            if (inLink) {
+            if (href === null) {
+              // Refused or over-cap URL — the whole source slice, brackets
+              // included, inside a link label as anywhere else.
+              renderInertSource(node.span);
+            } else if (inLink) {
               // Links do not nest: inside a link label an autolink shows its
               // URL as plain text of the outer <a>, not as a second anchor
               // whose click would compete with the outer link's. `<` opens
@@ -401,7 +405,7 @@ function renderReadonly(
               ctx.pendingOpen ??= node.span.from;
               emitRun(ctx, leaf.content.from, leaf.content.to, node.span.to);
               pendingText += raw.slice(leaf.content.from, leaf.content.to);
-            } else if (href !== null) {
+            } else {
               flushPending();
               // Only the URL text between `<` and `>` renders.
               ctx.pendingOpen ??= node.span.from;
@@ -413,8 +417,6 @@ function renderReadonly(
               // The prose opener handles inline links only. Autolinks use the safe href.
               attachLinkClickGuard(a, href, signal);
               out.push(a);
-            } else {
-              renderInertSource(node.span);
             }
             break;
           }

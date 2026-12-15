@@ -140,6 +140,17 @@ describe("renderCellInline — the destination gate", () => {
     );
   });
 
+  // A refused autolink in a label renders its whole source, brackets included,
+  // as a refused URL does anywhere else; the outer link stays live.
+  it.each([["<javascript:foo>"], [`<https://e.test/${"a".repeat(MAX_HREF_LENGTH)}>`]])(
+    "keeps a refused autolink's source inside a live link label (%#)",
+    (autolink) => {
+      expect(htmlWithoutTooltip(renderCellInline(`[${autolink}](u)`))).toBe(
+        `<a href="u" rel="noopener noreferrer">${autolink.replace("<", "&lt;").replace(">", "&gt;")}</a>`
+      );
+    }
+  );
+
   // A `]` belongs to the nearest open `[` (CommonMark §6.3): the code span hides
   // its `]`, so the next `]` closes `[good`, and that link deactivates the outer
   // `[` (links do not nest), leaving a later `](…)` literal.
