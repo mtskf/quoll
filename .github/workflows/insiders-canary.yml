@@ -1,0 +1,109 @@
+name: VS Code Insiders Canary
+
+# Weekly run of the test suite against VS Code Insiders.
+#
+# WHY: ci.yml pins the E2E host to the engines.vscode floor (VS_CODE_VERSION in
+# test/extension/launch.ts) so a daily stable cannot redden PRs. The cost of
+# that pin is that it hides upstream host changes: two breakages (the macOS
+# binary rename in >=1.110 and ESM loading of extensionTestsPath in 1.144) were
+# found only by a manual `QUOLL_E2E_VSCODE_VERSION=stable` probe (LEARNING.md
+# "2026-11-04: E2E on a newer VS Code host"). Running Insiders weekly moves
+# that discovery about a month ahead of stable, and off the user's machine.
+#
+# NEVER GATES A PR (deliberate): triggers are `schedule` + `workflow_dispatch`
+# only. A red Insiders run is news about VS Code, not about a branch — no PR
+# could fix it — so it must not appear as a check on one. Pinned by
+# test/build/insiders-canary-workflow.test.ts.
+#
+# WHAT RUNS: unit + browser suites (VS Code-independent, cheap, and they make a
+# red E2E easy to read against a green baseline) and the E2E suite with the
+# launcher override set to `insiders` on that step only. Lint, the .vsix
+# package/audit and the SBOM rehearsal stay in ci.yml: none of them depends on
+# the VS Code host.
+#
+# NO CROSS-RUN `.vscode-test` CACHE (deliberate): Insiders ships daily, and
+# @vscode/test-electron checks a cached Insiders install against the latest
+# build hash before reusing it, so a weekly restore would almost always be
+# re-downloaded anyway. ci.yml's cache key is built from the pinned version
+# constant and is not the place to park an Insiders build. The pnpm store and
+# the Playwright browsers are cached as in ci.yml: both are lockfile-pinned.
+#
+# HOW A FAILURE REACHES A HUMAN: the run goes red in the Actions tab. GitHub
+# also emails a scheduled run's failure to the account that last modified this
+# file's cron (or that re-enabled the workflow), but only if that account has
+# Actions email notifications turned on, so the red run is the dependable
+# signal. GitHub disables scheduled workflows after 60 days with no repo
+# activity, so a long quiet spell silences the canary rather than failing it.
+# To triage, re-run locally with `QUOLL_E2E_VSCODE_VERSION=insiders`.
+#
+# SELF-VERIFYING AN EDIT: `workflow_dispatch` becomes dispatchable once a copy
+# carrying it is on the default branch; after that, "Run workflow" can target
+# any branch, so an edit can be proven from its own branch.
+
+on:
+  schedule:
+    # Wednesdays 05:43 UTC. Mid-week, so a break found here can be triaged
+    # before the weekend; off the hour, because on-the-hour cron slots are
+    # the congested ones.
+    - cron: '43 5 * * 3'
+  workflow_dispatch:
+
+# Least-privilege GITHUB_TOKEN: checkout + install + test only.
+permissions:
+  contents: read
+
+jobs:
+  insiders:
+    runs-on: ubuntu-latest
+    steps:
+      # SHA-pinned per the repo-wide policy documented in ci.yml's `build` job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.10.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit tests
+        run: pnpm test:unit
+
+      # Same Playwright cache as ci.yml: the key comes from the lockfile-pinned
+      # version, which does not roll, so sharing it is safe.
+      - name: Resolve Playwright version
+        id: pw-version
+        run: |
+          version=$(node -p "require('playwright/package.json').version")
+          if [ -z "$version" ]; then
+            echo "::error::Could not read playwright version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
+      - name: Install Playwright chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser tests (@vitest/browser chromium)
+        run: pnpm test:browser
+
+      - name: Build (host + webview via esbuild)
+        run: pnpm build
+
+      # `insiders` is passed straight to @vscode/test-electron's `version`.
+      # The launcher logs the override, so the run log shows which host ran.
+      - name: E2E tests against VS Code Insiders (xvfb-run)
+        env:
+          QUOLL_E2E_VSCODE_VERSION: insiders
+        run: xvfb-run -a pnpm test:e2e:run

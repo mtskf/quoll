@@ -15,8 +15,11 @@ const VS_CODE_VERSION = "1.94.0";
 // The pin cannot notice an upstream change to an undocumented behaviour we
 // lean on — e.g. finalizeForwardSwap assumes the target tab's open event
 // reaches the ext host before the `openWith` reply — so this is the manual
-// probe for that. Unset or empty keeps the pin; CI never sets it, so its
-// cache key (grepped from the constant above) stays valid.
+// probe for that. Unset or empty keeps the pin. ci.yml never sets it, so its
+// cache key (grepped from the constant above) stays valid; the weekly
+// insiders-canary.yml sets it to `insiders` on its E2E step and does not cache
+// `.vscode-test`.
+// Both are pinned by test/build/insiders-canary-workflow.test.ts.
 export const VSCODE_VERSION_ENV = "QUOLL_E2E_VSCODE_VERSION";
 
 // Preflight: fixtures directory must exist before we spawn Electron.
