@@ -12,9 +12,15 @@
 //  2. THE E2E HOST IS INSIDERS. The launcher keeps its 1.94.0 pin unless
 //     QUOLL_E2E_VSCODE_VERSION is set; if the E2E step lost that env, the
 //     canary would silently re-run the pinned suite and stay green forever.
-//  3. NO SHARED `.vscode-test` CACHE. ci.yml keys that cache on the pinned
-//     version constant; Insiders is a rolling build, so restoring a cached
-//     download would test a stale Insiders (or, under ci.yml's key, 1.94.0).
+//  3. THE SUITES ACTUALLY RUN, AND A FAILURE TURNS THE RUN RED. The step list
+//     is pinned in order (build before E2E, Playwright before the browser
+//     suite), and no step may carry `if:` or `continue-on-error:` — either
+//     could leave a green run that skipped or tolerated the Insiders tests.
+//
+// It also pins the weekly cron, a read-only token (no job-level override), and
+// that `.vscode-test` is not cached across runs: Insiders changes daily, so a
+// weekly restore would almost always be re-downloaded anyway, and the pinned
+// key in ci.yml is not the place to park an Insiders build.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -66,6 +72,20 @@ const ci = stripComments(read(".github/workflows/ci.yml"));
 
 const E2E_STEP = "E2E tests against VS Code Insiders (xvfb-run)";
 
+// Every step of the one job, in order, by `name:` (or `uses:` for the unnamed
+// setup actions, version comment stripped). The exact list is the contract:
+// a reorder (E2E before build), a dropped prerequisite, or an extra step all
+// change it.
+function stepIds(yaml: string): string[] {
+  return yaml
+    .split("\n")
+    .filter((line) => /^ {6}- (name|uses): /.test(line))
+    .map((line) => {
+      const uses = /^- uses: ([^@\s]+)@/.exec(line.trim());
+      return uses ? uses[1] : line.trim().replace(/^- name: /, "");
+    });
+}
+
 describe("insiders canary never gates a PR", () => {
   it("runs on schedule + workflow_dispatch and nothing else", () => {
     // An allowlist, not a denylist of push / pull_request: any other trigger
@@ -77,12 +97,18 @@ describe("insiders canary never gates a PR", () => {
       .filter((line) => /^ {2}\S/.test(line))
       .map((line) => line.trim());
     expect(triggerKeys).toEqual(["schedule:", "workflow_dispatch:"]);
-    // The key list cannot see an empty `schedule:`; the cron is what makes it weekly.
-    expect(triggers).toMatch(/^\s+- cron: '\d+ \d+ \* \* \d'$/m);
+    // Exactly one cron, exactly this one (Wednesdays 05:43 UTC — Actions
+    // schedules are UTC unless a `timezone:` is given, and none may be).
+    const crons = triggers.split("\n").filter((line) => /^\s+- cron: /.test(line));
+    expect(crons.map((line) => line.trim())).toEqual(["- cron: '43 5 * * 3'"]);
+    expect(triggers).not.toMatch(/timezone:/);
   });
 
   it("grants the workflow token no write scope", () => {
     expect(topLevelBlock(canary, "permissions").trim()).toBe("contents: read");
+    // A job-level `permissions:` would override the top-level block for the job.
+    const permissionKeys = canary.split("\n").filter((line) => /^\s*permissions:/.test(line));
+    expect(permissionKeys).toEqual(["permissions:"]);
   });
 });
 
@@ -101,9 +127,33 @@ describe("insiders canary runs the E2E host on Insiders", () => {
     expect(hits).toHaveLength(1);
   });
 
-  it("also runs the unit and browser suites", () => {
-    expect(canary).toMatch(/^\s+run: pnpm test:unit$/m);
-    expect(canary).toMatch(/^\s+run: pnpm test:browser$/m);
+  it("runs every suite, in order, after its prerequisites", () => {
+    expect(stepIds(canary)).toEqual([
+      "actions/checkout",
+      "pnpm/action-setup",
+      "actions/setup-node",
+      "Install deps",
+      "Unit tests",
+      "Resolve Playwright version",
+      "Cache Playwright browsers",
+      "Install Playwright chromium",
+      "Browser tests (@vitest/browser chromium)",
+      "Build (host + webview via esbuild)",
+      E2E_STEP,
+    ]);
+    expect(stepBlock(canary, "Unit tests")).toMatch(/^\s+run: pnpm test:unit$/m);
+    expect(stepBlock(canary, "Browser tests (@vitest/browser chromium)")).toMatch(
+      /^\s+run: pnpm test:browser$/m
+    );
+    // test:e2e:run only compiles the launcher; the host loads dist/, which this
+    // step produces.
+    expect(stepBlock(canary, "Build (host + webview via esbuild)")).toMatch(
+      /^\s+run: pnpm build$/m
+    );
+  });
+
+  it("lets no step be skipped or have its failure tolerated", () => {
+    expect(canary).not.toMatch(/^\s*(?:- )?(?:if|continue-on-error):/m);
   });
 
   it("does not cache the rolling Insiders download", () => {

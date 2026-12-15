@@ -21,13 +21,18 @@ name: VS Code Insiders Canary
 # package/audit and the SBOM rehearsal stay in ci.yml: none of them depends on
 # the VS Code host.
 #
-# NO `.vscode-test` CACHE (deliberate): ci.yml keys that cache on the pinned
-# version constant; Insiders is a rolling build, so any restored download is
-# stale by definition. The ~150 MB download per weekly run is the price.
+# NO CROSS-RUN `.vscode-test` CACHE (deliberate): Insiders ships daily, and
+# @vscode/test-electron checks a cached Insiders install against the latest
+# build hash before reusing it, so a weekly restore would almost always be
+# re-downloaded anyway. ci.yml's cache key is built from the pinned version
+# constant and is not the place to park an Insiders build. The pnpm store and
+# the Playwright browsers are cached as in ci.yml: both are lockfile-pinned.
 #
-# HOW A FAILURE REACHES A HUMAN: GitHub emails the account that last modified
-# this file's cron when a scheduled run fails, and the run shows red in the
-# Actions tab. GitHub disables scheduled workflows after 60 days with no repo
+# HOW A FAILURE REACHES A HUMAN: the run goes red in the Actions tab. GitHub
+# also emails a scheduled run's failure to the account that last modified this
+# file's cron (or that re-enabled the workflow), but only if that account has
+# Actions email notifications turned on, so the red run is the dependable
+# signal. GitHub disables scheduled workflows after 60 days with no repo
 # activity, so a long quiet spell silences the canary rather than failing it.
 # To triage, re-run locally with `QUOLL_E2E_VSCODE_VERSION=insiders`.
 #
