@@ -2,6 +2,12 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.101 — 2026-12-16
+
+### Fixed
+
+- In a table cell, a link's text now shows its formatting instead of raw Markdown: a linked image `[![alt](image)](url)` shows the image inside the link, and labels like `[**bold**](url)` or ``[`code`](url)`` render as bold or code.
+
 ## 0.1.100 — 2026-12-15
 
 ### Fixed
