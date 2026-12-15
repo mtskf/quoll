@@ -224,16 +224,18 @@ function emitPipeUnescaped(
   return content.replaceAll("\\|", "|");
 }
 
-// Walk a Resolved<CellLeaf>[] and emit DOM nodes byte-identically to the
-// previous direct-DOM tokenizer. A pending text buffer merges adjacent text
-// values, escape unescaped chars, and inert-construct source slices into a
-// single Text node (preserving the single-text-node topology that the
-// renderReadonly topology tests pin). Flushed before every element node.
+// Walk a Resolved<CellLeaf>[] and emit DOM nodes. A pending text buffer merges
+// adjacent text values, escape unescaped chars, and inert-construct source
+// slices into a single Text node (preserving the single-text-node topology that
+// the renderReadonly topology tests pin). Flushed before every element node.
+// Wrappers — emphasis and a live link — render their children into their own
+// element (a link's label children into its `<a>`).
 //
 // `ctx` collects the source-run map alongside the DOM. It is threaded rather
 // than rebuilt per level because a run's outer span can be extended by an
-// ANCESTOR emphasis wrapper (`***x***` → one run whose outer span is both
-// delimiter pairs), which only a shared run list can express.
+// ANCESTOR wrapper (`***x***` → one run whose outer span is both delimiter
+// pairs; `[**b**](u)` → the `b` run's outer span reaches the link's `)`), which
+// only a shared run list can express.
 function renderReadonly(
   ir: Resolved<CellLeaf>[],
   raw: string,
