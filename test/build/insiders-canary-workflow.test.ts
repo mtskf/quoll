@@ -162,9 +162,7 @@ describe("insiders canary runs the E2E host on Insiders", () => {
     const step = stepBlock(canary, E2E_STEP);
     // A child of the step's own `env:` mapping: the env key two spaces past
     // the `- ` marker, the variable two spaces past that.
-    expect(step).toMatch(
-      new RegExp(`^ {8}env:\\n {10}${VSCODE_VERSION_ENV}: insiders$`, "m")
-    );
+    expect(step).toMatch(new RegExp(`^ {8}env:\\n {10}${VSCODE_VERSION_ENV}: insiders$`, "m"));
     expect(step).toMatch(/^\s+run: xvfb-run -a pnpm test:e2e:run$/m);
   });
 
