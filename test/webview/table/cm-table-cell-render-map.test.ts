@@ -114,6 +114,13 @@ describe("cell source map invariants", () => {
     "a &copy; b",
     "***nested bold em***",
     "**[link](https://example.com)**",
+    "[**b**](u)",
+    "[![a](https://e.test/p.png)](https://e.test/)",
+    "[![a](./i.png)](https://e.test/)",
+    "[a `c` \\| *e*](https://e.test/)",
+    "[<https://e.test/a>](https://e.test/)",
+    "[**<https://e.test/a\\|b>**](https://e.test/)",
+    "<https://e.test/a\\|b>",
     "text with  double  spaces",
     "trailing backslash \\",
     "\u{1f600} emoji",
@@ -146,6 +153,8 @@ describe("cell source map invariants", () => {
       "&amp;",
       "&#128512;",
       "[l](https://e.test)",
+      "[*l*](https://e.test)",
+      "[![a](./i.png)](https://e.test)",
       "![a](./i.png)",
       "<https://e.test>",
       "<b>x</b>",
@@ -272,6 +281,46 @@ describe("cell source map — walker rules", () => {
     ]);
   });
 
+  // A formatted label maps like the same formatting outside a link: the
+  // rendered `b` is source `b`, and its outer span is the link's whole source,
+  // so a selection of `b` round-trips to `[**b**](u)`.
+  it("maps a bold link label's text to its own source", () => {
+    expect(runsOf("[**b**](u)")).toEqual([{ from: 3, to: 4, outerFrom: 0, outerTo: 10 }]);
+  });
+
+  // A live linked image renders no text, so it emits no run — not a made-up run
+  // for its `![a](src)` — and the next run keeps its own outer span.
+  it("emits no run for a live linked image, and marks the skip", () => {
+    const linked = "[![a](https://e.test/p.png)](https://e.test/)";
+    expect(runsOf(linked)).toEqual([]);
+    expect(runsOf(`${linked}a`)).toEqual([
+      {
+        from: linked.length,
+        to: linked.length + 1,
+        outerFrom: linked.length,
+        outerTo: linked.length + 1,
+      },
+    ]);
+  });
+
+  // An inert image inside a live link renders its source, which the link's
+  // brackets wrap: one run, owned by the whole link.
+  it("maps an inert linked image to one run over its source", () => {
+    const src = "[![a](./i.png)](https://e.test/)";
+    expect(runsOf(src)).toEqual([{ from: 1, to: 14, outerFrom: 0, outerTo: src.length }]);
+  });
+
+  // An autolink's `\|` in a label renders its `|` only; the `\` is that
+  // piece's opener, as in a code span, and the last piece owns the link's end.
+  it("maps a pipe escape inside an autolink in a label like an escape leaf", () => {
+    const src = "[<https://e.test/a\\|b>](u)";
+    const pipe = src.indexOf("\\|");
+    expect(runsOf(src)).toEqual([
+      { from: 2, to: pipe, outerFrom: 0, outerTo: pipe },
+      { from: pipe + 1, to: pipe + 3, outerFrom: pipe, outerTo: src.length },
+    ]);
+  });
+
   it("emits a whole-span run for an inert link (its source renders verbatim)", () => {
     const inert = "[bad](javascript:1)";
     expect(runsOf(inert)).toEqual([
@@ -305,6 +354,28 @@ describe("cell source map — walker rules", () => {
       },
     ]);
     expect(src.slice(from, from + literal.length)).toBe(literal);
+  });
+
+  // A link is a wrapper too: at the cap it renders its source (no anchor, one
+  // run over `[b](u)`), and one level shallower it is still a live link. Each
+  // `**` pair is one <strong>, so k pairs put the link at depth k.
+  it.each([
+    [MAX_INLINE_NESTING_DEPTH, false],
+    [MAX_INLINE_NESTING_DEPTH - 1, true],
+  ])("renders a link at depth %i live: %s", (k, live) => {
+    const pad = "*".repeat(2 * k);
+    const link = "[b](u)";
+    const src = `${pad}${link}${pad}`;
+    const cell = document.createElement("td");
+    renderCellInto(cell, src, "", new AbortController().signal);
+    expect(cell.querySelectorAll("strong")).toHaveLength(k);
+    expect(cell.querySelectorAll("a")).toHaveLength(live ? 1 : 0);
+    const runs = (getCellSourceMap(cell) as CellSourceMap).runs;
+    expect(runs).toEqual([
+      live
+        ? { from: pad.length + 1, to: pad.length + 2, outerFrom: 0, outerTo: src.length }
+        : { from: pad.length, to: pad.length + link.length, outerFrom: 0, outerTo: src.length },
+    ]);
   });
 });
 

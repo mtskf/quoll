@@ -266,13 +266,11 @@ describe("renderCellInline — the shared delimiter stack (emphasis, strong, str
     expect(html(renderCellInline("a*b©*c"))).toBe("a*b©*c");
   });
 
-  // Deferred (C6c-proper, not a regression): emphasis inside a link label is
-  // NOT parsed — the label renders as plain text. Links bind tighter than
-  // emphasis and the tokenizer resolves them atomically. Pins the boundary so
-  // the deferral is intentional. CommonMark would emit `<a>a <em>b</em> c</a>`.
-  it("does NOT parse emphasis inside a link label (deferred to C6c-proper)", () => {
+  // Emphasis inside a link label resolves within the label (CommonMark §6.3),
+  // as commonmark.js emits it.
+  it("parses emphasis inside a link label", () => {
     expect(htmlWithoutTooltip(renderCellInline("[a *b* c](https://x.test)"))).toBe(
-      '<a href="https://x.test" rel="noopener noreferrer">a *b* c</a>'
+      '<a href="https://x.test" rel="noopener noreferrer">a <em>b</em> c</a>'
     );
   });
 

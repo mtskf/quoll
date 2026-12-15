@@ -131,12 +131,44 @@ describe("renderCellInline — the destination gate", () => {
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="https://e.test/a]b">');
   });
 
+  // Links do not nest, so an autolink in a label renders its URL as plain text
+  // inside the outer <a> rather than as a second anchor.
   it("lets an ordinary link label hold a `]` inside an autolink", () => {
     const nodes = renderCellInline("[<https://e.test/a]b>](https://e.test/)");
-    expect(nodes).toHaveLength(1);
-    const a = nodes[0] as HTMLAnchorElement;
-    expect(a.getAttribute("href")).toBe("https://e.test/");
-    expect(a.textContent).toBe("<https://e.test/a]b>");
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      '<a href="https://e.test/" rel="noopener noreferrer">https://e.test/a]b</a>'
+    );
+  });
+
+  // A refused autolink in a label renders its whole source, brackets included,
+  // as a refused URL does anywhere else; the outer link stays live.
+  it.each([["<javascript:foo>"], [`<https://e.test/${"a".repeat(MAX_HREF_LENGTH)}>`]])(
+    "keeps a refused autolink's source inside a live link label (%#)",
+    (autolink) => {
+      expect(htmlWithoutTooltip(renderCellInline(`[${autolink}](u)`))).toBe(
+        `<a href="u" rel="noopener noreferrer">${autolink.replace("<", "&lt;").replace(">", "&gt;")}</a>`
+      );
+    }
+  );
+
+  // Links do not nest at any depth: an autolink under emphasis in a label is
+  // plain text too, not an anchor inside the outer one.
+  it("renders an autolink under emphasis in a label as plain text", () => {
+    expect(htmlWithoutTooltip(renderCellInline("[**<https://e.test/a>**](https://e.test/)"))).toBe(
+      '<a href="https://e.test/" rel="noopener noreferrer"><strong>https://e.test/a</strong></a>'
+    );
+  });
+
+  // A cell's `\|` is its pipe before inline parsing (GFM example 200), so an
+  // autolink shows it as `|`, in a link label or on its own.
+  it.each([
+    ["[<https://e.test/a\\|b>](u)", '<a href="u" rel="noopener noreferrer">https://e.test/a|b</a>'],
+    [
+      "<https://e.test/a\\|b>",
+      '<a href="https://e.test/a|b" rel="noopener noreferrer">https://e.test/a|b</a>',
+    ],
+  ])("shows a cell's escaped pipe in an autolink as a pipe (%s)", (raw, expected) => {
+    expect(htmlWithoutTooltip(renderCellInline(raw))).toBe(expected);
   });
 
   // A `]` belongs to the nearest open `[` (CommonMark §6.3): the code span hides
@@ -172,12 +204,60 @@ describe("renderCellInline — the destination gate", () => {
     expect(html(nodes)).toBe('<img src="https://e.test/p.png" alt="see x">');
   });
 
-  // An image does not deactivate the outer `[`, so a linked image stays one link.
-  // Its label renders raw for now (a known TODO).
-  it("keeps a linked image as one link ([![a](img)](href))", () => {
+  // An image does not deactivate the outer `[`, so a linked image stays one link,
+  // and its label renders as the image itself rather than as `![a](src)`.
+  it("renders a linked image as an <img> inside the link ([![a](img)](href))", () => {
     const nodes = renderCellInline("[![a](https://e.test/p.png)](https://e.test/)");
-    expect(nodes).toHaveLength(1);
-    expect((nodes[0] as HTMLAnchorElement).getAttribute("href")).toBe("https://e.test/");
+    expect(htmlWithoutTooltip(nodes)).toBe(
+      '<a href="https://e.test/" rel="noopener noreferrer">' +
+        '<img src="https://e.test/p.png" alt="a"></a>'
+    );
+  });
+
+  // A link label is inline content, so its formatting renders inside the <a>
+  // instead of showing its markup.
+  it.each([
+    ["[**b**](u)", '<a href="u" rel="noopener noreferrer"><strong>b</strong></a>'],
+    [
+      "[`DefaultAzureCredential`](https://e.test/)",
+      '<a href="https://e.test/" rel="noopener noreferrer"><code>DefaultAzureCredential</code></a>',
+    ],
+    [
+      "[a *b* \\| c](https://e.test/)",
+      '<a href="https://e.test/" rel="noopener noreferrer">a <em>b</em> | c</a>',
+    ],
+  ])("renders a link label's inline formatting (%s)", (raw, expected) => {
+    expect(htmlWithoutTooltip(renderCellInline(raw))).toBe(expected);
+  });
+
+  // An emphasis run cannot pair across a link's brackets: the label's delimiters
+  // resolve inside it, so an outer `*` stays literal (CommonMark §6.3).
+  it("keeps a label's delimiters out of the outer emphasis (*[a*](u))", () => {
+    expect(htmlWithoutTooltip(renderCellInline("*[a*](https://e.test/)"))).toBe(
+      '*<a href="https://e.test/" rel="noopener noreferrer">a*</a>'
+    );
+  });
+
+  // A linked image's image passes the same gates as a standalone cell image
+  // (`safeUrl`, then `resolveAgainstBase`); when it fails, the image keeps its
+  // source text and the link stays live around it.
+  describe("linked image gates", () => {
+    const BASE = "https://csp/ws/notes/a.md";
+    const A = '<a href="https://e.test/" rel="noopener noreferrer">';
+    it.each([
+      ["./img.png", BASE, `${A}<img src="https://csp/ws/notes/img.png" alt="x"></a>`],
+      ["./img.png", "", `${A}![x](./img.png)</a>`],
+      ["../secret.png", BASE, `${A}![x](../secret.png)</a>`],
+      ["javascript:alert(1)", BASE, `${A}![x](javascript:alert(1))</a>`],
+    ])("gates the image %s (base %j)", (dest, base, expected) => {
+      const nodes = renderCellInline(`[![x](${dest})](https://e.test/)`, base);
+      expect(htmlWithoutTooltip(nodes)).toBe(expected);
+    });
+
+    it("keeps a linked image's link inert when the link's own URL is refused", () => {
+      const raw = "[![x](https://e.test/p.png)](javascript:alert(1))";
+      expect(html(renderCellInline(raw, BASE))).toBe(raw);
+    });
   });
 
   // Raw HTML tags bind tighter than link brackets (CommonMark §6.6): a `[` in a
