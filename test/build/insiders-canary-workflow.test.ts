@@ -60,10 +60,13 @@ function stepBlock(yaml: string, name: string): string {
   if (start === -1) {
     throw new Error(`step not found in ${canaryPath}: ${name}`);
   }
+  // The step ends at the next line indented no deeper than its `- ` marker:
+  // the next step, or a dedent back to job scope. Stopping only at the next
+  // `- ` entry would let a job-level block after the LAST step read as part
+  // of it.
   const indent = indentOf(lines[start]);
-  const nextEntry = new RegExp(`^ {${indent}}- `);
   const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => nextEntry.test(line));
+  const end = rest.findIndex((line) => line.trim() !== "" && indentOf(line) <= indent);
   return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join("\n");
 }
 
@@ -102,17 +105,23 @@ const ci = stripComments(read(".github/workflows/ci.yml"));
 
 const E2E_STEP = "E2E tests against VS Code Insiders (xvfb-run)";
 
-// Every step of the one job, in order, by `name:` (or `uses:` for the unnamed
-// setup actions, version comment stripped). The exact list is the contract:
-// a reorder (E2E before build), a dropped prerequisite, or an extra step all
+// Every step of the one job, in order: each `- ` entry at step indent, by its
+// `name:` (or `uses:` for the unnamed setup actions, ref stripped). Any other
+// first key — an unnamed `- run: exit 1` — is kept verbatim, so it changes the
+// list rather than slipping past it. The exact list is the contract: a
+// reorder (E2E before build), a dropped prerequisite, or an extra step all
 // change it.
 function stepIds(yaml: string): string[] {
   return yaml
     .split("\n")
-    .filter((line) => /^ {6}- (name|uses): /.test(line))
+    .filter((line) => /^ {6}- /.test(line))
     .map((line) => {
-      const uses = /^- uses: ([^@\s]+)@/.exec(line.trim());
-      return uses ? uses[1] : line.trim().replace(/^- name: /, "");
+      const entry = line.trim();
+      const uses = /^- uses: ([^@\s]+)@/.exec(entry);
+      if (uses) {
+        return uses[1];
+      }
+      return entry.startsWith("- name: ") ? entry.slice("- name: ".length) : entry;
     });
 }
 
@@ -151,7 +160,11 @@ describe("insiders canary never gates a PR", () => {
 describe("insiders canary runs the E2E host on Insiders", () => {
   it("sets the launcher override to insiders on the E2E step", () => {
     const step = stepBlock(canary, E2E_STEP);
-    expect(step).toMatch(new RegExp(`^\\s+${VSCODE_VERSION_ENV}: insiders$`, "m"));
+    // A child of the step's own `env:` mapping: the env key two spaces past
+    // the `- ` marker, the variable two spaces past that.
+    expect(step).toMatch(
+      new RegExp(`^ {8}env:\\n {10}${VSCODE_VERSION_ENV}: insiders$`, "m")
+    );
     expect(step).toMatch(/^\s+run: xvfb-run -a pnpm test:e2e:run$/m);
   });
 
