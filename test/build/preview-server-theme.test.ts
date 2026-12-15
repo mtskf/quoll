@@ -209,6 +209,34 @@ describe("preview server — the document body reaches DOC verbatim", () => {
     const inline = body.match(/<script>([\s\S]*?)<\/script>/);
     expect(inline).not.toBeNull();
     expect(() => new Script(inline?.[1] ?? "")).not.toThrow();
+
+    // An unknown {{NAME}} is left as written: the template's own header comment
+    // spells one, and the fill must not blank it.
+    expect(body).toContain("string-substitutes the {{TOKENS}} below");
+  });
+
+  it("variation label, CSS and JS are inserted verbatim too", async () => {
+    // Each value carries every $ pattern plus a token that a LATER pass of the old
+    // chained fill would have re-substituted (LABEL and VARIATION_CSS both precede
+    // VARIATION_JS). No `'`, `"`, `&`-entity or `</` so the per-token escaping
+    // leaves the bytes alone and the expected text is the input itself.
+    const label = "lbl $& $$ $` {{VARIATION_JS}}";
+    const css = "/* $& $$ $` $' {{VARIATION_JS}} */ .x { color: red; }";
+    const js = "window.__v = `$& $$ $' {{DOC_JSON}}`;";
+    const { status, body } = await fetchInstance({
+      content: "# hi\n",
+      variations: [{ label, css, js }],
+    });
+
+    expect(status).toBe(200);
+    expect(body).toContain(`<title>Quoll preview — ${label.replaceAll("&", "&amp;")}</title>`);
+    expect(body).toContain(
+      `<div class="quoll-preview-chip">${label.replaceAll("&", "&amp;")}</div>`
+    );
+    expect(body).toContain(`<style id="variation">${css}</style>`);
+    expect(body).toContain(js);
+    const inline = body.match(/<script>([\s\S]*?)<\/script>/);
+    expect(() => new Script(inline?.[1] ?? "")).not.toThrow();
   });
 });
 
