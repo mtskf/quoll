@@ -3,11 +3,13 @@
 // recognise it the alt Quoll gives the `<img>` must equal commonmark.js's.
 //
 // Quoll's side is the table-cell parser (`parseCellInline`) for recognition and
-// `commonMarkAltText` for the alt — the pair the cell renderer and the
-// block-image widget share. "Recognised" means the whole input is one image
-// node on both sides; a string that is anything else (text with a literal
-// `![`, a link around text, an image followed by text) is "not an image", and
-// those cases are compared too.
+// `commonMarkAltText` for the alt. Recognition here is the table cell's only:
+// a standalone block image is found from Lezer's Image node (image-field.ts),
+// which this test does not cover. The alt normaliser is shared by both, so the
+// alt half holds for the block image too. "Recognised" means the whole input
+// is one image node on both sides; a string that is anything else (text with
+// a literal `![`, a link around text, an image followed by text) is "not an
+// image", and those cases are compared too.
 //
 // What is left out, and why (each is owned by another TODO entry or test):
 // - `~~` / `==`: Quoll resolves them as strikethrough / highlight, which
