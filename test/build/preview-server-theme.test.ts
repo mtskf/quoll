@@ -29,6 +29,7 @@
 // `test/build/tsconfig.json` under `pnpm compile`.
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Script } from "node:vm";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -169,6 +170,75 @@ describe("preview server — the seed carries the current protocol and a wire eo
     const { status, body } = await fetchInstance({ eol: "cr", content: "a" });
     expect(status).toBe(500);
     expect(body).toContain('unknown eol "cr"');
+  });
+});
+
+// The template is filled per request, and the document body is user content: it
+// must reach DOC byte for byte whatever it contains. Two ways a chained
+// string-replacement fill corrupts it: a `$` pattern in the inserted value is read
+// as replacement syntax (`$&`, `$$`, `$\``, `$'`), and a token spelled in the body
+// is substituted again by a later pass. Either one hands the webview a document
+// that differs from the file — or a script that no longer parses.
+describe("preview server — the document body reaches DOC verbatim", () => {
+  const TOKENS = [
+    "{{DOC_JSON}}",
+    "{{DOC_EOL}}",
+    "{{PROTOCOL_VERSION}}",
+    "{{THEME_KIND}}",
+    "{{THEME_VARS}}",
+    "{{BODY_CLASS}}",
+    "{{BODY_THEME_KIND}}",
+    "{{LABEL}}",
+    "{{VARIATION_CSS}}",
+    "{{VARIATION_JS}}",
+  ];
+  // LF-only on purpose, so the EOL canonicalisation leaves the bytes untouched.
+  const content = ["# $& $$ $` $' $1 $<x>", ...TOKENS, "echo $'hi'", ""].join("\n");
+
+  it("every $ pattern and every template token survives, and the seed script parses", async () => {
+    const { status, body } = await fetchInstance({ content });
+
+    expect(status).toBe(200);
+    // jsStringLiteral's own `<` escape (the `$<x>` named-group pattern) is the
+    // one expected difference from JSON.stringify.
+    expect(body).toContain(`var DOC = ${JSON.stringify(content).replaceAll("<", "\\u003c")};`);
+    expect(body).toContain('var DOC_EOL = "\\n";');
+    expect(body).toContain('var THEME_KIND = "light";');
+
+    // The inline (classic) script is the one the fill writes into; it must compile.
+    const inline = body.match(/<script>([\s\S]*?)<\/script>/);
+    expect(inline).not.toBeNull();
+    expect(() => new Script(inline?.[1] ?? "")).not.toThrow();
+
+    // An unknown {{NAME}} is left as written: the template's own header comment
+    // spells one, and the fill must not blank it.
+    expect(body).toContain("string-substitutes the {{TOKENS}} below");
+  });
+
+  it("variation label, CSS and JS are inserted verbatim too", async () => {
+    // Each value carries $ patterns the old string replacement would expand. The
+    // label and CSS also spell {{VARIATION_JS}}, which a LATER pass of the old
+    // chained fill re-substituted; the JS spells {{DOC_JSON}}, an earlier token,
+    // so it must come through untouched too. The label omits `$'` because
+    // escapeHtml rewrites `'`, and its expected text applies escapeHtml's `&`
+    // rewrite; the CSS and JS contain no `</`, so they are expected as written.
+    const label = "lbl $& $$ $` {{VARIATION_JS}}";
+    const css = "/* $& $$ $` $' {{VARIATION_JS}} */ .x { color: red; }";
+    const js = "window.__v = `$& $$ $' {{DOC_JSON}}`;";
+    const { status, body } = await fetchInstance({
+      content: "# hi\n",
+      variations: [{ label, css, js }],
+    });
+
+    expect(status).toBe(200);
+    expect(body).toContain(`<title>Quoll preview — ${label.replaceAll("&", "&amp;")}</title>`);
+    expect(body).toContain(
+      `<div class="quoll-preview-chip">${label.replaceAll("&", "&amp;")}</div>`
+    );
+    expect(body).toContain(`<style id="variation">${css}</style>`);
+    expect(body).toContain(js);
+    const inline = body.match(/<script>([\s\S]*?)<\/script>/);
+    expect(() => new Script(inline?.[1] ?? "")).not.toThrow();
   });
 });
 

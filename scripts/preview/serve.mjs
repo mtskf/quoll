@@ -206,17 +206,25 @@ async function renderInstance(cfg, index) {
   // injection safe if that switch ever gains a dynamic arm, not because these
   // literals need escaping today.
   const bodyAttrs = bodyThemeAttrs(cfg.theme);
-  return template
-    .replaceAll("{{DOC_JSON}}", jsStringLiteral(cfg.content))
-    .replaceAll("{{DOC_EOL}}", jsStringLiteral(cfg.eol))
-    .replaceAll("{{PROTOCOL_VERSION}}", String(PREVIEW_PROTOCOL_VERSION))
-    .replaceAll("{{THEME_KIND}}", JSON.stringify(cfg.theme))
-    .replaceAll("{{THEME_VARS}}", escapeStyle(themeVarsCss(cfg.theme)))
-    .replaceAll("{{BODY_CLASS}}", escapeHtml(bodyAttrs.className))
-    .replaceAll("{{BODY_THEME_KIND}}", escapeHtml(bodyAttrs.dataThemeKind))
-    .replaceAll("{{LABEL}}", escapeHtml(label))
-    .replaceAll("{{VARIATION_CSS}}", escapeStyle(variation.css ?? ""))
-    .replaceAll("{{VARIATION_JS}}", escapeScript(variation.js ?? ""));
+  const values = {
+    DOC_JSON: jsStringLiteral(cfg.content),
+    DOC_EOL: jsStringLiteral(cfg.eol),
+    PROTOCOL_VERSION: String(PREVIEW_PROTOCOL_VERSION),
+    THEME_KIND: JSON.stringify(cfg.theme),
+    THEME_VARS: escapeStyle(themeVarsCss(cfg.theme)),
+    BODY_CLASS: escapeHtml(bodyAttrs.className),
+    BODY_THEME_KIND: escapeHtml(bodyAttrs.dataThemeKind),
+    LABEL: escapeHtml(label),
+    VARIATION_CSS: escapeStyle(variation.css ?? ""),
+    VARIATION_JS: escapeScript(variation.js ?? ""),
+  };
+  // One pass over the template only, with a function replacement: a string
+  // replacement would read `$&` / `$$` / `` $` `` / `$'` in the document as
+  // replacement syntax, and chained passes would re-substitute a `{{TOKEN}}`
+  // the document itself contains. Inserted values are never scanned again.
+  return template.replace(/\{\{([A-Z_]+)\}\}/g, (token, name) =>
+    Object.hasOwn(values, name) ? values[name] : token
+  );
 }
 
 function renderGrid(cfg) {
