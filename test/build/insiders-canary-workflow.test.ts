@@ -67,6 +67,28 @@ function stepBlock(yaml: string, name: string): string {
   return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join("\n");
 }
 
+// These assertions read lines, not a YAML tree, so they hold only for the one
+// spelling the file uses. YAML has others for the same mapping — a quoted key
+// (`'permissions': …`) or a flow mapping (`- { cron: … }`) — that a line match
+// would not see. Rather than chase each, reject them: outside `run: |` bodies,
+// every line must be a plain unquoted key (optionally a list item) and nothing
+// may open a flow collection except a `${{ … }}` expression. Same fail-closed
+// stance as ci-concurrency-group.test.ts's reader.
+function nonCanonicalLines(yaml: string): string[] {
+  const bad: string[] = [];
+  let blockIndent = -1;
+  for (const line of yaml.split("\n")) {
+    if (line.trim() === "") continue;
+    if (blockIndent >= 0 && indentOf(line) > blockIndent) continue;
+    blockIndent = -1;
+    const plainKey = /^ *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: .*)?$/.test(line);
+    const flow = /[{[]/.test(line.replace(/\$\{\{.*?\}\}/g, ""));
+    if (!plainKey || flow) bad.push(line);
+    if (/:\s*[|>][-+]?$/.test(line)) blockIndent = indentOf(line);
+  }
+  return bad;
+}
+
 const canary = stripComments(read(canaryPath));
 const ci = stripComments(read(".github/workflows/ci.yml"));
 
@@ -85,6 +107,12 @@ function stepIds(yaml: string): string[] {
       return uses ? uses[1] : line.trim().replace(/^- name: /, "");
     });
 }
+
+describe("insiders canary is written in the one spelling these checks read", () => {
+  it("uses no quoted keys and no flow collections", () => {
+    expect(nonCanonicalLines(canary)).toEqual([]);
+  });
+});
 
 describe("insiders canary never gates a PR", () => {
   it("runs on schedule + workflow_dispatch and nothing else", () => {
@@ -141,15 +169,28 @@ describe("insiders canary runs the E2E host on Insiders", () => {
       "Build (host + webview via esbuild)",
       E2E_STEP,
     ]);
-    expect(stepBlock(canary, "Unit tests")).toMatch(/^\s+run: pnpm test:unit$/m);
-    expect(stepBlock(canary, "Browser tests (@vitest/browser chromium)")).toMatch(
-      /^\s+run: pnpm test:browser$/m
+    // Each one-line command, pinned per step, so a step cannot keep its name
+    // and lose its work (`run: true` in place of the Playwright install would
+    // leave a cold runner with no browser). test:e2e:run only compiles the
+    // launcher; the host loads dist/, which the Build step produces.
+    const oneLineRuns = Object.fromEntries(
+      [
+        "Install deps",
+        "Unit tests",
+        "Install Playwright chromium",
+        "Browser tests (@vitest/browser chromium)",
+        "Build (host + webview via esbuild)",
+        E2E_STEP,
+      ].map((name) => [name, /^\s+run: (.*)$/m.exec(stepBlock(canary, name))?.[1]])
     );
-    // test:e2e:run only compiles the launcher; the host loads dist/, which this
-    // step produces.
-    expect(stepBlock(canary, "Build (host + webview via esbuild)")).toMatch(
-      /^\s+run: pnpm build$/m
-    );
+    expect(oneLineRuns).toEqual({
+      "Install deps": "pnpm install --frozen-lockfile",
+      "Unit tests": "pnpm test:unit",
+      "Install Playwright chromium": "pnpm exec playwright install --with-deps chromium",
+      "Browser tests (@vitest/browser chromium)": "pnpm test:browser",
+      "Build (host + webview via esbuild)": "pnpm build",
+      [E2E_STEP]: "xvfb-run -a pnpm test:e2e:run",
+    });
   });
 
   it("lets no step be skipped or have its failure tolerated", () => {
