@@ -40,6 +40,10 @@ import { type Resolved, resolveInline, type Segment, type Span } from "./inline-
 // Per-construct IR leaf type. Each leaf carries source-position spans for
 // every syntactic boundary so PR2 can dim punctuation characters independently.
 // No leaf stores literal text — renderReadonly derives strings by slicing `raw`.
+// A link also carries its label's resolved inline content (`children`, spans in
+// the same `raw`), built by the tokenizer from the label's own segments, so the
+// renderer and the alt flattener read the label without re-parsing it. An image
+// carries no children: its alt is an attribute, flattened by commonMarkAltText.
 export type CellLeaf =
   | { kind: "escape"; marker: Span; char: Span }
   | { kind: "code"; openFence: Span; content: Span; closeFence: Span }
@@ -47,6 +51,7 @@ export type CellLeaf =
       kind: "link";
       openBracket: Span;
       label: Span;
+      children: Resolved<CellLeaf>[];
       closeBracket: Span;
       openParen: Span;
       dest: Span;
@@ -302,6 +307,11 @@ function flanking(
 // or `]` in any of them never reaches the stack. Inside raw HTML everything is
 // literal source except a whole cell's `\|` (see rawHtmlFinder).
 //
+// A link keeps its label's segments as its `children`, resolved on their own:
+// CommonMark §6.3 processes a label's emphasis when its link forms, so no
+// delimiter inside the label pairs with one outside it. An image's alt segments
+// are dropped (its alt is re-read from the `alt` span by commonMarkAltText).
+//
 // Output is Segment<CellLeaf>[] — a DOM-free IR. Each leaf carries its
 // boundary spans and the pre-computed URL-safety verdict; renderReadonly
 // drives the DOM from it without re-running the security gate.
@@ -488,9 +498,8 @@ function tokenize(raw: string, edge: Edge): Segment<CellLeaf>[] {
         closeParen: { from: link.urlEnd, to: link.end },
         safeUrl: resolveDest(link.url),
       };
-      segments.length = opener.segIndex;
-      textVal = "";
-      textStart = -1;
+      flushText();
+      const labelSegments = segments.splice(opener.segIndex);
       segments.push({
         kind: "leaf",
         leaf: opener.image
@@ -500,7 +509,12 @@ function tokenize(raw: string, edge: Edge): Segment<CellLeaf>[] {
               alt: label,
               ...brackets,
             }
-          : { kind: "link", label, ...brackets },
+          : {
+              kind: "link",
+              label,
+              ...brackets,
+              children: resolveInline(dropOpenerText(labelSegments, label.from)),
+            },
         span: { from: opener.from, to: link.end },
       });
       if (!opener.image) {
@@ -538,6 +552,23 @@ function tokenize(raw: string, edge: Edge): Segment<CellLeaf>[] {
   }
   flushText();
   return segments;
+}
+
+// The label's segments, minus the opener's `[` that starts them. The opener is
+// emitted as text right after a flush (see the opener arm), so the first segment
+// is a text run starting at the `[`; any label text merged into it is kept.
+function dropOpenerText(segments: Segment<CellLeaf>[], labelFrom: number): Segment<CellLeaf>[] {
+  const first = segments[0];
+  if (first?.kind !== "text" || first.span.from !== labelFrom - 1) {
+    throw new Error("link label does not start with its opener text");
+  }
+  if (first.span.to === labelFrom) {
+    return segments.slice(1);
+  }
+  return [
+    { kind: "text", value: first.value.slice(1), span: { from: labelFrom, to: first.span.to } },
+    ...segments.slice(1),
+  ];
 }
 
 // Parse the IR from a raw cell string. The result is a lossless, DOM-free tree
@@ -700,7 +731,7 @@ function decodeAltEntities(s: string): string {
 // entity-decoded; backslash escapes (already isolated as `escape` leaves by the
 // tokenizer) contribute their literal char; code-span content is literal (no
 // entity decode, per CommonMark); emphasis contributes its children flattened;
-// nested links/images contribute their label/alt flattened recursively;
+// nested links contribute their label's children, images their alt re-parsed;
 // autolinks contribute their literal URL text.
 function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): string {
   let out = "";
@@ -729,7 +760,10 @@ function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): st
             out += raw.slice(leaf.content.from, leaf.content.to).replace(/\r\n|[\r\n]/g, " ");
             break;
           case "link":
-            out += flattenNested(raw, leaf.label, depth);
+            out +=
+              depth >= MAX_INLINE_NESTING_DEPTH
+                ? raw.slice(leaf.label.from, leaf.label.to)
+                : flattenInlineText(leaf.children, raw, depth + 1);
             break;
           case "image":
             out += flattenNested(raw, leaf.alt, depth);
@@ -749,8 +783,8 @@ function flattenInlineText(ir: Resolved<CellLeaf>[], raw: string, depth = 0): st
   return out;
 }
 
-// A nested link label / image alt flattens by re-parsing its slice. Labels nest
-// (an image may hold links and images, a link may hold images), so this
+// A nested image alt flattens by re-parsing its slice (the tokenizer keeps no
+// alt segments). Alts nest (an image may hold links and images), so this
 // re-entry spends the walker's depth budget: past MAX_INLINE_NESTING_DEPTH the
 // slice stays inert literal source.
 function flattenNested(raw: string, span: Span, depth: number): string {
@@ -764,7 +798,7 @@ export function commonMarkAltText(raw: string): string {
   if (raw === "") {
     return "";
   }
-  // Nested labels / alts re-enter the parser through flattenNested, which shares
+  // Nested alts re-enter the parser through flattenNested, which shares
   // the walker's MAX_INLINE_NESTING_DEPTH budget with emphasis nesting, so the
   // total stack depth is bounded however deeply brackets nest.
   //

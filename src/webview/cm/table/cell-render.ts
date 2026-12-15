@@ -212,7 +212,8 @@ function renderReadonly(
   resourceBase: string,
   depth: number,
   ctx: RenderContext,
-  signal: AbortSignal
+  signal: AbortSignal,
+  inLink = false
 ): Node[] {
   const out: Node[] = [];
   let pendingText = "";
@@ -233,6 +234,61 @@ function renderReadonly(
     ctx.pendingOpen ??= span.from;
     emitRun(ctx, span.from, span.to, span.to);
     pendingText += raw.slice(span.from, span.to);
+  };
+
+  /** Render `children` into `el` as the content of the construct spanning
+   *  `span`, whose opening markup is `span.from` and closing markup ends at
+   *  `span.to` (an emphasis wrapper, a link label). The caller has checked the
+   *  depth cap. */
+  const renderWrapped = (
+    el: HTMLElement,
+    children: Resolved<CellLeaf>[],
+    span: Span,
+    childInLink: boolean
+  ): void => {
+    flushPending();
+    // SET-IF-EMPTY, never overwrite: an already-pending OUTER opener wins,
+    // so `***x***` and `**_b_**` reach `outerFrom: 0`. Overwriting here
+    // would orphan the outer `**` — a boundary at `x` would expand only
+    // over the inner delimiters and the selection would no longer
+    // round-trip.
+    ctx.pendingOpen ??= span.from;
+    const runsBefore = ctx.runs.length;
+    for (const child of renderReadonly(
+      children,
+      raw,
+      resourceBase,
+      depth + 1,
+      ctx,
+      signal,
+      childInLink
+    )) {
+      el.appendChild(child);
+    }
+    // Runs only ever grow, so this is "the wrapper's subtree rendered text".
+    const emittedText = ctx.runs.length > runsBefore;
+    if (emittedText && !ctx.sawSkipped) {
+      // The wrapper emitted text and nothing invisible follows it, so its
+      // closing markup belongs to the LAST run. `max` because nested
+      // closers accumulate outward — em first, then strong. The
+      // `!sawSkipped` guard is what keeps a trailing invisible construct
+      // (`**a![i](p)**`) from being swallowed into the left run's closers:
+      // extending there would make a boundary that straddles the image look
+      // exact instead of falling back to the whole-cell snap.
+      const last = ctx.runs[ctx.runs.length - 1];
+      last.outerTo = asCellSourceOffset(Math.max(last.outerTo, span.to));
+    } else if (!emittedText) {
+      // The wrapper rendered nothing (`*![i](p)* a` — the trailing SPACE is
+      // load-bearing: with `a` straight after the closer the delimiter run
+      // is not right-flanking, no wrapper forms at all, and this arm is
+      // never reached; or an empty / image-only link label). Drop the
+      // pending opener so its markup is never attributed to a later,
+      // unrelated run, and record the skip so the next run keeps its own
+      // outer span.
+      ctx.pendingOpen = null;
+      ctx.sawSkipped = true;
+    }
+    out.push(el);
   };
 
   for (const node of ir) {
@@ -287,25 +343,22 @@ function renderReadonly(
           }
           case "link": {
             const href = renderableHref(leaf.safeUrl);
-            if (href !== null) {
-              flushPending();
-              // Only the LABEL renders; `[` opens and `](url)` closes.
-              ctx.pendingOpen ??= node.span.from;
-              emitRun(ctx, leaf.label.from, leaf.label.to, node.span.to);
-              const a = document.createElement("a");
-              a.href = href;
-              a.rel = "noopener noreferrer";
-              a.textContent = raw.slice(leaf.label.from, leaf.label.to);
-              const destination = decodeMarkdownDestination(
-                raw.slice(leaf.dest.from, leaf.dest.to)
-              );
-              attachLinkClickGuard(a, destination, signal);
-              out.push(a);
-            } else {
-              // Unsafe or over-cap URL — render the full source slice inert, so
-              // no native gesture can open it.
+            // Unsafe or over-cap URL — render the full source slice inert, so
+            // no native gesture can open it. Past the nesting cap the label is
+            // not walked, so the link renders as its source too.
+            if (href === null || depth >= MAX_INLINE_NESTING_DEPTH) {
               renderInertSource(node.span);
+              break;
             }
+            // Only the LABEL renders, as its own inline content (a linked
+            // image's `<img>`, a `**b**` label's `<strong>`); `[` opens and
+            // `](url)` closes. A tokenizer link never holds another link.
+            const a = document.createElement("a");
+            a.href = href;
+            a.rel = "noopener noreferrer";
+            const destination = decodeMarkdownDestination(raw.slice(leaf.dest.from, leaf.dest.to));
+            attachLinkClickGuard(a, destination, signal);
+            renderWrapped(a, leaf.children, node.span, true);
             break;
           }
           case "image": {
@@ -340,7 +393,15 @@ function renderReadonly(
           }
           case "autolink": {
             const href = renderableHref(leaf.safeUrl);
-            if (href !== null) {
+            if (inLink) {
+              // Links do not nest: inside a link label an autolink shows its
+              // URL as plain text of the outer <a>, not as a second anchor
+              // whose click would compete with the outer link's. `<` opens
+              // and `>` closes, as for a live autolink.
+              ctx.pendingOpen ??= node.span.from;
+              emitRun(ctx, leaf.content.from, leaf.content.to, node.span.to);
+              pendingText += raw.slice(leaf.content.from, leaf.content.to);
+            } else if (href !== null) {
               flushPending();
               // Only the URL text between `<` and `>` renders.
               ctx.pendingOpen ??= node.span.from;
@@ -372,48 +433,7 @@ function renderReadonly(
           renderInertSource(node.span);
           break;
         }
-        flushPending();
-        // SET-IF-EMPTY, never overwrite: an already-pending OUTER opener wins,
-        // so `***x***` and `**_b_**` reach `outerFrom: 0`. Overwriting here
-        // would orphan the outer `**` — a boundary at `x` would expand only
-        // over the inner delimiters and the selection would no longer
-        // round-trip.
-        ctx.pendingOpen ??= node.span.from;
-        const runsBefore = ctx.runs.length;
-        const el = document.createElement(node.tag);
-        for (const child of renderReadonly(
-          node.children,
-          raw,
-          resourceBase,
-          depth + 1,
-          ctx,
-          signal
-        )) {
-          el.appendChild(child);
-        }
-        // Runs only ever grow, so this is "the wrapper's subtree rendered text".
-        const emittedText = ctx.runs.length > runsBefore;
-        if (emittedText && !ctx.sawSkipped) {
-          // The wrapper emitted text and nothing invisible follows it, so its
-          // closing delimiters belong to the LAST run. `max` because nested
-          // closers accumulate outward — em first, then strong. The
-          // `!sawSkipped` guard is what keeps a trailing invisible construct
-          // (`**a![i](p)**`) from being swallowed into the left run's closers:
-          // extending there would make a boundary that straddles the image look
-          // exact instead of falling back to the whole-cell snap.
-          const last = ctx.runs[ctx.runs.length - 1];
-          last.outerTo = asCellSourceOffset(Math.max(last.outerTo, node.span.to));
-        } else if (!emittedText) {
-          // The wrapper rendered nothing (`*![i](p)* a` — the trailing SPACE is
-          // load-bearing: with `a` straight after the closer the delimiter run
-          // is not right-flanking, no wrapper forms at all, and this arm is
-          // never reached). Drop the pending opener so its delimiters are never
-          // attributed to a later, unrelated run, and record the skip so the
-          // next run keeps its own outer span.
-          ctx.pendingOpen = null;
-          ctx.sawSkipped = true;
-        }
-        out.push(el);
+        renderWrapped(document.createElement(node.tag), node.children, node.span, inLink);
         break;
       }
       default:

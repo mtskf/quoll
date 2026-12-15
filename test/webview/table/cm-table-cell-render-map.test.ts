@@ -114,6 +114,11 @@ describe("cell source map invariants", () => {
     "a &copy; b",
     "***nested bold em***",
     "**[link](https://example.com)**",
+    "[**b**](u)",
+    "[![a](https://e.test/p.png)](https://e.test/)",
+    "[![a](./i.png)](https://e.test/)",
+    "[a `c` \\| *e*](https://e.test/)",
+    "[<https://e.test/a>](https://e.test/)",
     "text with  double  spaces",
     "trailing backslash \\",
     "\u{1f600} emoji",
@@ -146,6 +151,8 @@ describe("cell source map invariants", () => {
       "&amp;",
       "&#128512;",
       "[l](https://e.test)",
+      "[*l*](https://e.test)",
+      "[![a](./i.png)](https://e.test)",
       "![a](./i.png)",
       "<https://e.test>",
       "<b>x</b>",
@@ -270,6 +277,35 @@ describe("cell source map — walker rules", () => {
         outerTo: empty.length + 1,
       },
     ]);
+  });
+
+  // A formatted label maps like the same formatting outside a link: the
+  // rendered `b` is source `b`, and its outer span is the link's whole source,
+  // so a selection of `b` round-trips to `[**b**](u)`.
+  it("maps a bold link label's text to its own source", () => {
+    expect(runsOf("[**b**](u)")).toEqual([{ from: 3, to: 4, outerFrom: 0, outerTo: 10 }]);
+  });
+
+  // A live linked image renders no text, so it emits no run — not a made-up run
+  // for its `![a](src)` — and the next run keeps its own outer span.
+  it("emits no run for a live linked image, and marks the skip", () => {
+    const linked = "[![a](https://e.test/p.png)](https://e.test/)";
+    expect(runsOf(linked)).toEqual([]);
+    expect(runsOf(`${linked}a`)).toEqual([
+      {
+        from: linked.length,
+        to: linked.length + 1,
+        outerFrom: linked.length,
+        outerTo: linked.length + 1,
+      },
+    ]);
+  });
+
+  // An inert image inside a live link renders its source, which the link's
+  // brackets wrap: one run, owned by the whole link.
+  it("maps an inert linked image to one run over its source", () => {
+    const src = "[![a](./i.png)](https://e.test/)";
+    expect(runsOf(src)).toEqual([{ from: 1, to: 14, outerFrom: 0, outerTo: src.length }]);
   });
 
   it("emits a whole-span run for an inert link (its source renders verbatim)", () => {
