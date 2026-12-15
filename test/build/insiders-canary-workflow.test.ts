@@ -78,13 +78,21 @@ function nonCanonicalLines(yaml: string): string[] {
   const bad: string[] = [];
   let blockIndent = -1;
   for (const line of yaml.split("\n")) {
-    if (line.trim() === "") continue;
-    if (blockIndent >= 0 && indentOf(line) > blockIndent) continue;
+    if (line.trim() === "") {
+      continue;
+    }
+    if (blockIndent >= 0 && indentOf(line) > blockIndent) {
+      continue;
+    }
     blockIndent = -1;
     const plainKey = /^ *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: .*)?$/.test(line);
     const flow = /[{[]/.test(line.replace(/\$\{\{.*?\}\}/g, ""));
-    if (!plainKey || flow) bad.push(line);
-    if (/:\s*[|>][-+]?$/.test(line)) blockIndent = indentOf(line);
+    if (!plainKey || flow) {
+      bad.push(line);
+    }
+    if (/:\s*[|>][-+]?$/.test(line)) {
+      blockIndent = indentOf(line);
+    }
   }
   return bad;
 }
