@@ -29,6 +29,7 @@
 // `test/build/tsconfig.json` under `pnpm compile`.
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Script } from "node:vm";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -169,6 +170,45 @@ describe("preview server — the seed carries the current protocol and a wire eo
     const { status, body } = await fetchInstance({ eol: "cr", content: "a" });
     expect(status).toBe(500);
     expect(body).toContain('unknown eol "cr"');
+  });
+});
+
+// The template is filled per request, and the document body is user content: it
+// must reach DOC byte for byte whatever it contains. Two ways a chained
+// string-replacement fill corrupts it: a `$` pattern in the inserted value is read
+// as replacement syntax (`$&`, `$$`, `$\``, `$'`), and a token spelled in the body
+// is substituted again by a later pass. Either one hands the webview a document
+// that differs from the file — or a script that no longer parses.
+describe("preview server — the document body reaches DOC verbatim", () => {
+  const TOKENS = [
+    "{{DOC_JSON}}",
+    "{{DOC_EOL}}",
+    "{{PROTOCOL_VERSION}}",
+    "{{THEME_KIND}}",
+    "{{THEME_VARS}}",
+    "{{BODY_CLASS}}",
+    "{{BODY_THEME_KIND}}",
+    "{{LABEL}}",
+    "{{VARIATION_CSS}}",
+    "{{VARIATION_JS}}",
+  ];
+  // LF-only on purpose, so the EOL canonicalisation leaves the bytes untouched.
+  const content = ["# $& $$ $` $' $1 $<x>", ...TOKENS, "echo $'hi'", ""].join("\n");
+
+  it("every $ pattern and every template token survives, and the seed script parses", async () => {
+    const { status, body } = await fetchInstance({ content });
+
+    expect(status).toBe(200);
+    // jsStringLiteral's own `<` escape (the `$<x>` named-group pattern) is the
+    // one expected difference from JSON.stringify.
+    expect(body).toContain(`var DOC = ${JSON.stringify(content).replaceAll("<", "\\u003c")};`);
+    expect(body).toContain('var DOC_EOL = "\\n";');
+    expect(body).toContain('var THEME_KIND = "light";');
+
+    // The inline (classic) script is the one the fill writes into; it must compile.
+    const inline = body.match(/<script>([\s\S]*?)<\/script>/);
+    expect(inline).not.toBeNull();
+    expect(() => new Script(inline?.[1] ?? "")).not.toThrow();
   });
 });
 
