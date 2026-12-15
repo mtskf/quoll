@@ -12,11 +12,14 @@
 // What is left out, and why (each is owned by another TODO entry or test):
 // - `~~` / `==`: Quoll resolves them as strikethrough / highlight, which
 //   commonmark.js does not have. An input holding either is skipped.
-// - Character references inside a tag, email autolinks, link titles and
-//   `<dest>`, and the URI-autolink groups (scheme length, empty / control /
-//   NBSP bodies, reference-looking text, a cell's `\|`): the alphabet below
-//   cannot spell any of them (it has no `@`, `:`, `=`, `|`, `(` on its own,
-//   or a tag with attributes), so no filter is needed. A new alphabet token
+// - Character references inside raw HTML: commonmark.js keeps them literal,
+//   Quoll decodes them. The alphabet can spell one (`<!a&amp;>` is a
+//   declaration), so an input is skipped when commonmark.js parses raw HTML
+//   holding a `&` anywhere in it (`holdsReferenceInHtml`).
+// - Email autolinks, link titles and `<dest>`, and the URI-autolink groups
+//   (scheme length, empty / control / NBSP bodies, reference-looking text, a
+//   cell's `\|`): the alphabet below cannot spell any of them (it has no `@`,
+//   `:`, `|` or `(` on its own), so no filter is needed. A new alphabet token
 //   that can spell one must come with a filter here.
 // - How a link label displays in the DOM is not judged here; only whether the
 //   image is recognised and its alt string.
@@ -174,8 +177,34 @@ const ALPHABET = [
   '"',
 ];
 
-// Quoll-only syntax (see the header).
-const isExcluded = (label: string): boolean => label.includes("~~") || label.includes("==");
+// Raw HTML holding a `&` anywhere in commonmark.js's tree for `src`.
+function holdsReferenceInHtml(node: Node): boolean {
+  for (let child = node.firstChild; child !== null; child = child.next) {
+    if (child.type === "html_inline" && (child.literal ?? "").includes("&")) {
+      return true;
+    }
+    if (holdsReferenceInHtml(child)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The groups left out in the header.
+const isExcluded = (src: string): boolean =>
+  src.includes("~~") || src.includes("==") || holdsReferenceInHtml(cmark.parse(src));
+
+describe("corpus exclusions", () => {
+  it.each([image("<!a&amp;>"), image("x <!a &amp; a> y"), image("~~a~~"), image("a==b")])(
+    "skips %s",
+    (src) => {
+      expect(isExcluded(src)).toBe(true);
+    }
+  );
+  it.each([image("a&amp;b"), image("<b>&amp;"), image("<!a>"), image("*a*")])("keeps %s", (src) => {
+    expect(isExcluded(src)).toBe(false);
+  });
+});
 
 const SEED = 0x1a6e_0a17;
 const SAMPLES = 100_000;
@@ -193,10 +222,10 @@ describe("fixed-seed differential corpus", () => {
       for (let k = 0; k < tokens; k++) {
         label += ALPHABET[Math.floor(rng() * ALPHABET.length)];
       }
-      if (isExcluded(label)) {
+      const src = image(label);
+      if (isExcluded(src)) {
         continue;
       }
-      const src = image(label);
       const commonmark = commonmarkVerdict(src);
       const quoll = quollVerdict(src);
       compared++;
