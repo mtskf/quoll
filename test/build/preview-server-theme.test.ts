@@ -216,10 +216,12 @@ describe("preview server — the document body reaches DOC verbatim", () => {
   });
 
   it("variation label, CSS and JS are inserted verbatim too", async () => {
-    // Each value carries every $ pattern plus a token that a LATER pass of the old
-    // chained fill would have re-substituted (LABEL and VARIATION_CSS both precede
-    // VARIATION_JS). No `'`, `"`, `&`-entity or `</` so the per-token escaping
-    // leaves the bytes alone and the expected text is the input itself.
+    // Each value carries $ patterns the old string replacement would expand. The
+    // label and CSS also spell {{VARIATION_JS}}, which a LATER pass of the old
+    // chained fill re-substituted; the JS spells {{DOC_JSON}}, an earlier token,
+    // so it must come through untouched too. The label omits `$'` because
+    // escapeHtml rewrites `'`, and its expected text applies escapeHtml's `&`
+    // rewrite; the CSS and JS contain no `</`, so they are expected as written.
     const label = "lbl $& $$ $` {{VARIATION_JS}}";
     const css = "/* $& $$ $` $' {{VARIATION_JS}} */ .x { color: red; }";
     const js = "window.__v = `$& $$ $' {{DOC_JSON}}`;";
