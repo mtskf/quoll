@@ -1,0 +1,120 @@
+// Pins the contract of insiders-canary.yml, the weekly run of the suite against
+// VS Code Insiders.
+//
+// Three properties carry the design, and nothing GitHub checks enforces any of
+// them:
+//
+//  1. NEVER GATES A PR. The canary exists to see upstream breakage weeks before
+//     it reaches stable; a red Insiders build is news about VS Code, not about
+//     the PR. So the workflow is reachable from `schedule` + `workflow_dispatch`
+//     only — a `pull_request` / `push` trigger would turn it into a required-
+//     looking check that goes red for reasons no PR can fix.
+//  2. THE E2E HOST IS INSIDERS. The launcher keeps its 1.94.0 pin unless
+//     QUOLL_E2E_VSCODE_VERSION is set; if the E2E step lost that env, the
+//     canary would silently re-run the pinned suite and stay green forever.
+//  3. NO SHARED `.vscode-test` CACHE. ci.yml keys that cache on the pinned
+//     version constant; Insiders is a rolling build, so restoring a cached
+//     download would test a stale Insiders (or, under ci.yml's key, 1.94.0).
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { VSCODE_VERSION_ENV } from "../extension/launch";
+import { indentOf } from "./workflow-run-script";
+
+const read = (path: string) =>
+  readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), "utf8");
+
+const canaryPath = ".github/workflows/insiders-canary.yml";
+
+// Comments are stripped so the header's prose (which names `pull_request` and
+// `.vscode-test` while explaining why they are absent) cannot satisfy or trip
+// an assertion about the wiring.
+function stripComments(yaml: string): string {
+  return yaml
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith("#"))
+    .map((line) => line.replace(/\s+#.*$/, ""))
+    .join("\n");
+}
+
+function topLevelBlock(yaml: string, key: string): string {
+  const lines = yaml.split("\n");
+  const start = lines.indexOf(`${key}:`);
+  if (start === -1) {
+    throw new Error(`top-level key not found in ${canaryPath}: ${key}`);
+  }
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => /^\S/.test(line));
+  return (end === -1 ? rest : rest.slice(0, end)).join("\n");
+}
+
+function stepBlock(yaml: string, name: string): string {
+  const lines = yaml.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
+  if (start === -1) {
+    throw new Error(`step not found in ${canaryPath}: ${name}`);
+  }
+  const indent = indentOf(lines[start]);
+  const nextEntry = new RegExp(`^ {${indent}}- `);
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => nextEntry.test(line));
+  return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join("\n");
+}
+
+const canary = stripComments(read(canaryPath));
+const ci = stripComments(read(".github/workflows/ci.yml"));
+
+const E2E_STEP = "E2E tests against VS Code Insiders (xvfb-run)";
+
+describe("insiders canary never gates a PR", () => {
+  it("runs on schedule + workflow_dispatch and nothing else", () => {
+    // An allowlist, not a denylist of push / pull_request: any other trigger
+    // (pull_request_target, workflow_run, merge_group) would attach the canary
+    // to branch activity just the same.
+    const triggers = topLevelBlock(canary, "on");
+    const triggerKeys = triggers
+      .split("\n")
+      .filter((line) => /^ {2}\S/.test(line))
+      .map((line) => line.trim());
+    expect(triggerKeys).toEqual(["schedule:", "workflow_dispatch:"]);
+    // The key list cannot see an empty `schedule:`; the cron is what makes it weekly.
+    expect(triggers).toMatch(/^\s+- cron: '\d+ \d+ \* \* \d'$/m);
+  });
+
+  it("grants the workflow token no write scope", () => {
+    expect(topLevelBlock(canary, "permissions").trim()).toBe("contents: read");
+  });
+});
+
+describe("insiders canary runs the E2E host on Insiders", () => {
+  it("sets the launcher override to insiders on the E2E step", () => {
+    const step = stepBlock(canary, E2E_STEP);
+    expect(step).toMatch(new RegExp(`^\\s+${VSCODE_VERSION_ENV}: insiders$`, "m"));
+    expect(step).toMatch(/^\s+run: xvfb-run -a pnpm test:e2e:run$/m);
+  });
+
+  it("sets the override nowhere else in the file", () => {
+    // Scoped to the E2E step on purpose: unit and browser suites never spawn a
+    // VS Code host, so a workflow-level env would only blur which step the
+    // override is for.
+    const hits = canary.split("\n").filter((line) => line.includes(VSCODE_VERSION_ENV));
+    expect(hits).toHaveLength(1);
+  });
+
+  it("also runs the unit and browser suites", () => {
+    expect(canary).toMatch(/^\s+run: pnpm test:unit$/m);
+    expect(canary).toMatch(/^\s+run: pnpm test:browser$/m);
+  });
+
+  it("does not cache the rolling Insiders download", () => {
+    expect(canary).not.toMatch(/\.vscode-test|vscode-test-/);
+  });
+});
+
+describe("ci.yml keeps the pinned E2E host", () => {
+  it("never sets the launcher override", () => {
+    // ci.yml's `.vscode-test` cache key is grepped from the pinned constant in
+    // launch.ts; an override there would run a different host under that key.
+    expect(ci).not.toContain(VSCODE_VERSION_ENV);
+  });
+});
