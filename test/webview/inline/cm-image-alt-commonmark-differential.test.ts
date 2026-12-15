@@ -5,8 +5,10 @@
 // Quoll's side is the table-cell parser (`parseCellInline`) for recognition and
 // `commonMarkAltText` for the alt. Recognition here is the table cell's only:
 // a standalone block image is found from Lezer's Image node (image-field.ts),
-// which this test does not cover. The alt normaliser is shared by both, so the
-// alt half holds for the block image too. "Recognised" means the whole input
+// which this test does not cover. Both callers share `commonMarkAltText`, but
+// this test feeds it only labels the cell parser extracts; the block image
+// extracts its own label (and strips continuation indent), so block-image alt
+// parity is not established here. "Recognised" means the whole input
 // is one image node on both sides; a string that is anything else (text with
 // a literal `![`, a link around text, an image followed by text) is "not an
 // image", and those cases are compared too.
