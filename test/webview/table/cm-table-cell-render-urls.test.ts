@@ -151,6 +151,26 @@ describe("renderCellInline — the destination gate", () => {
     }
   );
 
+  // Links do not nest at any depth: an autolink under emphasis in a label is
+  // plain text too, not an anchor inside the outer one.
+  it("renders an autolink under emphasis in a label as plain text", () => {
+    expect(htmlWithoutTooltip(renderCellInline("[**<https://e.test/a>**](https://e.test/)"))).toBe(
+      '<a href="https://e.test/" rel="noopener noreferrer"><strong>https://e.test/a</strong></a>'
+    );
+  });
+
+  // A cell's `\|` is its pipe before inline parsing (GFM example 200), so an
+  // autolink shows it as `|`, in a link label or on its own.
+  it.each([
+    ["[<https://e.test/a\\|b>](u)", '<a href="u" rel="noopener noreferrer">https://e.test/a|b</a>'],
+    [
+      "<https://e.test/a\\|b>",
+      '<a href="https://e.test/a|b" rel="noopener noreferrer">https://e.test/a|b</a>',
+    ],
+  ])("shows a cell's escaped pipe in an autolink as a pipe (%s)", (raw, expected) => {
+    expect(htmlWithoutTooltip(renderCellInline(raw))).toBe(expected);
+  });
+
   // A `]` belongs to the nearest open `[` (CommonMark §6.3): the code span hides
   // its `]`, so the next `]` closes `[good`, and that link deactivates the outer
   // `[` (links do not nest), leaving a later `](…)` literal.

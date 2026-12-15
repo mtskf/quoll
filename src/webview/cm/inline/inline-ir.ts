@@ -91,10 +91,10 @@ export function assertNever(x: never): never {
   throw new Error(`Unhandled CellLeaf kind: ${JSON.stringify(x)}`);
 }
 
-// Maximum emphasis-nesting depth the display walkers (renderReadonly in
-// cell-render.ts, flattenInlineText below) descend before falling back to inert
-// literal source text. Generous headroom over any real Markdown (real nesting
-// is ≤ ~3) yet far below the ~10k JS call-stack limit, so a crafted deep nest
+// Maximum wrapper-nesting depth (emphasis wrappers and link labels) the display
+// walkers (renderReadonly in cell-render.ts, flattenInlineText below) descend
+// before falling back to inert literal source text. Generous headroom over any
+// real Markdown (real nesting is ≤ ~3) yet far below the ~10k JS call-stack limit, so a crafted deep nest
 // (`*…a…*`, depth O(input length)) renders literal instead of overflowing the
 // stack. `toResolved` (inline-emphasis.ts) is iterative and needs no cap; this
 // bounds only the recursive DOM/string walkers that consume its tree. Lives

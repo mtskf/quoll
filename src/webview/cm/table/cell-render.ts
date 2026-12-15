@@ -155,7 +155,8 @@ interface RenderContext {
   /** Source that renders NO text has passed since the last run. This is what
    *  keeps a boundary from claiming to be exact across an invisible construct:
    *  it both suppresses the pending opener (that markup is not this run's) and
-   *  blocks the closer extension in the emphasis arm. */
+   *  blocks the closer extension in `renderWrapped` (emphasis wrappers and link
+   *  labels). */
   sawSkipped: boolean;
 }
 
@@ -196,6 +197,33 @@ function emitRun(ctx: RenderContext, from: number, to: number, outerTo: number):
   ctx.sawSkipped = false;
 }
 
+/** Emit the runs for `raw[from, to)` rendered with each `\|` shown as its pipe
+ *  (GFM tables: `\|` is the cell's pipe before inline parsing, so also inside a
+ *  code span — spec example 200 — or an autolink), and return that text. Only
+ *  the `|` renders and its `\` is an opener, as for an escape leaf. Each piece
+ *  before an escape ends at that escape; only the last piece's outer span
+ *  reaches `outerTo`. Each `\|` search runs over this slice only, and callers'
+ *  slices are disjoint, so the searches are linear in their combined length. */
+function emitPipeUnescaped(
+  ctx: RenderContext,
+  raw: string,
+  from: number,
+  to: number,
+  outerTo: number
+): string {
+  const content = raw.slice(from, to);
+  let start = 0;
+  for (let k = content.indexOf("\\|"); k !== -1; k = content.indexOf("\\|", start)) {
+    if (k > start) {
+      emitRun(ctx, from + start, from + k, from + k);
+    }
+    ctx.pendingOpen ??= from + k;
+    start = k + 1; // the `|` renders verbatim with the next piece
+  }
+  emitRun(ctx, from + start, to, outerTo);
+  return content.replaceAll("\\|", "|");
+}
+
 // Walk a Resolved<CellLeaf>[] and emit DOM nodes byte-identically to the
 // previous direct-DOM tokenizer. A pending text buffer merges adjacent text
 // values, escape unescaped chars, and inert-construct source slices into a
@@ -226,7 +254,7 @@ function renderReadonly(
   };
 
   /** A construct rendered INERT: its whole source slice becomes text (a blocked
-   *  or over-cap URL, an emphasis past the nesting cap), so the run is the whole
+   *  or over-cap URL, an emphasis or link past the nesting cap), so the run is the whole
    *  span and there is no markup for it to own. No flushPending() — we emit no
    *  element, so the slice merges with adjacent text, which is the
    *  single-text-node topology the renderReadonly topology tests pin. */
@@ -318,26 +346,15 @@ function renderReadonly(
           case "code": {
             flushPending();
             ctx.pendingOpen ??= node.span.from;
-            // GFM tables: `\|` is the cell's pipe even inside a code span (spec
-            // example 200), so only its `|` renders and its `\` is an opener,
-            // as for an escape leaf. Each piece before an escape ends at that
-            // escape; only the last piece's outer span reaches the closing fence.
-            // Each `\|` search runs over this span's own content only, and spans
-            // are disjoint, so the pipe searches are linear in the combined
-            // length of the cell's code-span contents.
-            const { from, to } = leaf.content;
-            const content = raw.slice(from, to);
-            let start = 0;
-            for (let k = content.indexOf("\\|"); k !== -1; k = content.indexOf("\\|", start)) {
-              if (k > start) {
-                emitRun(ctx, from + start, from + k, from + k);
-              }
-              ctx.pendingOpen ??= from + k;
-              start = k + 1; // the `|` renders verbatim with the next piece
-            }
-            emitRun(ctx, from + start, to, node.span.to);
+            // A cell's `\|` renders as its pipe even inside a code span.
             const el = document.createElement("code");
-            el.textContent = content.replaceAll("\\|", "|");
+            el.textContent = emitPipeUnescaped(
+              ctx,
+              raw,
+              leaf.content.from,
+              leaf.content.to,
+              node.span.to
+            );
             out.push(el);
             break;
           }
@@ -401,19 +418,30 @@ function renderReadonly(
               // Links do not nest: inside a link label an autolink shows its
               // URL as plain text of the outer <a>, not as a second anchor
               // whose click would compete with the outer link's. `<` opens
-              // and `>` closes, as for a live autolink.
+              // and `>` closes, as for a live autolink; a cell's `\|` is its pipe.
               ctx.pendingOpen ??= node.span.from;
-              emitRun(ctx, leaf.content.from, leaf.content.to, node.span.to);
-              pendingText += raw.slice(leaf.content.from, leaf.content.to);
+              pendingText += emitPipeUnescaped(
+                ctx,
+                raw,
+                leaf.content.from,
+                leaf.content.to,
+                node.span.to
+              );
             } else {
               flushPending();
-              // Only the URL text between `<` and `>` renders.
+              // Only the URL text between `<` and `>` renders, a cell's `\|`
+              // as its pipe.
               ctx.pendingOpen ??= node.span.from;
-              emitRun(ctx, leaf.content.from, leaf.content.to, node.span.to);
               const a = document.createElement("a");
               a.href = href;
               a.rel = "noopener noreferrer";
-              a.textContent = raw.slice(leaf.content.from, leaf.content.to);
+              a.textContent = emitPipeUnescaped(
+                ctx,
+                raw,
+                leaf.content.from,
+                leaf.content.to,
+                node.span.to
+              );
               // The prose opener handles inline links only. Autolinks use the safe href.
               attachLinkClickGuard(a, href, signal);
               out.push(a);

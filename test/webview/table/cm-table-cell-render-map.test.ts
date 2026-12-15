@@ -119,6 +119,8 @@ describe("cell source map invariants", () => {
     "[![a](./i.png)](https://e.test/)",
     "[a `c` \\| *e*](https://e.test/)",
     "[<https://e.test/a>](https://e.test/)",
+    "[**<https://e.test/a\\|b>**](https://e.test/)",
+    "<https://e.test/a\\|b>",
     "text with  double  spaces",
     "trailing backslash \\",
     "\u{1f600} emoji",
@@ -306,6 +308,17 @@ describe("cell source map — walker rules", () => {
   it("maps an inert linked image to one run over its source", () => {
     const src = "[![a](./i.png)](https://e.test/)";
     expect(runsOf(src)).toEqual([{ from: 1, to: 14, outerFrom: 0, outerTo: src.length }]);
+  });
+
+  // An autolink's `\|` in a label renders its `|` only; the `\` is that
+  // piece's opener, as in a code span, and the last piece owns the link's end.
+  it("maps a pipe escape inside an autolink in a label like an escape leaf", () => {
+    const src = "[<https://e.test/a\\|b>](u)";
+    const pipe = src.indexOf("\\|");
+    expect(runsOf(src)).toEqual([
+      { from: 2, to: pipe, outerFrom: 0, outerTo: pipe },
+      { from: pipe + 1, to: pipe + 3, outerFrom: pipe, outerTo: src.length },
+    ]);
   });
 
   it("emits a whole-span run for an inert link (its source renders verbatim)", () => {
