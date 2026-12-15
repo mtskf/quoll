@@ -2,6 +2,12 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.100 — 2026-12-15
+
+### Fixed
+
+- Clicking a collapsed frontmatter block while focus is outside the editor now lets you type straight away; before, the caret moved but keystrokes went nowhere.
+
 ## 0.1.99 — 2026-12-12
 
 ### Fixed
