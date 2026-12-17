@@ -77,8 +77,10 @@ export type ViewStatePersistence = {
   receive(view: EditorView, saved: ViewStateWire | null): void;
   /** The shell applied a host Document. The restore waits for the first one. */
   documentApplied(view: EditorView): void;
-  /** A non-transaction interaction (remote caret handoff). */
-  markInteracted(): void;
+  /** A non-transaction interaction (remote caret handoff). Returns `true` when
+   *  it cancelled a restore correction still in flight, i.e. one that may not
+   *  have scrolled yet: the caller then owns revealing its caret. */
+  markInteracted(): boolean;
   /** Teardown / hide: post a pending save now. */
   flush(): void;
   /** Resolves once the restore is finished: applied and its scroll correction
@@ -468,7 +470,9 @@ export function createViewStatePersistence(opts: {
       tryOpenGate(v);
     },
     markInteracted() {
+      const cancelledCorrection = capturePaused;
       noteInteraction();
+      return cancelledCorrection;
     },
     flush() {
       if (view === null || destroyed || !savingEnabled) {

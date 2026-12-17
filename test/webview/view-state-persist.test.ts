@@ -891,6 +891,35 @@ describe("view-state persistence — editor wiring", () => {
     expect(stale).toEqual([]);
   });
 
+  it("a switch caret equal to the restored caret still reveals it when it cancels the restore", () => {
+    // text → Quoll round trip with no caret move: Document, view-state-restore
+    // (correction waiting for its first frame), then the same caret.
+    const { handle, view } = mountWithDoc();
+    const head = DOC.indexOf("alpha text") + 2; // outside the saved "# Two" fold
+    const saved = { ...savedState(), anchor: head, head };
+    handle.applyViewState(saved);
+    expect(view.state.selection.main.head).toBe(head);
+    const dispatch = vi.spyOn(view, "dispatch");
+    const line = view.state.doc.lineAt(head);
+    handle.applyRemoteCaret({ line: line.number - 1, character: head - line.from });
+    // The restore's correction was cancelled before it scrolled, so the caret
+    // must be revealed even though it is already in place.
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    const spec = dispatch.mock.calls[0][0] as { effects?: unknown; selection?: unknown };
+    expect(spec.selection).toBeUndefined();
+    expect(spec.effects).toBeDefined();
+    expect(view.state.selection.main.head).toBe(head);
+  });
+
+  it("a remote caret already in place with no restore to cancel dispatches nothing", () => {
+    const { handle, view } = mountWithDoc();
+    handle.applyViewState(null);
+    view.dispatch({ selection: { anchor: 5 } });
+    const dispatch = vi.spyOn(view, "dispatch");
+    handle.applyRemoteCaret({ line: 0, character: 5 });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("a remote caret equal to the range head keeps the range, and the save keeps it", () => {
     // Hide/show: the active-edge caret-apply carries the last reported caret,
     // which is the head of the live range.

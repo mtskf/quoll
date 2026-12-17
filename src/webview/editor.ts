@@ -1548,8 +1548,10 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     },
     applyRemoteCaret(caret) {
       // The handoff caret is the user's intent: a view-state restore that has
-      // not landed yet must not override it.
-      viewState.markInteracted();
+      // not landed yet must not override it. If this cancels a restore whose
+      // correction may not have scrolled yet, nothing else will bring the view
+      // to the caret, so it is revealed below even when already in place.
+      const cancelledRestore = viewState.markInteracted();
       // The host-supplied caret supersedes any caret still waiting to be
       // reported (e.g. a view-state restore's selection dispatched just before
       // the switch caret-apply). Its delayed report would overwrite the host's
@@ -1597,6 +1599,10 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
           // brings the carried caret into view, matching the text-editor side's
           // revealRange. Pattern mirrors block-zone-arrow-keymap's caret dispatch.
           view.dispatch({ selection: { anchor }, scrollIntoView: true });
+        } else if (cancelledRestore) {
+          // Same position (an unchanged text → Quoll round trip): reveal only,
+          // keeping the selection (and any range) as it is.
+          view.dispatch({ effects: EditorView.scrollIntoView(anchor) });
         }
       } finally {
         // try/finally so a throw cannot leave the flag stuck true (which would
