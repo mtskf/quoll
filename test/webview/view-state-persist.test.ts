@@ -907,7 +907,15 @@ describe("view-state persistence — editor wiring", () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
     const spec = dispatch.mock.calls[0][0] as { effects?: unknown; selection?: unknown };
     expect(spec.selection).toBeUndefined();
-    expect(spec.effects).toBeDefined();
+    // The one effect is EditorView.scrollIntoView targeting the carried head.
+    const effects = [spec.effects].flat() as { value: unknown }[];
+    expect(effects).toHaveLength(1);
+    // Same effect kind as EditorView.scrollIntoView (its value is a ScrollTarget).
+    const probe = EditorView.scrollIntoView(0).value as object;
+    expect((effects[0].value as object).constructor).toBe(probe.constructor);
+    const target = effects[0].value as { range: { anchor: number; head: number } };
+    expect(target.range.anchor).toBe(head);
+    expect(target.range.head).toBe(head);
     expect(view.state.selection.main.head).toBe(head);
   });
 
@@ -920,20 +928,42 @@ describe("view-state persistence — editor wiring", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it("a remote caret equal to the range head keeps the range, and the save keeps it", () => {
-    // Hide/show: the active-edge caret-apply carries the last reported caret,
-    // which is the head of the live range.
+  // A caret-apply is only posted for a real handoff (the host skips it on a
+  // plain reveal), so an incoming point always collapses a range — even one
+  // whose head equals it — and the next keystroke inserts at the point instead
+  // of replacing the range.
+  it("a remote caret equal to the range head collapses it, and typing inserts at the point", () => {
     const { handle, view } = mountWithDoc();
     handle.applyViewState(null);
     view.dispatch({ selection: EditorSelection.single(9, 14) });
     const headLine = view.state.doc.lineAt(14);
     handle.applyRemoteCaret({ line: headLine.number - 1, character: 14 - headLine.from });
-    expect(view.state.selection.main.anchor).toBe(9);
+    expect(view.state.selection.main.anchor).toBe(14);
     expect(view.state.selection.main.head).toBe(14);
     handle.flushPending();
     const saves = posted("view-state-save");
-    expect(saves[saves.length - 1].state.anchor).toBe(9);
+    expect(saves[saves.length - 1].state.anchor).toBe(14);
     expect(saves[saves.length - 1].state.head).toBe(14);
+    view.dispatch(view.state.replaceSelection("Z"), { userEvent: "input.type" });
+    expect(view.state.doc.toString()).toBe(`${DOC.slice(0, 14)}Z${DOC.slice(14)}`);
+  });
+
+  it("an equal-head switch onto a restored range collapses it (fresh panel order)", () => {
+    // text → Quoll switch: Document, restore of a saved range, then the text
+    // editor's point at the range head.
+    const { handle, view } = mountWithDoc();
+    handle.applyViewState({ ...savedState(), anchor: 9, head: 14 });
+    expect(view.state.selection.main.anchor).toBe(9);
+    const headLine = view.state.doc.lineAt(14);
+    handle.applyRemoteCaret({ line: headLine.number - 1, character: 14 - headLine.from });
+    expect(view.state.selection.main.empty).toBe(true);
+    expect(view.state.selection.main.head).toBe(14);
+    handle.flushPending();
+    const saves = posted("view-state-save");
+    expect(saves[saves.length - 1].state.anchor).toBe(14);
+    expect(saves[saves.length - 1].state.head).toBe(14);
+    view.dispatch(view.state.replaceSelection("Z"), { userEvent: "input.type" });
+    expect(view.state.doc.toString()).toBe(`${DOC.slice(0, 14)}Z${DOC.slice(14)}`);
   });
 
   it("a remote caret elsewhere still moves the caret and collapses the range", () => {
@@ -1017,6 +1047,37 @@ describe("view-state persistence — editor wiring", () => {
     unfoldAll(view);
     expect(folds(view)).toEqual([]);
     expect(view.state.doc.toString()).toBe(content);
+  });
+
+  // Skipping caret-apply on a plain reveal drops its view.focus(): focus left
+  // stranded on <body> when the window regains focus goes back to the editor.
+  it("window focus with focus stranded on body focuses the editor", () => {
+    const { view } = mountWithDoc();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    window.dispatchEvent(new Event("focus"));
+    expect(view.hasFocus).toBe(true);
+  });
+
+  it("window focus never steals focus from a focused control", () => {
+    const { view } = mountWithDoc();
+    const input = document.createElement("input");
+    container.appendChild(input);
+    input.focus();
+    expect(document.activeElement).toBe(input);
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(input);
+    expect(view.hasFocus).toBe(false);
+  });
+
+  it("becoming visible in a focused window with focus on body focuses the editor", () => {
+    const { view } = mountWithDoc();
+    (document.activeElement as HTMLElement | null)?.blur();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    setVisibility("hidden");
+    expect(view.hasFocus).toBe(false);
+    setVisibility("visible");
+    expect(view.hasFocus).toBe(true);
   });
 
   it("never touches the webview state bag", async () => {

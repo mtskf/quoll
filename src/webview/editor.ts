@@ -1387,6 +1387,30 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     }
   }
 
+  // Focus recovery on reactivation. A plain reveal posts no caret-apply (the
+  // host only sends one for a real text-editor → Quoll handoff), so the
+  // view.focus() inside applyRemoteCaret no longer runs then. When the window
+  // regains focus — or the webview becomes visible in a window that already
+  // has it — and focus is stranded on <body>, give it back to the editor.
+  // Never steal it from a focused control (outline, search, a widget input).
+  // `view.focus()` uses preventScroll, so the viewport stays put.
+  const refocusIfStranded = (): void => {
+    if (disposed) {
+      return;
+    }
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      view.focus();
+    }
+  };
+  const onVisibleRefocus = (): void => {
+    if (document.visibilityState === "visible" && document.hasFocus()) {
+      refocusIfStranded();
+    }
+  };
+  window.addEventListener("focus", refocusIfStranded);
+  document.addEventListener("visibilitychange", onVisibleRefocus);
+
   return {
     applyDocument(snapshot) {
       const { content, eol, canWrite } = snapshot;
@@ -1564,14 +1588,15 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       // path too: the host already holds this caret.
       cancelCaretReport();
       const anchor = applyCaret(view.state.doc, caret);
-      // Same-position no-op guard: if the main head is already there, skip the
-      // dispatch (avoids a redundant scroll + a suppressed-but-pointless cycle).
-      // A live range whose head is the carried caret is kept: the active-edge
-      // caret-apply on hide/show carries the last reported caret, which is that
-      // head, and collapsing it would lose (and then persist the loss of) the
-      // user's selection. A caret anywhere else is a real handoff and moves.
+      // Same-position no-op guard: if the caret is already there (an empty
+      // selection at that point), skip the dispatch (avoids a redundant scroll +
+      // a suppressed-but-pointless cycle). A range is always collapsed, even one
+      // whose head equals the point: the host posts caret-apply only for a real
+      // text-editor → Quoll handoff (a plain reveal posts none and keeps the
+      // range), and a kept range would be replaced by the next keystroke.
       // Focus is NOT gated on this — see below.
-      const alreadyThere = view.state.selection.main.head === anchor;
+      const alreadyThere =
+        view.state.selection.main.empty && view.state.selection.main.head === anchor;
       applyingRemoteCaret = true;
       try {
         // Paint the caret. CodeMirror only draws the cursor while the view is
@@ -1633,6 +1658,8 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     },
     dispose() {
       disposed = true;
+      window.removeEventListener("focus", refocusIfStranded);
+      document.removeEventListener("visibilitychange", onVisibleRefocus);
       pathCompletion.dispose();
       // Cancel the pending debounced flush BEFORE tearing the view down.
       // A timer that fires after destroy would call getDoc() through a
