@@ -216,8 +216,9 @@ describe("taskCheckboxReveal — provider", () => {
     // Coverage pin for the C5b blockquote gap (PR #118 /review-cycle).
     // Lezer GFM emits `Blockquote → BulletList → ListItem → Task` for a
     // blockquoted task item. `resolveTaskMarkerGeometry` walks
-    // `task.parent` (ListItem) → `listItem.parent` and only checks
-    // `list.name === "BulletList"`; the `Blockquote` grandparent is never
+    // `task.parent` (ListItem) → `listItem.parent` and checks that
+    // `list.name === "BulletList"` and that the ListMark sits on the task
+    // marker's line; the `Blockquote` grandparent is never
     // inspected, so the widening fires for blockquoted bullet tasks too —
     // correct (the bullet is bullet-shaped regardless of the wrap), but
     // previously unpinned. This catches a future refactor that climbs one
