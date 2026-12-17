@@ -147,6 +147,15 @@ describe("TableBlockWidget.toDOM", () => {
     expect(makeWidget(src).ignoreEvent()).toBe(true);
   });
 
+  it("estimatedHeight grows with the row count (header row + body rows + block padding)", () => {
+    // 30 px per rendered row plus 24 px of block padding — the default theme,
+    // unwrapped cells. The browser suite checks it against a real render.
+    const header = "| A | B |\n| - | - |";
+    expect(makeWidget(header).estimatedHeight).toBe(30 + 24);
+    const body = Array.from({ length: 12 }, (_, i) => `| ${i} | x |`).join("\n");
+    expect(makeWidget(`${header}\n${body}`).estimatedHeight).toBe(30 * 13 + 24);
+  });
+
   it("eq() is true for the same slice and node offset and false when slice differs", () => {
     const src = "| A |\n| - |\n| 1 |";
     const a = makeWidget(src, 2);

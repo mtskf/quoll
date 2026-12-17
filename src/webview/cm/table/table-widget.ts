@@ -405,6 +405,17 @@ function releaseRange(
   return anchor === head ? null : { anchor, head };
 }
 
+// Height estimate for an unrendered table (`TableBlockWidget.estimate`). Measured
+// on the default theme at 900 px: 13 rows rendered at 424.7 px, of which about
+// 24 px is the wrapper's `--quoll-table-block-pad` (0.75em top and bottom), so
+// about 30.8 px per row. Rounded down to whole pixels on purpose — it is an
+// estimate, not a layout. Cells that wrap, the compact theme and a larger editor
+// font all move the real height away from it; CodeMirror replaces it with the
+// measured height as soon as the table is drawn, so all it has to do is keep an
+// unrendered table from counting as one text line in the height map.
+const TABLE_ROW_ESTIMATE_PX = 30;
+const TABLE_PAD_ESTIMATE_PX = 24;
+
 export class TableBlockWidget extends QuollWidget {
   readonly widgetName = "TableBlockWidget";
 
@@ -424,6 +435,12 @@ export class TableBlockWidget extends QuollWidget {
       other.slice === this.slice &&
       other.nodeOffset === this.nodeOffset
     );
+  }
+
+  /** Rows × a per-row height plus the block padding: arithmetic on the parsed
+   *  model only, so it costs nothing and needs no view. The base contains it. */
+  protected estimate(): number {
+    return TABLE_ROW_ESTIMATE_PX * (1 + this.table.rows.length) + TABLE_PAD_ESTIMATE_PX;
   }
 
   protected render(view: EditorView, signal: AbortSignal): HTMLElement {
