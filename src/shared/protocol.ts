@@ -450,8 +450,9 @@ export function buildSwitchAbortedMessage(): SwitchAbortedMessage {
  *
  *  `folds` may contain nested ranges (a folded child heading inside a folded
  *  parent keeps both in `foldedRanges`), so no ordering/overlap rule applies at
- *  the boundary — the webview re-validates each range against its live syntax
- *  tree and sorts before dispatch. */
+ *  the boundary. On a `docLength` + `docHash` match the webview replays the
+ *  ranges as recorded after a bounds check, de-duplication and an outer-first
+ *  sort (no syntax-tree validation); on a mismatch it drops them. */
 export type ViewStateWire = {
   docLength: number;
   docHash: string;
@@ -869,8 +870,8 @@ const VIEW_STATE_HASH = /^[0-9a-f]{8}$/;
 /** Boundary check for a stored or wire view state. Integer fields reuse the
  *  coordinate bound; `scrollOffset` is any finite number within it (signed,
  *  fractional). Each fold is a `[from, to]` pair with `from < to <= docLength`;
- *  nested and unordered folds are legal (the webview re-validates each range
- *  against its live tree). Also used by the host store to re-validate what it
+ *  nested and unordered folds are legal (the webview planner bounds-checks,
+ *  de-duplicates and sorts them before replaying them on a document match). Also used by the host store to re-validate what it
  *  reads back from `workspaceState`. */
 export function isViewStateWire(value: unknown): value is ViewStateWire {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {

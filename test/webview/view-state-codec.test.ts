@@ -113,6 +113,26 @@ describe("captureViewState → planViewStateRestore", () => {
     expect(restored.selection.main.head).toBe(5);
   });
 
+  it("keeps only in-bounds integer folds on a matching hash, independent of the wire validator", () => {
+    const state = stateFor(DOC);
+    const valid = headingFold(state, "# Two");
+    const wire = {
+      ...captureViewState(state, NATIVE_TOP_SCROLL),
+      // Deliberately not wire-valid: the planner must filter on its own.
+      folds: [
+        [-3, 4],
+        [1.5, 6],
+        [7, 7],
+        [9, 2],
+        [DOC.length - 1, DOC.length + 5],
+        [valid.from, valid.to],
+      ],
+    } as ViewStateWire;
+    const plan = planViewStateRestore(state, wire);
+    expect(plan.folds).toHaveLength(1);
+    expect(folds(applyPlan(stateFor(DOC), plan))).toEqual([[valid.from, valid.to]]);
+  });
+
   it("restores nested child + parent folds", () => {
     let state = stateFor(DOC);
     const child = headingFold(state, "## Child");
