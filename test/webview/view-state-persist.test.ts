@@ -730,6 +730,24 @@ describe("view-state persistence — editor wiring", () => {
     expect(saves[0].state.head).toBe(head);
   });
 
+  it("a switch caret after the restore is not overwritten by the restored caret's report", async () => {
+    // Production order on a text-editor → Quoll switch: Document, then
+    // view-state-restore, then caret-apply.
+    const { handle, view } = mountWithDoc();
+    const saved = savedState();
+    handle.applyViewState(saved);
+    expect(view.state.selection.main.head).toBe(saved.head);
+    handle.applyRemoteCaret({ line: 0, character: 2 });
+    expect(view.state.selection.main.head).toBe(2);
+    await sleep(150); // past the 100 ms caret-report debounce
+    handle.flushPending();
+    const storedLine = view.state.doc.lineAt(saved.head);
+    const stale = posted("caret-report").filter(
+      (m) => m.line === storedLine.number - 1 && m.character === saved.head - storedLine.from
+    );
+    expect(stale).toEqual([]);
+  });
+
   it("applies the restore, posts no edit, and a keystroke right after it posts an edit", () => {
     const { handle, view } = mountWithDoc();
     const saved = savedState();

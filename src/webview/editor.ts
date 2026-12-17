@@ -1551,6 +1551,12 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       // The handoff caret is the user's intent: a view-state restore that has
       // not landed yet must not override it.
       viewState.markInteracted();
+      // The host-supplied caret supersedes any caret still waiting to be
+      // reported (e.g. a view-state restore's selection dispatched just before
+      // the switch caret-apply). Its delayed report would overwrite the host's
+      // lastKnownCaret with the stale position. Dropped on the alreadyThere
+      // path too: the host already holds this caret.
+      cancelCaretReport();
       const anchor = applyCaret(view.state.doc, caret);
       // Same-position no-op guard: if the caret is already there, skip the
       // dispatch (avoids a redundant scroll + a suppressed-but-pointless cycle).
