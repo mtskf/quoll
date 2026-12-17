@@ -419,8 +419,10 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       // order (the inline `statusBar.dispose()` was `disposables[0]`, torn down
       // before the three caret listeners). That order is kept as is, not
       // because it is free: a throwing slot skips the three unsubscribes below,
-      // leaving the listeners registered — though every handler is
-      // `isDisposed`-guarded, so they stay inert.
+      // leaving the listeners registered. They stay inert only through the
+      // `deps.isDisposed()` guard, which this method does not set: the panel
+      // sets its disposed flag before teardown, and a direct caller relying on
+      // the callbacks staying inert after a slot throw must do the same.
       releaseCaretHandoff(uriString, ownerToken);
       statusBar.dispose();
       selectionSub.dispose();
