@@ -590,6 +590,32 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
     expect(writes).toEqual([{ line: 2, character: 3 }]);
   });
 
+  it("closing a non-owner keeps the owner, and the order of the rest survives", () => {
+    // Activation order A, B, C: C owns. Closing B (not the owner) must leave C
+    // the only writer; closing C then hands over to A, the one survivor.
+    const a = makePanel(false);
+    const b = makePanel(false);
+    const c = makePanel(false);
+    a.setActive(true);
+    a.setActive(false);
+    b.setActive(true);
+    b.setActive(false);
+    c.setActive(true);
+    c.setActive(false);
+    a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    c.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
+    b.wiring.dispose();
+    const first = makeRecordingEditor();
+    fireActiveTextEditor(first.editor);
+    expect(first.writes).toEqual([{ line: 2, character: 3 }]);
+
+    c.wiring.dispose();
+    a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    const second = makeRecordingEditor();
+    fireActiveTextEditor(second.editor);
+    expect(second.writes).toEqual([{ line: 1, character: 1 }]);
+  });
+
   it("the survivor that takes over is the later-activated one even when it registered first", () => {
     const a = makePanel(false);
     const b = makePanel(false);

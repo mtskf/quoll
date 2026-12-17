@@ -74,6 +74,11 @@ export interface CaretHandoffWiring {
    *  alive-revert-rescue restore-FAILURE fallback (maybeRescueAliveRevert's
    *  onFailure). */
   refreshCount(): void;
+  /** Drop this panel's claim in the per-uri handoff-owner registry so a
+   *  surviving same-uri panel takes over. Idempotent and never throws; the
+   *  panel calls it on dispose ahead of its fallible disposables loop, and
+   *  dispose() calls it again. */
+  releaseHandoffClaim(): void;
   dispose(): void;
 }
 
@@ -370,6 +375,9 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       }
       scanCountSlot();
     },
+    releaseHandoffClaim(): void {
+      releaseCaretHandoff(uriString, ownerToken);
+    },
     applySwitchCaretOnReady(): void {
       // Self-guard on dispose (mirrors context-handoff-wiring's public arms).
       // Redundant with the panel's top-of-handleInbound guard today, but this
@@ -402,14 +410,19 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       deps.postCaretApply(switchCaret);
     },
     dispose(): void {
-      // statusBar FIRST — preserves the pre-refactor relative teardown order
-      // (the inline `statusBar.dispose()` was `disposables[0]`, torn down
-      // before the three caret listeners). Order among these four is in fact
-      // behaviourally inert (each is a side-effect-free unsubscribe / item
-      // dispose, and every handler is `isDisposed`-guarded), but keeping
-      // statusBar first removes any doubt for a behaviour-preserving slice.
-      statusBar.dispose();
+      // The claim release goes first: it cannot throw, so a throwing status-bar
+      // slot below cannot strand a dead owner that blocks every surviving
+      // same-uri panel. (The panel already released it ahead of its own
+      // disposables loop; this repeat is a no-op then, and covers a direct
+      // dispose.) Then statusBar — preserving the pre-refactor relative teardown
+      // order (the inline `statusBar.dispose()` was `disposables[0]`, torn down
+      // before the three caret listeners). Order among the release and these
+      // four is behaviourally inert: the four are side-effect-free unsubscribes /
+      // item disposes, every handler is `isDisposed`-guarded, and the release
+      // only drops this panel's claim, which no handler reads during this
+      // synchronous teardown.
       releaseCaretHandoff(uriString, ownerToken);
+      statusBar.dispose();
       selectionSub.dispose();
       activeEditorSub.dispose();
       viewStateSub.dispose();

@@ -1156,6 +1156,11 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // extension deactivate); only this uri's entry is removed so a re-open
       // re-populates cleanly.
       this.lintMirror.detach(document.uri);
+      // Same reason for the caret-handoff owner claim: release it here, ahead of
+      // the disposables loop below, so a throwing earlier disposable cannot
+      // leave this dead panel as the owner and block a surviving sibling's
+      // caret handoff. caretWiring.dispose() repeats it as a no-op.
+      caretWiring.releaseHandoffClaim();
       if (panelControls) {
         this.harness?.setActivePanel(null, panelControls);
       }
