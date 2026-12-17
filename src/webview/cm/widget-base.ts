@@ -42,16 +42,24 @@
 // beats a guessed verdict. EVERY Quoll widget overrides it, by design, so the
 // tripwire deliberately does NOT list it (listing it would fail on a healthy tree).
 // Uncontained for the same "not on the tile-build path" reason, but overridden by
-// NO widget today: `estimatedHeight` / `lineBreaks` (read at `:5954` / `:5955`,
-// and both again in `heightRelevant` `:353` — all after state installation) and
-// `coordsAt` (read during measurement, `:2112`). Those three ARE on the
-// tripwire's roster, so adding one is a deliberate, reviewed decision rather than
-// a default — see test/build/widget-containment-guard.test.ts.
+// NO widget today: `lineBreaks` (read in `HeightMapBuilder.point` `:6167`, and
+// again in `heightRelevant` `:353` — after state installation) and `coordsAt`
+// (read during measurement, `:2205`). Both ARE on the tripwire's roster, so
+// adding one is a deliberate, reviewed decision rather than a default — see
+// test/build/widget-containment-guard.test.ts.
+//
+// ⚠️ `estimatedHeight` IS contained, and is the newest of the five. It is read
+// in `HeightMapBuilder.point` (`:6166`) while the height map is rebuilt for a
+// state that is already installed, so a throw there strands the update the same
+// way a tile-build throw does. The table widget was the first to need an
+// estimate (an unrendered table was estimated at one line height), and rather
+// than exempt one uncontained override from the tripwire, the base owns the
+// getter and delegates to the optional `estimate()` below.
 
 import { type EditorView, WidgetType } from "@codemirror/view";
 
 /** Which contained hook failed. Part of the log's latch key. */
-type WidgetHook = "render" | "patchDOM" | "sameAs" | "dispose";
+type WidgetHook = "render" | "patchDOM" | "sameAs" | "dispose" | "estimate";
 
 // ⚠️ Keyed per (hook, widget), NOT one boolean for the whole session. A single
 // latch would let one harmless transient render failure swallow the only signal a
@@ -202,9 +210,33 @@ export abstract class QuollWidget extends WidgetType {
    *  the tile builder, but it cannot make a half-torn-down widget inert for you. */
   protected dispose?(dom: HTMLElement): void;
 
-  // ⚠️ Do not override the four hooks below in a subclass — overriding one
+  /** Optional height estimate, in px, for the widget while CodeMirror has not
+   *  measured it (an unrendered block below or above the viewport). Replaces
+   *  `estimatedHeight`. Keep it cheap — no DOM, no view — and return a finite
+   *  value `>= 0`; anything else, or a throw, means "unknown" and CodeMirror
+   *  falls back to one line height. Once the widget is drawn, CodeMirror uses
+   *  the measured height instead. */
+  protected estimate?(): number;
+
+  // ⚠️ Do not override the five hooks below in a subclass — overriding one
   // silently removes its containment. test/build/widget-containment-guard.test.ts
   // pins that nothing does.
+
+  get estimatedHeight(): number {
+    try {
+      // ⚠️ The LOOKUP is inside the boundary too, not just the call: an
+      // `estimate` reached through a throwing accessor would otherwise escape
+      // before the catch. `?.()` keeps the receiver.
+      const height = this.estimate?.();
+      // -1 is `WidgetType`'s own default ("use the line height"). NaN and
+      // Infinity would otherwise enter the height map unchanged — CodeMirror
+      // substitutes the line height only for a negative value.
+      return height !== undefined && Number.isFinite(height) && height >= 0 ? height : -1;
+    } catch (err) {
+      reportOnce("estimate", this.widgetName, err);
+      return -1;
+    }
+  }
 
   toDOM(view: EditorView): HTMLElement {
     return containWidgetRender(this.widgetName, (signal) => this.render(view, signal));

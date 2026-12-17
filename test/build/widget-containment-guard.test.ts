@@ -2,9 +2,9 @@
 // and nothing re-opens the hooks it contains.
 //
 // WHY: containment lives in QuollWidget's `toDOM` / `updateDOM` / `eq` /
-// `destroy` (src/webview/cm/widget-base.ts). A class that extends `WidgetType`
-// directly gets none of it, and a subclass that re-declares one of those four
-// names silently removes it for itself. Neither shows up in tsc, lint, or any
+// `destroy` / `estimatedHeight` (src/webview/cm/widget-base.ts). A class that
+// extends `WidgetType` directly gets none of it, and a subclass that re-declares
+// one of those five names silently removes it for itself. Neither shows up in tsc, lint, or any
 // behavioural test — the failure surfaces only as a wedged editor in front of a
 // user (see .claude/docs/LEARNING.md on the stale-tile mechanism).
 //
@@ -127,21 +127,24 @@ import { describe, expect, it } from "vitest";
 const REPO_ROOT = join(__dirname, "../..");
 const WEBVIEW_SRC = join(__dirname, "../../src/webview");
 const BASE_MODULE = join(WEBVIEW_SRC, "cm/widget-base.ts");
-/** The four entry points the base contains. A subclass re-declaring any of them
- *  takes back the containment for itself. */
-const GUARDED = ["toDOM", "updateDOM", "eq", "destroy"];
+/** The five entry points the base contains. A subclass re-declaring any of them
+ *  takes back the containment for itself. `estimatedHeight` joined the first
+ *  four when the table widget became the first widget with a height estimate:
+ *  the base owns the getter and delegates to the optional `estimate()`, rather
+ *  than this roster carrying a per-class exemption for an uncontained override. */
+const GUARDED = ["toDOM", "updateDOM", "eq", "destroy", "estimatedHeight"];
 /** Uncontained hooks whose override should be a deliberate, reviewed decision
- *  rather than a default — `estimatedHeight` / `lineBreaks` are read after state
- *  installation (`@codemirror/view/dist:5954` / `:5955`, and both again in
- *  `heightRelevant` `:353`, all after `:6233`) and `coordsAt` during measurement
- *  (`:2112`), so a throwing one is the same hazard in a new place. No widget
- *  overrides any of them today.
+ *  rather than a default — `lineBreaks` is read after state installation
+ *  (`HeightMapBuilder.point`, `@codemirror/view/dist:6167`, and again in
+ *  `heightRelevant` `:353`) and `coordsAt` during measurement (`:2205`), so a
+ *  throwing one is the same hazard in a new place. No widget overrides either
+ *  today; the first one that needs it gets the `estimatedHeight` treatment.
  *
  *  ⚠️ `ignoreEvent` is deliberately NOT here: all eight widgets override it, by
  *  design, and it is uncontained on purpose (the base's header says why). Listing
  *  it would make this guard fail on the healthy tree — which is exactly what an
  *  earlier draft of this plan did. */
-const UNGUARDED = ["estimatedHeight", "lineBreaks", "coordsAt"];
+const UNGUARDED = ["lineBreaks", "coordsAt"];
 
 function tsFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -789,6 +792,10 @@ describe("widget containment cannot be bypassed", () => {
       export class Reopened extends QuollWidget { toDOM() { return null as never; } }
       export class Computed extends QuollWidget { ["updateDOM"]() { return false; } }
       export class Heighted extends QuollWidget { get estimatedHeight() { return 1; } }
+      // The UNCONTAINED roster's DECLARATION arm. \`Heighted\` held it until
+      // \`estimatedHeight\` moved to the contained roster; without a fixture here
+      // only the assignment arm (\`Un\` below) would be pinned.
+      export class Breaking extends QuollWidget { get lineBreaks() { return 1; } }
       export class Fine extends QuollWidget { render() { return null as never; } }
       // An INTERMEDIATE base. Before \`quollDescendants\` chased the base chain,
       // \`Leaf\` read as base "Mid" and dropped out of the re-declaration check,
@@ -838,8 +845,8 @@ describe("widget containment cannot be bypassed", () => {
       }
       // The UNCONTAINED roster reached by ASSIGNMENT rather than declaration —
       // the one arm of \`violations\` that never had a fixture. \`coordsAt\` is
-      // the only name usable here: \`estimatedHeight\` / \`lineBreaks\` are
-      // getter-only on \`WidgetType\`, so assigning them is TS2540.
+      // the only name usable here: \`lineBreaks\` is getter-only on
+      // \`WidgetType\`, so assigning it is TS2540.
       export class Un extends QuollWidget {
         constructor() { super(); this.coordsAt = () => null; }
       }
@@ -882,8 +889,9 @@ describe("widget containment cannot be bypassed", () => {
       "planted.ts: Assigned assigns over the guarded hook 'destroy'",
       "planted.ts: Bare extends WidgetType directly",
       "planted.ts: Br assigns over the guarded hook 'destroy'",
+      "planted.ts: Breaking overrides the UNCONTAINED hook 'lineBreaks' — see the guard's header",
       "planted.ts: Computed re-declares the guarded hook 'updateDOM'",
-      "planted.ts: Heighted overrides the UNCONTAINED hook 'estimatedHeight' — see the guard's header",
+      "planted.ts: Heighted re-declares the guarded hook 'estimatedHeight'",
       "planted.ts: Inner is a class expression descending from QuollWidget — declare it with `class Inner extends …`, the base resolver keys on the `extends` identifier",
       "planted.ts: Leaf re-declares the guarded hook 'toDOM'",
       "planted.ts: Lg assigns over the guarded hook 'destroy'",
