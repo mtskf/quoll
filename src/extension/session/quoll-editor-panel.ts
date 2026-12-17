@@ -1139,6 +1139,13 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // channels by its own verdict (`isEditApplied`). Flag-first stays as the
       // defence for a `disposed` transition that throws.
       disposed = true;
+      // Release this panel's caret-handoff owner claim right after the flag and
+      // before anything that can throw (the `disposed` dispatch, the disposables
+      // loop): a skipped release would leave this dead panel as the owner, and
+      // its own listener is now disposed-guarded, so a surviving same-uri panel
+      // would never apply its caret. Cannot throw; caretWiring.dispose()
+      // repeats it as a no-op.
+      caretWiring.releaseHandoffClaim();
       clearTimeout(startupTimer);
       startupTimer = undefined;
       // Release any save waiting on the webview: `post` self-suppresses once
