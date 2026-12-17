@@ -143,7 +143,7 @@ A few things work differently from the built-in text editor, or aren't supported
 - **Closing right after an edit:** if Quoll can't save your last edit as the tab closes, it opens that text in a new untitled document so you don't lose it. Occasionally it can only show an error; if you see one, reopen the file to check what was saved.
 - **Mixed line endings:** a file that mixes CRLF and LF is shown with a single kind of line ending. Opening and saving it without edits leaves the file on disk unchanged.
 - **No MDX:** only `.md` files open in Quoll; `.mdx` isn't supported.
-- **Not there yet:** a slash/block-insert menu, table column resizing, diff/git views and collaborative editing. Single file, single editor only.
+- **Not there yet:** a slash/block-insert menu, table column resizing, diff/git views and collaborative editing.
 
 ## Contributing
 
