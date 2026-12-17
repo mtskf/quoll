@@ -541,6 +541,21 @@ describe("view-state persistence — recovery-gated scroll capture", () => {
     expect(post.scrollAnchor).toBe(0);
     expect(post.scrollOffset).toBe(-MAX_LINT_COORDINATE);
   });
+
+  it("a scroll event at zero height (positive width) keeps the last good capture", async () => {
+    const b = bare();
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    const good = await captureAt(b, 0, -60);
+    // Visible with width but no height: the synchronous capture must not read.
+    b.geometry.height = 0;
+    b.geometry.contentTop = -300;
+    expect(canCaptureScroll(b.view)).toBe(true);
+    b.view.scrollDOM.dispatchEvent(new Event("scroll"));
+    expect(b.p.lastScroll()).toEqual(good);
+    const post = flushOnePost(b, 6);
+    expect({ anchor: post.scrollAnchor, offset: post.scrollOffset }).toEqual(good);
+  });
 });
 
 // ---------- deferred re-read ----------

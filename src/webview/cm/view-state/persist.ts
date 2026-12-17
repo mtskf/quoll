@@ -444,7 +444,9 @@ export function createViewStatePersistence(opts: {
   return {
     extension: ViewPlugin.define((v) => new ViewStatePlugin(v)),
     onCapture(v) {
-      if (destroyed || capturePaused) {
+      // The recovery hook gates on visibility and width only; a zero-height
+      // scroller has no meaningful viewport top, so keep the last good pair.
+      if (destroyed || capturePaused || v.scrollDOM.clientHeight <= 0) {
         return;
       }
       // Apply a queued scrollIntoView before reading documentTop.
