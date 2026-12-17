@@ -12,7 +12,7 @@
 //
 // The viewport oracle is the content at the viewport top (`topOracle`), not
 // absolute scrollTop: a fresh view estimates the heights of unmeasured content
-// above the target (a table measured at 424.7 px was estimated at 22.1 px), so
+// above the target (a table's estimate counts rows, not wrapped lines), so
 // scrollTop legitimately differs across views. scrollTop is asserted only where
 // nothing estimated lies above it: 0, the top inset, and a view's own native
 // maximum.
@@ -53,6 +53,19 @@ const DOC = [
 
 const WRAPPED_FROM = DOC.indexOf(WRAPPED);
 
+// Same layout as DOC, but every Note cell wraps several lines at 900 px. The
+// table widget estimates one line per row, so this table is still badly
+// under-estimated until it is drawn — the late measurement the capture tests
+// below need.
+const WRAPPED_NOTE = "a note long enough to wrap across several lines of the cell ".repeat(4);
+const WRAPPED_TABLE = [
+  "| Name | Value | Note |",
+  "| --- | --- | --- |",
+  ...Array.from({ length: 12 }, (_, i) => `| row ${i} | ${i * 7} | ${WRAPPED_NOTE}${i} |`),
+].join("\n");
+const WRAPPED_TABLE_DOC = DOC.replace(TABLE, WRAPPED_TABLE);
+const TABLE_FROM = DOC.indexOf("| Name");
+
 type Mounted = {
   view: EditorView;
   p: ViewStatePersistence;
@@ -72,7 +85,7 @@ afterEach(() => {
   }
 });
 
-function mount(width: number): Mounted {
+function mount(width: number, doc: string = DOC): Mounted {
   const root = document.createElement("div");
   root.id = "root";
   root.style.width = `${width}px`;
@@ -93,7 +106,7 @@ function mount(width: number): Mounted {
   const view = new EditorView({
     parent: host,
     state: EditorState.create({
-      doc: DOC,
+      doc,
       extensions: [
         quollTheme,
         quollMarkdownLanguage(),
@@ -149,8 +162,8 @@ function saveOnClose(m: Mounted): ViewStateWire {
 }
 
 /** Reopen at `width` with `saved`; resolves once the restore settled. */
-async function reopen(width: number, saved: ViewStateWire): Promise<Mounted> {
-  const m = mount(width);
+async function reopen(width: number, saved: ViewStateWire, doc: string = DOC): Promise<Mounted> {
+  const m = mount(width, doc);
   m.p.receive(m.view, saved);
   m.p.documentApplied(m.view);
   await m.p.restoreSettled();
@@ -414,12 +427,15 @@ describe("view-state scroll restore — uncaptured and interrupted", () => {
 });
 
 describe("view-state scroll restore — capture after late measurement", () => {
-  const TABLE_FROM = DOC.indexOf("| Name");
+  // The wrapped-cell table: with an estimate per row, the plain fixture's table
+  // is estimated within a few px of its real height, so nothing would move late.
+  const LATE_DOC = WRAPPED_TABLE_DOC;
+  const LATE_TABLE_FROM = LATE_DOC.indexOf("| Name");
 
   /** A scrollTop that puts the (still unmeasured) table inside CodeMirror's
    *  render margin above the viewport top. */
   function belowTable(view: EditorView, extra: number): number {
-    const table = view.lineBlockAt(TABLE_FROM);
+    const table = view.lineBlockAt(LATE_TABLE_FROM);
     const docTopInScroller =
       view.documentTop - view.scrollDOM.getBoundingClientRect().top + view.scrollDOM.scrollTop;
     return Math.round(docTopInScroller + table.bottom + extra);
@@ -432,14 +448,14 @@ describe("view-state scroll restore — capture after late measurement", () => {
    *  events arrive in consecutive frames and the last one lands on `target`,
    *  with the table now in the render margin above the viewport. In this
    *  sequence the synchronous capture reads the height map before CodeMirror's
-   *  own scroll measure renders the table (observed: the table grows from
-   *  22.1 px to 424.7 px with no further scroll event). */
+   *  own scroll measure renders the table (the table grows from its per-row
+   *  estimate to its wrapped height with no further scroll event). */
   async function scrollUpOntoTable(steps: number[]): Promise<{ m: Mounted; estimated: number }> {
-    const m = mount(900);
+    const m = mount(900, LATE_DOC);
     m.p.receive(m.view, null);
     m.p.documentApplied(m.view);
     await frames(2);
-    const estimated = m.view.lineBlockAt(TABLE_FROM).height;
+    const estimated = m.view.lineBlockAt(LATE_TABLE_FROM).height;
     const target = belowTable(m.view, 300);
     const deep = target + 400;
     const pending = [...steps];
@@ -473,17 +489,17 @@ describe("view-state scroll restore — capture after late measurement", () => {
   async function expectSettlesAndReopens(m: Mounted, estimated: number): Promise<void> {
     // Two frames after the last scroll event, with no further scroll event.
     await frames(2);
-    expect(m.view.lineBlockAt(TABLE_FROM).height).toBeGreaterThan(estimated + 100);
+    expect(m.view.lineBlockAt(LATE_TABLE_FROM).height).toBeGreaterThan(estimated + 100);
     expectSettledCapture(m);
     const oracle = topOracle(m.view);
     const saved = saveOnClose(m);
     close(m);
 
-    const b = await reopen(900, saved);
+    const b = await reopen(900, saved, LATE_DOC);
     expectOracle(b.view, oracle);
     const saved2 = saveOnClose(b);
     close(b);
-    const c = await reopen(900, saved2);
+    const c = await reopen(900, saved2, LATE_DOC);
     expectOracle(c.view, oracle);
   }
 
@@ -495,5 +511,30 @@ describe("view-state scroll restore — capture after late measurement", () => {
   it("scroll events in consecutive frames still settle after the last capture", async () => {
     const { m, estimated } = await scrollUpOntoTable([350, 300, 0]);
     await expectSettlesAndReopens(m, estimated);
+  });
+});
+
+describe("table height estimate", () => {
+  it("an unrendered table's estimated line block is within 2x of its rendered height", async () => {
+    const m = await openFresh(900);
+    const view = m.view;
+    // The read below is an ESTIMATE only while the widget has not been drawn.
+    expect(view.dom.querySelector(".quoll-table-block")).toBeNull();
+    const estimated = view.lineBlockAt(TABLE_FROM).height;
+
+    const table = view.lineBlockAt(TABLE_FROM);
+    const docTopInScroller =
+      view.documentTop - view.scrollDOM.getBoundingClientRect().top + view.scrollDOM.scrollTop;
+    await scrollTo(m, Math.round(docTopInScroller + table.top));
+    await frames(4);
+
+    // The DOM box, NOT the height map: after the scroll the height map may
+    // still hold the estimate, and comparing it with itself would always pass.
+    const dom = view.dom.querySelector(".quoll-table-block");
+    expect(dom).not.toBeNull();
+    const rendered = (dom as HTMLElement).getBoundingClientRect().height;
+    expect(rendered).toBeGreaterThan(0);
+    expect(estimated * 2).toBeGreaterThanOrEqual(rendered);
+    expect(rendered * 2).toBeGreaterThanOrEqual(estimated);
   });
 });

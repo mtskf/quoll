@@ -379,3 +379,70 @@ describe("QuollWidget", () => {
     expect(dom.inert).toBe(true);
   });
 });
+
+/** A widget with a height estimate. `produce` stands in for whatever the
+ *  estimate computes, including a throw. */
+class Estimating extends QuollWidget {
+  readonly widgetName = "Estimating";
+  constructor(private readonly produce: () => number) {
+    super();
+  }
+  protected render(): HTMLElement {
+    return document.createElement("b");
+  }
+  protected sameAs(other: QuollWidget): boolean {
+    return other instanceof Estimating;
+  }
+  protected estimate(): number {
+    return this.produce();
+  }
+}
+
+describe("QuollWidget.estimatedHeight", () => {
+  it("defaults to CodeMirror's -1 when the widget has no estimate", () => {
+    expect(new Working().estimatedHeight).toBe(-1);
+  });
+
+  it("returns the widget's estimate", () => {
+    expect(new Estimating(() => 120).estimatedHeight).toBe(120);
+    expect(new Estimating(() => 0).estimatedHeight).toBe(0);
+  });
+
+  it("a throwing estimate yields -1 and logs once, never a throw", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const w = new Estimating(() => {
+      throw new Error("estimate exploded");
+    });
+    expect(w.estimatedHeight).toBe(-1);
+    expect(w.estimatedHeight).toBe(-1);
+    expect(err).toHaveBeenCalledTimes(1);
+    expect(err.mock.calls[0]?.[1]).toEqual({
+      widget: "Estimating",
+      hook: "estimate",
+      errKind: "object",
+    });
+  });
+
+  it("a non-finite or negative estimate is treated as unknown", () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -5]) {
+      expect(new Estimating(() => bad).estimatedHeight).toBe(-1);
+    }
+  });
+
+  it("an estimate reached through a throwing accessor is contained too", () => {
+    // The LOOKUP, not the call, is what throws here — so the boundary has to
+    // cover reading `estimate`, not just invoking it.
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const w = new Working();
+    Object.defineProperty(w, "estimate", {
+      get() {
+        throw new Error("accessor exploded");
+      },
+    });
+    expect(w.estimatedHeight).toBe(-1);
+    expect(err).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ widget: "Working", hook: "estimate" })
+    );
+  });
+});
