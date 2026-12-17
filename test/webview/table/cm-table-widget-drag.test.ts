@@ -348,8 +348,8 @@ describe("TableBlockWidget drag-selection", () => {
   // same-cell drag with BOTH ends unmappable fail closed to the collapsed caret
   // so a 4px wiggle beside an image cannot select the cell. Declined here: the
   // whole-cell range is the EXISTING contract (the cell source map narrows what reaches it
-  // from "every cell holding inline markup" to "cells holding a construct that
-  // renders no text"), and flipping it is a decision about DRAG_THRESHOLD_PX
+  // from "every cell holding inline markup" to "drags with an unmappable endpoint",
+  // e.g. an image junction), and flipping it is a decision about DRAG_THRESHOLD_PX
   // semantics rather than about source-span mapping. Pinned so a future PR that
   // prefers the caret has a test to flip.
   it("a drag whose BOTH ends sit at an in-cell image junction dispatches the whole cell", () => {
