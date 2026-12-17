@@ -608,6 +608,74 @@ describe("view-state persistence — deferred re-read", () => {
     const post = flushOnePost(b, 5);
     expect({ anchor: post.scrollAnchor, offset: post.scrollOffset }).toEqual(planned);
   });
+
+  it("latest capture owns a live re-read", () => {
+    const b = bare();
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+
+    // Manual frames and measures: nothing runs until the test drains the queues,
+    // so capture 2 lands while capture 1's re-read is still only armed.
+    const frameQueue = new Map<number, FrameRequestCallback>();
+    let nextFrame = 1;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      const id = nextFrame++;
+      frameQueue.set(id, cb);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+      frameQueue.delete(id);
+    });
+    const reads: ((view: EditorView) => unknown)[] = [];
+    const realMeasure = b.view.requestMeasure.bind(b.view);
+    b.view.requestMeasure = ((request?: Parameters<EditorView["requestMeasure"]>[0]) => {
+      if (request && !request.write) {
+        reads.push(request.read);
+        return;
+      }
+      realMeasure(request);
+    }) as EditorView["requestMeasure"];
+
+    // Capture 1 at G1: its re-read is armed.
+    b.geometry.contentTop = -60;
+    b.view.scrollDOM.dispatchEvent(new Event("scroll"));
+    const g1 = b.p.lastScroll();
+    expect(g1).not.toEqual(NATIVE_TOP_SCROLL);
+    // Two frames queued, in this order: capture 1's re-read (armed inside
+    // onCapture), then the recovery plugin's per-frame coalescing clear.
+    const [rereadId, clearId] = [...frameQueue.keys()];
+    expect(frameQueue.size).toBe(2);
+
+    // Next frame for the recovery plugin only (so it accepts another capture);
+    // capture 1's re-read frame stays pending.
+    const clear = frameQueue.get(clearId);
+    frameQueue.delete(clearId);
+    clear?.(performance.now());
+    expect(frameQueue.has(rereadId)).toBe(true);
+
+    // Capture 2 at G2, before capture 1's re-read frame fires.
+    b.geometry.contentTop = -140;
+    b.view.scrollDOM.dispatchEvent(new Event("scroll"));
+    const g2 = b.p.lastScroll();
+    expect(g2).not.toEqual(g1);
+
+    // The late measure moves the content with no further scroll event: G3.
+    b.geometry.contentTop = -300;
+    const g3 = expectedPair(b.view);
+    expect(g3).not.toEqual(g2);
+
+    for (let i = 0; i < 10 && frameQueue.size > 0; i++) {
+      const pending = [...frameQueue.values()];
+      frameQueue.clear();
+      for (const cb of pending) {
+        cb(performance.now());
+      }
+    }
+    for (const read of reads.splice(0)) {
+      read(b.view);
+    }
+    expect(b.p.lastScroll()).toEqual(g3);
+  });
 });
 
 // ---------- editor wiring ----------
