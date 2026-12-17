@@ -417,9 +417,10 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       // disposables loop; this repeat is a no-op then, and covers a direct
       // dispose.) Then statusBar — preserving the pre-refactor relative teardown
       // order (the inline `statusBar.dispose()` was `disposables[0]`, torn down
-      // before the three caret listeners). Among these four the order is
-      // behaviourally inert: they are side-effect-free unsubscribes / item
-      // disposes and every handler is `isDisposed`-guarded.
+      // before the three caret listeners). That order is kept as is, not
+      // because it is free: a throwing slot skips the three unsubscribes below,
+      // leaving the listeners registered — though every handler is
+      // `isDisposed`-guarded, so they stay inert.
       releaseCaretHandoff(uriString, ownerToken);
       statusBar.dispose();
       selectionSub.dispose();

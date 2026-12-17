@@ -8,8 +8,9 @@ import { fireActiveTextEditor, resetStubEditorListeners } from "../vscode-stub.j
 // disposables loop throws before reaching the caret wiring. The panel must
 // still release its owner claim, so the surviving panel's caret reaches the
 // text editor on the next activation. caret-handoff-wiring.test.ts pins the
-// registry itself; this pins that onDidDispose releases the claim ahead of the
-// fallible loop.
+// registry itself; this pins that onDidDispose releases the claim right after
+// its disposed flag, ahead of every later step that can throw (the disposed
+// dispatch, the disposables loop).
 
 // Flip to make the next Disposable.from(...).dispose() throw before disposing
 // any item — a stand-in for an earlier disposable that throws.
@@ -155,6 +156,28 @@ describe("split Quoll panels on one document: caret-handoff owner on a failing t
     throwOnTeardown = true;
     second.dispose();
     expect(throwOnTeardown).toBe(false); // the loop really threw
+
+    const { editor, writes } = makeTextEditor();
+    fireActiveTextEditor(editor);
+    expect(writes).toEqual([{ line: 0, character: 1 }]);
+
+    first.dispose();
+  });
+
+  it("a throw right after the disposed flag still releases the closing owner's claim", () => {
+    resetStubEditorListeners();
+    const { first, second } = setup();
+    first.inbound(caretReport(1));
+    second.inbound(caretReport(3));
+
+    // Fail the first step after `disposed = true` (clearing the startup timer):
+    // a stand-in for any later teardown step that throws, the `disposed`
+    // dispatch included. The release must already have run.
+    const spy = vi.spyOn(globalThis, "clearTimeout").mockImplementationOnce(() => {
+      throw new Error("teardown step failed");
+    });
+    expect(() => second.dispose()).toThrow("teardown step failed");
+    spy.mockRestore();
 
     const { editor, writes } = makeTextEditor();
     fireActiveTextEditor(editor);
