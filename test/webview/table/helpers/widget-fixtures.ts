@@ -422,8 +422,8 @@ export function press(
 
 export const SRC = "| Name | Role |\n| - | - |\n| alpha | admin |";
 
-/** A cell whose render contains a LIVE image — the only construct that renders
- *  no text, and therefore the only remaining source of "no exact mapping".
+/** A cell whose render contains a LIVE image — a construct that renders no text,
+ *  so it leaves an ambiguous rendered junction (no exact mapping) in this fixture.
  *  The `https:` src is not decoration: `resolveAgainstBase` returns null for a
  *  relative src with an empty base, which would render the image INERT (whole
  *  source slice as text) and quietly make every case that uses it mappable. The `a`
