@@ -85,7 +85,10 @@ function mount(width: number): Mounted {
   document.body.appendChild(root);
   const posts: ViewStateWire[] = [];
   const p = createViewStatePersistence({
-    post: (s) => posts.push(s),
+    post: (s) => {
+      posts.push(s);
+      return true;
+    },
     parseBudgetMs: 500,
   });
   const view = new EditorView({

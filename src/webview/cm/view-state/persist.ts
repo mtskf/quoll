@@ -117,7 +117,8 @@ function readScrollPair(view: EditorView): ScrollPair {
 }
 
 export function createViewStatePersistence(opts: {
-  post: (state: ViewStateWire) => void;
+  /** Deliver one save; `false` when the transport refused it (kept pending). */
+  post: (state: ViewStateWire) => boolean;
   /** Budget for the one forced parse before fold ranges are validated. */
   parseBudgetMs: number;
   debounceMs?: number;
@@ -170,11 +171,18 @@ export function createViewStatePersistence(opts: {
     if (lastPosted !== null && sameWire(state, lastPosted)) {
       return;
     }
-    lastPosted = state;
+    let delivered = false;
     try {
-      opts.post(state);
+      delivered = opts.post(state);
     } catch (err) {
       console.warn("[quoll] view-state save failed", err);
+    }
+    if (delivered) {
+      lastPosted = state;
+    } else {
+      // Not delivered: keep it pending so the next save or flush retries, and
+      // leave lastPosted alone so the retry is not deduped away.
+      pending = true;
     }
   };
 

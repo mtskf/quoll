@@ -457,16 +457,16 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
 
   // Per-document view state (folds, scroll anchor, primary selection) for the
   // host's workspace store. Pure side channel: a failed post is logged and
-  // swallowed — the next debounced save re-posts, and losing one only costs the
-  // restored view position, never document bytes.
+  // reported back as `false`, so the save stays pending and the next save or
+  // flush re-posts it; losing one only costs the restored view position, never
+  // document bytes.
   const viewState = createViewStatePersistence({
-    post: (state) => {
+    post: (state) =>
       safePostMessage(
         getHost(),
         { protocol: PROTOCOL_VERSION, type: "view-state-save", state },
         "view-state-save"
-      );
-    },
+      ),
     parseBudgetMs: RECONCILE_PARSE_BUDGET_MS,
   });
 

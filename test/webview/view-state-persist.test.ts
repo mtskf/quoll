@@ -169,12 +169,24 @@ type Bare = {
 const views: EditorView[] = [];
 
 function bare(
-  opts: { maxWaitFrames?: number; thawFrames?: number; geometry?: Geometry } = {}
+  opts: {
+    maxWaitFrames?: number;
+    thawFrames?: number;
+    geometry?: Geometry;
+    /** Transport verdict per attempt; delivered (recorded in `posts`) when true. */
+    deliver?: () => boolean;
+  } = {}
 ): Bare {
   const posts: ViewStateWire[] = [];
   const updates: ViewUpdate[] = [];
   const p = createViewStatePersistence({
-    post: (s) => posts.push(s),
+    post: (s) => {
+      const ok = opts.deliver?.() ?? true;
+      if (ok) {
+        posts.push(s);
+      }
+      return ok;
+    },
     parseBudgetMs: PARSE_BUDGET_MS,
     debounceMs: DEBOUNCE_MS,
   });
@@ -383,6 +395,21 @@ describe("view-state persistence — debounced save", () => {
     await sleep(DEBOUNCE_MS * 3);
     expect(b.posts).toHaveLength(1);
     expect(b.posts[0].docLength).toBe(DOC.length + 1);
+  });
+
+  it("a failed post stays pending and the next flush retries it", () => {
+    let attempts = 0;
+    const b = bare({ deliver: () => ++attempts > 1 }); // the first attempt fails
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    b.view.dispatch({ selection: { anchor: 7 } });
+    b.p.flush();
+    expect(attempts).toBe(1);
+    expect(b.posts).toEqual([]);
+    b.p.flush();
+    expect(attempts).toBe(2);
+    expect(b.posts).toHaveLength(1);
+    expect(b.posts[0].head).toBe(7);
   });
 
   it("does not save before the gate opens", async () => {
