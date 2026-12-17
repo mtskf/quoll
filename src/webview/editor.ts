@@ -27,6 +27,7 @@ import {
   type LintDiagnosticWire,
   MAX_CONTENT_LENGTH,
   PROTOCOL_VERSION,
+  type ViewStateWire,
   type WebviewToHost,
 } from "../shared/protocol.js";
 import { applyCaret, type Caret, selectionCharCount, selectionToCaret } from "./cm/caret.js";
@@ -99,6 +100,7 @@ import {
   quollTheme,
   quollTokenMarkers,
 } from "./cm/theme.js";
+import { createViewStatePersistence } from "./cm/view-state/persist.js";
 import { quollVisibleEdgeRecovery } from "./cm/visible-edge-recovery.js";
 import { getHost } from "./host.js";
 import { safePostMessage } from "./safe-post-message.js";
@@ -275,6 +277,14 @@ export type EditorHandle = {
    *  clamped to the live doc, suppressing the echo caret-report. The dispatch is
    *  skipped when the caret is already at the target; the focus is not. */
   applyRemoteCaret(caret: Caret): void;
+  /** The host's one-shot view-state restore (`view-state-restore`; `null` when
+   *  nothing is stored). Held until the first Document has been applied
+   *  (`noteDocumentApplied`), then applied at most once as a selection/effects-
+   *  only dispatch — skipped if the user already interacted. Pure side channel. */
+  applyViewState(state: ViewStateWire | null): void;
+  /** Called by the shell after each successful `applyDocument`: opens the
+   *  view-state restore gate on the first one. */
+  noteDocumentApplied(): void;
   /** Would an incoming Document's identity pair be an identity transition against
    *  the currently recorded pair? (S3b) The shell calls this BEFORE applyDocument
    *  so it can bypass its whole-Document stale-version drop and thread the
@@ -444,6 +454,21 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     onFailure: () => opts.onPasteFailure?.(),
   });
   const pathCompletion = createLinkPathCompletion((message) => getHost().postMessage(message));
+
+  // Per-document view state (folds, scroll anchor, primary selection) for the
+  // host's workspace store. Pure side channel: a failed post is logged and
+  // swallowed — the next debounced save re-posts, and losing one only costs the
+  // restored view position, never document bytes.
+  const viewState = createViewStatePersistence({
+    post: (state) => {
+      safePostMessage(
+        getHost(),
+        { protocol: PROTOCOL_VERSION, type: "view-state-save", state },
+        "view-state-save"
+      );
+    },
+    parseBudgetMs: RECONCILE_PARSE_BUDGET_MS,
+  });
 
   // Mirror the editor's advisory lint set to the host so it appears in the
   // Problems panel. Display-only side channel: it never blocks a write and
@@ -1054,7 +1079,11 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // once post-visible geometry settles. Display-only (no doc change, no
         // write-lock). Companion PAINT-side fix: the !important flex-basis in
         // cm/theme.ts (PR #199).
-        quollVisibleEdgeRecovery(),
+        // onCapture: view-state persistence records its scroll pair from the
+        // recovery's rolling capture, so it inherits the freeze rules (hidden,
+        // mid-reflow and teardown geometry are never captured).
+        quollVisibleEdgeRecovery({ onCapture: viewState.onCapture }),
+        viewState.extension,
         // One owner arbitrates clipboard text, HTML and Files through settlement.
         clipboardPaste.extension,
         EditorView.lineWrapping,
@@ -1519,6 +1548,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       return runFormatDocument(view);
     },
     applyRemoteCaret(caret) {
+      // The handoff caret is the user's intent: a view-state restore that has
+      // not landed yet must not override it.
+      viewState.markInteracted();
       const anchor = applyCaret(view.state.doc, caret);
       // Same-position no-op guard: if the caret is already there, skip the
       // dispatch (avoids a redundant scroll + a suppressed-but-pointless cycle).
@@ -1564,6 +1596,12 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         applyingRemoteCaret = false;
       }
     },
+    applyViewState(state) {
+      viewState.receive(view, state);
+    },
+    noteDocumentApplied() {
+      viewState.documentApplied(view);
+    },
     requestSwitch,
     abortSwitch,
     onReducerCommit(editInFlight) {
@@ -1572,6 +1610,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     flushPending() {
       sync.flush();
       flushCaretReport();
+      viewState.flush();
     },
     dispose() {
       disposed = true;

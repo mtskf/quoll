@@ -1,0 +1,712 @@
+// @vitest-environment happy-dom
+
+// View-state persistence in the webview (cm/view-state/persist.ts): the gated
+// one-shot restore, the interaction latch, the debounced save and the
+// recovery-gated scroll capture. happy-dom has no layout, so geometry is stubbed
+// per instance (clientWidth / clientHeight / getBoundingClientRect), the same way
+// test/webview/cm-visible-edge-recovery.test.ts drives the recovery's liveness
+// guard. The real-layout scroll contract lives in
+// test/webview-browser/view-state-scroll.browser.test.ts.
+import { codeFolding, foldable, foldEffect, foldedRanges } from "@codemirror/language";
+import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
+import { EditorView, type ViewUpdate } from "@codemirror/view";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MAX_LINT_COORDINATE,
+  PROTOCOL_VERSION,
+  type ViewStateWire,
+} from "../../src/shared/protocol.js";
+import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
+import {
+  captureViewState,
+  NATIVE_TOP_SCROLL,
+  type ScrollPair,
+} from "../../src/webview/cm/view-state/codec.js";
+import {
+  createViewStatePersistence,
+  type ViewStatePersistence,
+} from "../../src/webview/cm/view-state/persist.js";
+import {
+  canCaptureScroll,
+  quollVisibleEdgeRecovery,
+} from "../../src/webview/cm/visible-edge-recovery.js";
+import { type EditorHandle, mountEditor } from "../../src/webview/editor.js";
+import { initialState, type WebviewState } from "../../src/webview/state.js";
+import { settledState } from "./helpers/settled-state.js";
+
+const postMessage = vi.fn();
+const patchPersistedState = vi.fn();
+vi.mock("../../src/webview/host.js", () => ({
+  getHost: () => ({ postMessage }),
+  subscribeToHost: () => () => {},
+  readPersistedState: () => ({}),
+  patchPersistedState: (patch: Record<string, unknown>) => patchPersistedState(patch),
+}));
+
+const DOC = [
+  "# One",
+  "",
+  "alpha text here",
+  "",
+  "# Two",
+  "",
+  "bravo text",
+  "",
+  "more bravo",
+  "",
+  "# Three",
+  "",
+  "charlie",
+].join("\n");
+
+const DEBOUNCE_MS = 20;
+const PARSE_BUDGET_MS = 500;
+
+// ---------- geometry + visibility stubs ----------
+
+let visState: DocumentVisibilityState = "visible";
+function stubVisibility(): void {
+  visState = "visible";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => visState,
+  });
+}
+function setVisibility(state: DocumentVisibilityState): void {
+  visState = state;
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+type Geometry = { width: number; height: number; scrollerTop: number; contentTop: number };
+
+function stubGeometry(v: EditorView, g: Geometry): void {
+  Object.defineProperty(v.scrollDOM, "clientWidth", { configurable: true, get: () => g.width });
+  Object.defineProperty(v.scrollDOM, "clientHeight", { configurable: true, get: () => g.height });
+  const rect = (top: number): DOMRect =>
+    ({
+      top,
+      bottom: top + 400,
+      left: 0,
+      right: 500,
+      width: 500,
+      height: 400,
+      x: 0,
+      y: top,
+    }) as DOMRect;
+  v.scrollDOM.getBoundingClientRect = () => rect(g.scrollerTop);
+  v.contentDOM.getBoundingClientRect = () => rect(g.contentTop);
+}
+
+/** The pair the capture formula yields for the current (stubbed) geometry. */
+function expectedPair(v: EditorView): ScrollPair {
+  const h = v.scrollDOM.getBoundingClientRect().top - v.documentTop;
+  const block = v.lineBlockAtHeight(Math.max(0, h));
+  return { anchor: block.from, offset: h - block.top };
+}
+
+function frames(n: number): Promise<void> {
+  return new Promise((resolve) => {
+    let left = n;
+    const tick = (): void => {
+      if (--left <= 0) {
+        resolve();
+      } else {
+        requestAnimationFrame(tick);
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- fixtures ----------
+
+function settled(doc = DOC): EditorState {
+  return settledState(
+    EditorState.create({ doc, extensions: [quollMarkdownLanguage(), codeFolding()] })
+  );
+}
+
+function foldOf(state: EditorState, heading: string): { from: number; to: number } {
+  const line = state.doc.lineAt(state.doc.toString().indexOf(heading));
+  const range = foldable(state, line.from, line.to);
+  if (!range) {
+    throw new Error(`not foldable: ${heading}`);
+  }
+  return range;
+}
+
+/** A saved state: "# Two" folded, a selection in the first paragraph, and a
+ *  non-zero scroll pair anchored at "# Three". */
+function savedState(scroll?: ScrollPair): ViewStateWire {
+  let state = settled();
+  state = state.update({
+    selection: EditorSelection.single(9, 14),
+    effects: foldEffect.of(foldOf(state, "# Two")),
+  }).state;
+  return captureViewState(state, scroll ?? { anchor: DOC.indexOf("# Three"), offset: 6 });
+}
+
+function folds(v: EditorView): [number, number][] {
+  const out: [number, number][] = [];
+  foldedRanges(v.state).between(0, v.state.doc.length, (from, to) => {
+    out.push([from, to]);
+  });
+  return out;
+}
+
+// ---------- bare view harness ----------
+
+type Bare = {
+  view: EditorView;
+  p: ViewStatePersistence;
+  posts: ViewStateWire[];
+  updates: ViewUpdate[];
+  geometry: Geometry;
+};
+
+const views: EditorView[] = [];
+
+function bare(
+  opts: { maxWaitFrames?: number; thawFrames?: number; geometry?: Geometry } = {}
+): Bare {
+  const posts: ViewStateWire[] = [];
+  const updates: ViewUpdate[] = [];
+  const p = createViewStatePersistence({
+    post: (s) => posts.push(s),
+    parseBudgetMs: PARSE_BUDGET_MS,
+    debounceMs: DEBOUNCE_MS,
+  });
+  const view = new EditorView({
+    parent: document.body,
+    state: EditorState.create({
+      doc: DOC,
+      extensions: [
+        quollMarkdownLanguage(),
+        codeFolding(),
+        p.extension,
+        quollVisibleEdgeRecovery({
+          maxWaitFrames: opts.maxWaitFrames,
+          thawFrames: opts.thawFrames,
+          onCapture: p.onCapture,
+        }),
+        EditorView.updateListener.of((u) => {
+          updates.push(u);
+        }),
+      ],
+    }),
+  });
+  views.push(view);
+  const geometry = opts.geometry ?? { width: 500, height: 400, scrollerTop: 0, contentTop: 0 };
+  stubGeometry(view, geometry);
+  return { view, p, posts, updates, geometry };
+}
+
+/** Schedule a distinct pending save that keeps any restore pause (a selection
+ *  change with no userEvent), flush, and return the ONE post it produced. */
+function flushOnePost(b: Bare, head: number): ViewStateWire {
+  b.view.dispatch({ selection: { anchor: head } });
+  const before = b.posts.length;
+  b.p.flush();
+  expect(b.posts.length).toBe(before + 1);
+  return b.posts[b.posts.length - 1];
+}
+
+beforeEach(() => {
+  stubVisibility();
+  postMessage.mockReset();
+  patchPersistedState.mockReset();
+});
+
+afterEach(() => {
+  for (const v of views.splice(0)) {
+    v.destroy();
+  }
+  delete (document as { visibilityState?: unknown }).visibilityState;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+// ---------- gate + apply ----------
+
+describe("view-state persistence — gated restore", () => {
+  it("restore waits for the first document", async () => {
+    const b = bare();
+    const saved = savedState();
+    b.p.receive(b.view, saved);
+    await frames(2);
+    expect(folds(b.view)).toEqual([]);
+    expect(b.view.state.selection.main.head).toBe(0);
+    expect(b.posts).toEqual([]);
+
+    b.p.documentApplied(b.view);
+    expect(folds(b.view)).toEqual(saved.folds);
+    expect(b.view.state.selection.main.anchor).toBe(saved.anchor);
+    expect(b.view.state.selection.main.head).toBe(saved.head);
+  });
+
+  it("applies selection + fold, posts one save equal to the applied state, and an early save keeps the planned scroll", () => {
+    const b = bare();
+    const saved = savedState();
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved);
+    expect(b.posts).toHaveLength(1);
+    expect(b.posts[0]).toEqual(saved);
+    expect(b.posts[0]).toEqual(
+      captureViewState(b.view.state, { anchor: saved.scrollAnchor, offset: saved.scrollOffset })
+    );
+
+    // Flush before any measure: the second post carries the planned pair.
+    const post = flushOnePost(b, 2);
+    expect(b.posts).toHaveLength(2);
+    expect(post.anchor).toBe(2);
+    expect(post.head).toBe(2);
+    expect(post.scrollAnchor).toBe(saved.scrollAnchor);
+    expect(post.scrollOffset).toBe(saved.scrollOffset);
+    expect(saved.scrollAnchor).toBeGreaterThan(0);
+  });
+
+  it("the restore dispatch changes no document bytes and has no userEvent", () => {
+    const b = bare();
+    b.p.documentApplied(b.view);
+    const before = b.updates.length;
+    b.p.receive(b.view, savedState());
+    const restoreUpdates = b.updates.slice(before);
+    expect(restoreUpdates).toHaveLength(1);
+    expect(restoreUpdates[0].docChanged).toBe(false);
+    for (const tr of restoreUpdates[0].transactions) {
+      expect(tr.annotation(Transaction.userEvent)).toBeUndefined();
+      expect(tr.annotation(Transaction.addToHistory)).toBe(false);
+      expect(tr.scrollIntoView).toBe(false);
+    }
+    expect(b.view.state.doc.toString()).toBe(DOC);
+  });
+
+  it("restore with null enables saving without dispatching", async () => {
+    const b = bare();
+    b.p.documentApplied(b.view);
+    const before = b.updates.length;
+    b.p.receive(b.view, null);
+    expect(b.updates.length).toBe(before);
+    expect(b.posts).toEqual([]);
+    await b.p.restoreSettled();
+    const post = flushOnePost(b, 3);
+    expect(post.anchor).toBe(3);
+  });
+
+  it("untouched view saves native top", () => {
+    const b = bare();
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    const post = flushOnePost(b, 4);
+    expect(post.scrollAnchor).toBe(0);
+    expect(post.scrollOffset).toBe(-MAX_LINT_COORDINATE);
+  });
+});
+
+// ---------- interaction latch ----------
+
+describe("view-state persistence — restore skipped after interaction", () => {
+  const cases: [string, (b: Bare) => void][] = [
+    [
+      "typing",
+      (b) =>
+        b.view.dispatch({
+          changes: { from: 0, insert: "x" },
+          userEvent: "input.type",
+        }),
+    ],
+    ["pointerdown", (b) => b.view.dom.dispatchEvent(new Event("pointerdown"))],
+    ["wheel", (b) => b.view.dom.dispatchEvent(new Event("wheel"))],
+    [
+      "a gutter fold effect",
+      (b) => b.view.dispatch({ effects: foldEffect.of(foldOf(b.view.state, "# Three")) }),
+    ],
+    ["markInteracted (remote caret)", (b) => b.p.markInteracted()],
+  ];
+
+  it.each(cases)("restore skipped after %s", async (_label, act) => {
+    const b = bare();
+    b.p.documentApplied(b.view);
+    act(b);
+    const selBefore = b.view.state.selection.main;
+    const foldsBefore = folds(b.view);
+    const before = b.updates.length;
+    b.p.receive(b.view, savedState());
+    expect(b.updates.length).toBe(before); // nothing dispatched
+    expect(b.view.state.selection.main.eq(selBefore)).toBe(true);
+    expect(folds(b.view)).toEqual(foldsBefore);
+    await sleep(DEBOUNCE_MS * 3);
+    expect(b.posts).toHaveLength(1);
+    expect(b.posts[0]).toEqual(captureViewState(b.view.state, NATIVE_TOP_SCROLL));
+  });
+
+  it("a modifier-only keydown does not latch", () => {
+    const b = bare();
+    b.p.documentApplied(b.view);
+    b.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }));
+    b.p.receive(b.view, savedState());
+    expect(folds(b.view)).toHaveLength(1);
+  });
+
+  it("a non-modifier keydown latches", () => {
+    const b = bare();
+    b.p.documentApplied(b.view);
+    b.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    b.p.receive(b.view, savedState());
+    expect(folds(b.view)).toHaveLength(0);
+  });
+});
+
+// ---------- save ----------
+
+describe("view-state persistence — debounced save", () => {
+  it("coalesces multiple moves into one post", async () => {
+    const b = bare();
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    for (const head of [1, 2, 3, 4]) {
+      b.view.dispatch({ selection: { anchor: head } });
+    }
+    await sleep(DEBOUNCE_MS * 3);
+    expect(b.posts).toHaveLength(1);
+    expect(b.posts[0].head).toBe(4);
+  });
+
+  it("docChanged without a selection change still schedules a save", async () => {
+    const b = bare();
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    b.view.dispatch({ changes: { from: b.view.state.doc.length, insert: "!" } });
+    expect(b.updates[b.updates.length - 1].selectionSet).toBe(false);
+    await sleep(DEBOUNCE_MS * 3);
+    expect(b.posts).toHaveLength(1);
+    expect(b.posts[0].docLength).toBe(DOC.length + 1);
+  });
+
+  it("does not save before the gate opens", async () => {
+    const b = bare();
+    b.view.dispatch({ selection: { anchor: 3 } });
+    b.p.flush();
+    await sleep(DEBOUNCE_MS * 3);
+    expect(b.posts).toEqual([]);
+  });
+});
+
+// ---------- scroll capture ----------
+
+describe("view-state persistence — recovery-gated scroll capture", () => {
+  async function captureAt(b: Bare, scrollerTop: number, contentTop: number): Promise<ScrollPair> {
+    b.geometry.scrollerTop = scrollerTop;
+    b.geometry.contentTop = contentTop;
+    b.view.scrollDOM.dispatchEvent(new Event("scroll"));
+    // The synchronous capture, then its deferred re-read after the next measure.
+    await frames(3);
+    const pair = expectedPair(b.view);
+    expect(b.p.lastScroll()).toEqual(pair);
+    return pair;
+  }
+
+  it("hidden teardown keeps last visible scroll", async () => {
+    const b = bare();
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    const pair = await captureAt(b, 0, -60);
+    expect(b.p.lastScroll()).toEqual(pair);
+    expect(b.p.lastScroll()).not.toEqual(NATIVE_TOP_SCROLL);
+
+    setVisibility("hidden");
+    b.view.scrollDOM.scrollTop = 0;
+    b.geometry.contentTop = 0;
+    b.view.scrollDOM.dispatchEvent(new Event("scroll"));
+    await frames(2);
+    const post = flushOnePost(b, 5);
+    expect(post.scrollAnchor).toBe(pair.anchor);
+    expect(post.scrollOffset).toBe(pair.offset);
+  });
+
+  it("skipped replay keeps last visible scroll", async () => {
+    const b = bare({ maxWaitFrames: 3 });
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    const pair = await captureAt(b, 0, -60);
+    expect(b.p.lastScroll()).toEqual(pair);
+
+    setVisibility("hidden");
+    b.geometry.width = 0;
+    setVisibility("visible");
+    await frames(8); // the wait caps with dead width: replay skipped
+    b.geometry.width = 500; // width settles late, with no scroll event
+    b.geometry.contentTop = 0;
+    await frames(12);
+    const post = flushOnePost(b, 5);
+    expect(post.scrollAnchor).toBe(pair.anchor);
+    expect(post.scrollOffset).toBe(pair.offset);
+  });
+
+  it("completion with dead geometry keeps the planned pair", async () => {
+    const b = bare({ geometry: { width: 0, height: 0, scrollerTop: 0, contentTop: 0 } });
+    const saved = savedState();
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved);
+    await b.p.restoreSettled();
+    expect(b.posts).toHaveLength(1);
+    expect(b.p.lastScroll()).toEqual({ anchor: saved.scrollAnchor, offset: saved.scrollOffset });
+  });
+
+  it("completion keeps the planned pair while recovery is frozen", async () => {
+    const b = bare({ thawFrames: 100_000 });
+    setVisibility("hidden");
+    setVisibility("visible"); // restore fires on a stable width, thaw never comes
+    await frames(8);
+    const saved = savedState();
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved);
+    await b.p.restoreSettled();
+    expect(b.p.lastScroll()).toEqual({ anchor: saved.scrollAnchor, offset: saved.scrollOffset });
+    expect(b.posts).toHaveLength(1);
+  });
+
+  it("flush after an uncaptured caret reveal saves the exact pair", () => {
+    const b = bare();
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    // The reveal moved the view; no scroll event reached the recovery yet.
+    b.geometry.contentTop = -75;
+    b.view.scrollDOM.scrollTop = 75;
+    expect(b.view.scrollDOM.scrollTop).toBeGreaterThan(0);
+    expect(b.p.lastScroll()).toEqual(NATIVE_TOP_SCROLL);
+    const want = expectedPair(b.view);
+    expect(want).not.toEqual(NATIVE_TOP_SCROLL);
+    const post = flushOnePost(b, 6);
+    expect({ anchor: post.scrollAnchor, offset: post.scrollOffset }).toEqual(want);
+  });
+
+  it("flush during a native-top restore keeps the planned pair", () => {
+    // Visible, unfrozen, live width AND height, scrollTop > 0: every other
+    // flush-read condition holds, so only the capture pause keeps native top.
+    const b = bare({ geometry: { width: 500, height: 400, scrollerTop: 0, contentTop: -75 } });
+    b.view.scrollDOM.scrollTop = 75;
+    expect(expectedPair(b.view)).not.toEqual(NATIVE_TOP_SCROLL);
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, savedState(NATIVE_TOP_SCROLL));
+    const post = flushOnePost(b, 6);
+    expect(post.scrollAnchor).toBe(0);
+    expect(post.scrollOffset).toBe(-MAX_LINT_COORDINATE);
+  });
+
+  it("flush with zero height keeps the stored pair", () => {
+    const b = bare({ geometry: { width: 500, height: 0, scrollerTop: 0, contentTop: -75 } });
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    b.view.scrollDOM.scrollTop = 75;
+    const post = flushOnePost(b, 6);
+    expect(post.scrollAnchor).toBe(0);
+    expect(post.scrollOffset).toBe(-MAX_LINT_COORDINATE);
+  });
+});
+
+// ---------- deferred re-read ----------
+
+/** Hold back the first read-only measure request (the deferred re-read) so the
+ *  test runs its `read` by hand at a chosen moment. Without this, the FIFO rAF
+ *  pump runs the read while `canCaptureScroll` / the capture pause already mask
+ *  the generation and epoch checks, and the pins would pass vacuously. */
+function holdNextReadOnlyMeasure(v: EditorView): { run: () => void; held: () => boolean } {
+  let held: ((view: EditorView) => unknown) | null = null;
+  const real = v.requestMeasure.bind(v);
+  v.requestMeasure = ((request?: Parameters<EditorView["requestMeasure"]>[0]) => {
+    if (held === null && request && !request.write) {
+      held = request.read;
+      return;
+    }
+    real(request);
+  }) as EditorView["requestMeasure"];
+  return {
+    run: () => {
+      if (held === null) {
+        throw new Error("no re-read was held");
+      }
+      held(v);
+    },
+    held: () => held !== null,
+  };
+}
+
+async function untilFrames(cond: () => boolean, cap = 120): Promise<void> {
+  for (let i = 0; i < cap; i++) {
+    if (cond()) {
+      return;
+    }
+    await frames(1);
+  }
+  throw new Error("condition not reached");
+}
+
+describe("view-state persistence — deferred re-read", () => {
+  it("capture settles on a re-read after the next measure", async () => {
+    const b = bare();
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    b.geometry.contentTop = -60;
+    b.view.scrollDOM.dispatchEvent(new Event("scroll"));
+    const sync = b.p.lastScroll();
+    expect(sync).not.toEqual(NATIVE_TOP_SCROLL);
+    // Heights above change with no further scroll event.
+    b.geometry.contentTop = -140;
+    await frames(3);
+    expect(b.p.lastScroll()).toEqual(expectedPair(b.view));
+    expect(b.p.lastScroll()).not.toEqual(sync);
+  });
+
+  it("armed re-read dropped after freeze", async () => {
+    const b = bare();
+    b.p.receive(b.view, null);
+    b.p.documentApplied(b.view);
+    const hold = holdNextReadOnlyMeasure(b.view);
+    b.geometry.contentTop = -60;
+    b.view.scrollDOM.dispatchEvent(new Event("scroll"));
+    const a = b.p.lastScroll();
+    expect(a).not.toEqual(NATIVE_TOP_SCROLL);
+    await frames(1); // the rAF fired while eligible: the read is armed
+    expect(hold.held()).toBe(true);
+
+    setVisibility("hidden");
+    setVisibility("visible");
+    await untilFrames(() => canCaptureScroll(b.view)); // thawed, no scroll event
+    b.geometry.contentTop = -300; // what a stale re-read would now see
+    expect(expectedPair(b.view)).not.toEqual(a);
+    hold.run();
+    expect(b.p.lastScroll()).toEqual(a);
+    const post = flushOnePost(b, 5);
+    expect({ anchor: post.scrollAnchor, offset: post.scrollOffset }).toEqual(a);
+  });
+
+  it("armed re-read dropped after restore", async () => {
+    const b = bare();
+    const hold = holdNextReadOnlyMeasure(b.view);
+    b.geometry.contentTop = -60;
+    b.view.scrollDOM.dispatchEvent(new Event("scroll"));
+    expect(b.p.lastScroll()).not.toEqual(NATIVE_TOP_SCROLL);
+    await frames(1);
+    expect(hold.held()).toBe(true);
+
+    b.geometry.height = 0; // the completion read keeps the planned pair
+    const saved = savedState();
+    const planned = { anchor: saved.scrollAnchor, offset: saved.scrollOffset };
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved);
+    await b.p.restoreSettled();
+    expect(b.p.lastScroll()).toEqual(planned);
+
+    b.geometry.height = 400;
+    b.geometry.contentTop = -300;
+    expect(canCaptureScroll(b.view)).toBe(true);
+    hold.run();
+    expect(b.p.lastScroll()).toEqual(planned);
+    const post = flushOnePost(b, 5);
+    expect({ anchor: post.scrollAnchor, offset: post.scrollOffset }).toEqual(planned);
+  });
+});
+
+// ---------- editor wiring ----------
+
+describe("view-state persistence — editor wiring", () => {
+  const PAIR = { externalEpoch: 0, epochGeneration: 1, settledEditId: 0 };
+  const handles: EditorHandle[] = [];
+  let container: HTMLElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+  afterEach(() => {
+    for (const h of handles.splice(0)) {
+      h.dispose();
+    }
+    container.remove();
+  });
+
+  function mountWithDoc(): { handle: EditorHandle; view: EditorView } {
+    const state: WebviewState = { ...initialState, ready: true, docVersion: 1, canWrite: true };
+    const handle = mountEditor({
+      parent: container,
+      nonce: "n",
+      getState: () => state,
+      dispatch: () => {},
+    });
+    handles.push(handle);
+    const view = EditorView.findFromDOM(container.querySelector(".quoll-editor") as HTMLElement);
+    if (!view) {
+      throw new Error("no view");
+    }
+    handle.applyDocument({ content: DOC, eol: "\n", canWrite: true, docVersion: 1, ...PAIR });
+    handle.noteDocumentApplied();
+    return { handle, view };
+  }
+
+  const posted = (type: string) =>
+    postMessage.mock.calls.map((c) => c[0]).filter((m) => m?.type === type);
+
+  it("restore skipped after applyRemoteCaret", async () => {
+    const { handle, view } = mountWithDoc();
+    handle.applyRemoteCaret({ line: 2, character: 3 });
+    const head = view.state.selection.main.head;
+    handle.applyViewState(savedState());
+    expect(folds(view)).toEqual([]);
+    expect(view.state.selection.main.head).toBe(head);
+    await sleep(500);
+    const saves = posted("view-state-save");
+    expect(saves).toHaveLength(1);
+    expect(saves[0].state.head).toBe(head);
+  });
+
+  it("applies the restore, posts no edit, and a keystroke right after it posts an edit", () => {
+    const { handle, view } = mountWithDoc();
+    const saved = savedState();
+    handle.applyViewState(saved);
+    expect(folds(view)).toEqual(saved.folds);
+    expect(view.state.doc.toString()).toBe(DOC);
+    expect(posted("edit")).toEqual([]);
+    expect(posted("view-state-save")).toHaveLength(1);
+    expect(posted("view-state-save")[0]).toEqual({
+      protocol: PROTOCOL_VERSION,
+      type: "view-state-save",
+      state: saved,
+    });
+
+    view.dispatch({
+      changes: { from: view.state.selection.main.head, insert: "Z" },
+      userEvent: "input.type",
+    });
+    handle.flushPending();
+    const edits = posted("edit");
+    expect(edits).toHaveLength(1);
+    expect(edits[0].content).toContain("Z");
+  });
+
+  it("flushPending posts the pending save", () => {
+    const { handle, view } = mountWithDoc();
+    handle.applyViewState(null);
+    view.dispatch({ selection: { anchor: 5 } });
+    expect(posted("view-state-save")).toHaveLength(0);
+    handle.flushPending();
+    const saves = posted("view-state-save");
+    expect(saves).toHaveLength(1);
+    expect(saves[0].state.head).toBe(5);
+  });
+
+  it("never touches the webview state bag", async () => {
+    const setState = vi.fn();
+    vi.stubGlobal("acquireVsCodeApi", () => ({ setState, getState: () => ({}), postMessage }));
+    const { handle, view } = mountWithDoc();
+    handle.applyViewState(savedState());
+    view.dispatch({ selection: { anchor: 3 } });
+    handle.flushPending();
+    await sleep(500);
+    expect(posted("view-state-save").length).toBeGreaterThan(0);
+    expect(patchPersistedState).not.toHaveBeenCalled();
+    expect(setState).not.toHaveBeenCalled();
+  });
+});

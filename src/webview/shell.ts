@@ -618,6 +618,10 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
           adopt: isTransition,
           editPending,
         });
+        // Opens the view-state restore gate on the first applied Document (a
+        // no-op afterwards). After the reducer commit, so the restore lands on a
+        // fully installed Document.
+        editor.noteDocumentApplied();
         return;
       }
       case "switch-command":
@@ -627,7 +631,11 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
         editor?.abortSwitch();
         return;
       case "view-state-restore":
-        // Not applied yet: the webview restore path is wired in a later commit.
+        // One-shot view-state restore from the host's workspace store. Pure side
+        // channel like caret-apply: it never enters the reducer. The editor holds
+        // it until the first Document has been applied, so arriving before the
+        // seed (reload under the host write lock) is fine.
+        editor?.applyViewState(message.state);
         return;
       default: {
         // Exhaustiveness guard — when a new HostToWebview variant is added
