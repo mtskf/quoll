@@ -25,7 +25,7 @@ import {
   writeUntilObserved,
 } from "./harness";
 
-// Kept in sync with src/extension/disk-conflict.ts (the e2e cannot import src/
+// Kept in sync with src/extension/conflict/disk-conflict.ts (the e2e cannot import src/
 // under its rootDir); a drift here surfaces as a timed-out prompt wait.
 const RELOAD = "Reload from disk";
 const KEEP = "Keep my edits";

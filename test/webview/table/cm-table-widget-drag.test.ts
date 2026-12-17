@@ -69,7 +69,7 @@ describe("TableBlockWidget drag-selection", () => {
     ]);
   });
 
-  // The behaviour change this PR is for. UNTIL the cell source map existed this
+  // The behaviour change the cell source map (cell-source-map.ts) is for. UNTIL the cell source map existed this
   // dispatched the WHOLE cell (`**bold**`), because the length-equality gate
   // reported `offset: null` for any cell holding inline markup. Now the map
   // places both ends inside the delimiters: rendered "b|ol|d" is source
@@ -347,7 +347,7 @@ describe("TableBlockWidget drag-selection", () => {
   // Recorded decision, not an accident (Codex round-3, 99). Codex asked that a
   // same-cell drag with BOTH ends unmappable fail closed to the collapsed caret
   // so a 4px wiggle beside an image cannot select the cell. Declined here: the
-  // whole-cell range is the EXISTING contract (this PR narrows what reaches it
+  // whole-cell range is the EXISTING contract (the cell source map narrows what reaches it
   // from "every cell holding inline markup" to "cells holding a construct that
   // renders no text"), and flipping it is a decision about DRAG_THRESHOLD_PX
   // semantics rather than about source-span mapping. Pinned so a future PR that

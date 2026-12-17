@@ -1,6 +1,6 @@
 // Machine-proves the host ⇎ webview bundle split from the esbuild METAFILE,
 // closing the transitive-reachability gap that the source-level import test
-// (test/webview/lint-independence.test.ts) cannot cover.
+// (test/webview/lint/lint-independence.test.ts) cannot cover.
 //
 // The source-level test only inspects each lint file's own `import`
 // statements; it cannot see a module pulled in transitively (file A imports
