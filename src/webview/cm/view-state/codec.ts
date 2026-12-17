@@ -38,6 +38,11 @@ export type ViewStateRestorePlan = {
   selection: EditorSelection | null;
   scroll: ScrollPair;
   folds: StateEffect<unknown>[];
+  /** Saved folds the live tree could not verify yet: they end past `parsedTo`
+   *  (an unfinished parse), so they are neither applied nor proven invalid. The
+   *  caller keeps them in its saves instead of erasing them. Empty on a
+   *  mismatch. */
+  unresolved: [number, number][];
 };
 
 const hashCache = new WeakMap<Text, string>();
@@ -56,9 +61,15 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-export function captureViewState(state: EditorState, scroll: ScrollPair): ViewStateWire {
+/** `carried`: folds to keep in the saved state although they are not folded in
+ *  the view (a restore's unresolved folds); merged, deduplicated and capped. */
+export function captureViewState(
+  state: EditorState,
+  scroll: ScrollPair,
+  carried: readonly (readonly [number, number])[] = []
+): ViewStateWire {
   const { anchor, head } = state.selection.main;
-  const folds: [number, number][] = [];
+  let folds: [number, number][] = [];
   foldedRanges(state).between(0, state.doc.length, (from, to) => {
     if (folds.length >= MAX_VIEW_STATE_FOLDS) {
       return false;
@@ -66,6 +77,15 @@ export function captureViewState(state: EditorState, scroll: ScrollPair): ViewSt
     folds.push([from, to]);
     return undefined;
   });
+  if (carried.length > 0) {
+    for (const [from, to] of carried) {
+      if (to <= state.doc.length && !folds.some((f) => f[0] === from && f[1] === to)) {
+        folds.push([from, to]);
+      }
+    }
+    folds.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    folds = folds.slice(0, MAX_VIEW_STATE_FOLDS);
+  }
   return {
     docLength: state.doc.length,
     docHash: hashDoc(state.doc),
@@ -77,9 +97,12 @@ export function captureViewState(state: EditorState, scroll: ScrollPair): ViewSt
   };
 }
 
+/** `parsedTo`: how far the syntax tree reaches. A saved fold ending past it is
+ *  unresolved, not invalid (see `ViewStateRestorePlan.unresolved`). */
 export function planViewStateRestore(
   state: EditorState,
-  saved: ViewStateWire
+  saved: ViewStateWire,
+  parsedTo: number = state.doc.length
 ): ViewStateRestorePlan {
   try {
     const { doc } = state;
@@ -94,9 +117,11 @@ export function planViewStateRestore(
         selection: null,
         scroll: { anchor: scrollAnchor, offset: keepOffset ? saved.scrollOffset : 0 },
         folds: [],
+        unresolved: [],
       };
     }
     const kept: { from: number; to: number }[] = [];
+    const unresolved: [number, number][] = [];
     for (const [from, to] of saved.folds) {
       if (from > doc.length) {
         continue;
@@ -105,6 +130,8 @@ export function planViewStateRestore(
       const range = foldable(state, line.from, line.to);
       if (range !== null && range.from === from && range.to === to) {
         kept.push({ from, to });
+      } else if (to > parsedTo) {
+        unresolved.push([from, to]);
       }
     }
     // The fold field inserts a batch in one RangeSet update, which throws on
@@ -118,8 +145,9 @@ export function planViewStateRestore(
       selection: headInsideFold ? null : EditorSelection.single(saved.anchor, head),
       scroll: { anchor: scrollAnchor, offset: saved.scrollOffset },
       folds: kept.map((r) => foldEffect.of(r)),
+      unresolved,
     };
   } catch {
-    return { selection: null, scroll: NATIVE_TOP_SCROLL, folds: [] };
+    return { selection: null, scroll: NATIVE_TOP_SCROLL, folds: [], unresolved: [] };
   }
 }

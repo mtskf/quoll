@@ -224,7 +224,42 @@ describe("captureViewState → planViewStateRestore", () => {
       selection: null,
       scroll: NATIVE_TOP_SCROLL,
       folds: [],
+      unresolved: [],
     });
+  });
+
+  it("an unverifiable fold past the parse frontier is unresolved; one before it is dropped", () => {
+    const state = stateFor("# A\n\nalpha\n\n# B\n\nbravo");
+    const wire = {
+      ...captureViewState(state, NATIVE_TOP_SCROLL),
+      folds: [
+        [1, 2],
+        [14, 20],
+      ],
+    };
+    const plan = planViewStateRestore(state, wire as ViewStateWire, 10);
+    expect(plan.folds).toEqual([]);
+    expect(plan.unresolved).toEqual([[14, 20]]);
+    expect(planViewStateRestore(state, wire as ViewStateWire).unresolved).toEqual([]);
+  });
+
+  it("capture keeps carried folds, merged in order without duplicates", () => {
+    let state = stateFor("# A\n\nalpha\n\n# B\n\nbravo");
+    const line = state.doc.line(1);
+    const range = foldable(state, line.from, line.to);
+    if (!range) {
+      throw new Error("not foldable");
+    }
+    state = state.update({ effects: foldEffect.of(range) }).state;
+    const wire = captureViewState(state, NATIVE_TOP_SCROLL, [
+      [14, 20],
+      [range.from, range.to],
+      [5, 999],
+    ]);
+    expect(wire.folds).toEqual([
+      [range.from, range.to],
+      [14, 20],
+    ]);
   });
 
   it("capture caps folds at 500 in document order", () => {

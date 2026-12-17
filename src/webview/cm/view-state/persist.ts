@@ -39,7 +39,7 @@
 //
 // Pure side channel: nothing here enters the reducer, edit-sync or the host
 // write lock, and nothing touches the webview state bag.
-import { foldEffect, forceParsing, unfoldEffect } from "@codemirror/language";
+import { foldEffect, forceParsing, syntaxTree, unfoldEffect } from "@codemirror/language";
 import { Annotation, type Extension, Transaction } from "@codemirror/state";
 import { type EditorView, type PluginValue, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type { ViewStateWire } from "../../../shared/protocol.js";
@@ -148,6 +148,10 @@ export function createViewStatePersistence(opts: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending = false;
   let lastPosted: ViewStateWire | null = null;
+  // Saved folds a budget-limited parse could not verify at restore: kept in
+  // every save (not applied) so an unfinished parse never erases them. Dropped
+  // on the first document change, whose new hash would invalidate them anyway.
+  let carriedFolds: [number, number][] = [];
 
   let resolveSettled: () => void = () => {};
   const settled = new Promise<void>((resolve) => {
@@ -167,7 +171,7 @@ export function createViewStatePersistence(opts: {
     if (view === null || !savingEnabled) {
       return;
     }
-    const state = captureViewState(view.state, lastScroll);
+    const state = captureViewState(view.state, lastScroll, carriedFolds);
     if (lastPosted !== null && sameWire(state, lastPosted)) {
       return;
     }
@@ -354,8 +358,16 @@ export function createViewStatePersistence(opts: {
       return;
     }
     try {
-      forceParsing(v, v.state.doc.length, opts.parseBudgetMs);
-      const plan = planViewStateRestore(v.state, saved);
+      // Parse only when there are folds to validate against the tree, and only
+      // on a same-length document (a different length can never match).
+      let parsedTo = v.state.doc.length;
+      if (saved.folds.length > 0 && saved.docLength === v.state.doc.length) {
+        if (!forceParsing(v, v.state.doc.length, opts.parseBudgetMs)) {
+          parsedTo = syntaxTree(v.state).length;
+        }
+      }
+      const plan = planViewStateRestore(v.state, saved, parsedTo);
+      carriedFolds = plan.unresolved;
       lastScroll = plan.scroll;
       capturePaused = true;
       generation += 1;
@@ -418,6 +430,7 @@ export function createViewStatePersistence(opts: {
         }
       }
       if (u.docChanged) {
+        carriedFolds = [];
         const anchor = u.changes.mapPos(lastScroll.anchor);
         if (anchor !== lastScroll.anchor) {
           lastScroll = { anchor, offset: lastScroll.offset };

@@ -7,7 +7,7 @@
 // test/webview/cm-visible-edge-recovery.test.ts drives the recovery's liveness
 // guard. The real-layout scroll contract lives in
 // test/webview-browser/view-state-scroll.browser.test.ts.
-import { codeFolding, foldable, foldEffect, foldedRanges } from "@codemirror/language";
+import { codeFolding, foldable, foldEffect, foldedRanges, syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -175,6 +175,8 @@ function bare(
     geometry?: Geometry;
     /** Transport verdict per attempt; delivered (recorded in `posts`) when true. */
     deliver?: () => boolean;
+    doc?: string;
+    parseBudgetMs?: number;
   } = {}
 ): Bare {
   const posts: ViewStateWire[] = [];
@@ -187,13 +189,13 @@ function bare(
       }
       return ok;
     },
-    parseBudgetMs: PARSE_BUDGET_MS,
+    parseBudgetMs: opts.parseBudgetMs ?? PARSE_BUDGET_MS,
     debounceMs: DEBOUNCE_MS,
   });
   const view = new EditorView({
     parent: document.body,
     state: EditorState.create({
-      doc: DOC,
+      doc: opts.doc ?? DOC,
       extensions: [
         quollMarkdownLanguage(),
         codeFolding(),
@@ -702,6 +704,47 @@ describe("view-state persistence — deferred re-read", () => {
       read(b.view);
     }
     expect(b.p.lastScroll()).toEqual(g3);
+  });
+});
+
+// ---------- incomplete parse ----------
+
+describe("view-state persistence — parse budget", () => {
+  // Large enough that neither the view's initial parse nor a zero budget
+  // reaches the end.
+  const BIG = Array.from({ length: 20000 }, (_, i) => `# H${i}\n\npara ${i}\n`).join("\n");
+
+  it("a valid fold beyond an unfinished parse is kept in the saved state", async () => {
+    let full = settled(BIG);
+    const fold = foldOf(full, "# H19990");
+    full = full.update({ effects: foldEffect.of(fold) }).state;
+    const saved = captureViewState(full, { anchor: 0, offset: 0 });
+    expect(saved.folds).toEqual([[fold.from, fold.to]]);
+
+    const b = bare({ doc: BIG, parseBudgetMs: 0 });
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved);
+    // The budget ran out before the fold: it is not applied...
+    expect(syntaxTree(b.view.state).length).toBeLessThan(fold.to);
+    expect(folds(b.view)).toEqual([]);
+    // ...but the immediate save does not erase it from the stored state.
+    expect(b.posts[0].folds).toEqual(saved.folds);
+    await b.p.restoreSettled();
+    b.view.dispatch({ selection: { anchor: 5 } });
+    b.p.flush();
+    expect(b.posts[b.posts.length - 1].head).toBe(5);
+    expect(b.posts[b.posts.length - 1].folds).toEqual(saved.folds);
+  });
+
+  it("a restore with no folds does not force a whole-document parse", async () => {
+    const saved = captureViewState(settled(BIG), { anchor: 0, offset: 0 });
+    expect(saved.folds).toEqual([]);
+    const b = bare({ doc: BIG, parseBudgetMs: 5000 });
+    const before = syntaxTree(b.view.state).length;
+    expect(before).toBeLessThan(BIG.length);
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved);
+    expect(syntaxTree(b.view.state).length).toBeLessThan(BIG.length);
   });
 });
 
