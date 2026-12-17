@@ -1044,6 +1044,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
             showError,
           });
           return;
+        case "view-state-save":
+          // Not persisted yet: the workspace store is wired in a later commit.
+          return;
         default: {
           // Exhaustiveness guard — when a new WebviewToHost variant is
           // added without a case here, TS flags the assignment as

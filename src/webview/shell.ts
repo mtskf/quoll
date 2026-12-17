@@ -626,6 +626,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
       case "switch-aborted":
         editor?.abortSwitch();
         return;
+      case "view-state-restore":
+        // Not applied yet: the webview restore path is wired in a later commit.
+        return;
       default: {
         // Exhaustiveness guard — when a new HostToWebview variant is added
         // without a case here, TS flags the assignment as `never` at

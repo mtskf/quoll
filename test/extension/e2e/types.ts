@@ -192,6 +192,26 @@ export type SaveFlushDoneMessageShape = EnvelopeShape & {
 
 export type PastePlainMessageShape = EnvelopeShape & { type: "paste-plain"; text: string };
 
+export type ViewStateWireShape = {
+  docLength: number;
+  docHash: string;
+  anchor: number;
+  head: number;
+  scrollAnchor: number;
+  scrollOffset: number;
+  folds: [number, number][];
+};
+
+export type ViewStateRestoreMessageShape = EnvelopeShape & {
+  type: "view-state-restore";
+  state: ViewStateWireShape | null;
+};
+
+export type ViewStateSaveMessageShape = EnvelopeShape & {
+  type: "view-state-save";
+  state: ViewStateWireShape;
+};
+
 // Pin the full host→webview union so future variants cannot silently drift.
 export type HostToWebviewShape =
   | DocumentMessageShape
@@ -205,7 +225,8 @@ export type HostToWebviewShape =
   | SaveFlushMessageShape
   | PastePlainMessageShape
   | SwitchCommandMessageShape
-  | SwitchAbortedMessageShape;
+  | SwitchAbortedMessageShape
+  | ViewStateRestoreMessageShape;
 
 export type WebviewToHostShape =
   | ReadyMessageShape
@@ -221,7 +242,8 @@ export type WebviewToHostShape =
   | LintDiagnosticsMessageShape
   | CaretReportMessageShape
   | SwitchToTextMessageShape
-  | UpdateConfigMessageShape;
+  | UpdateConfigMessageShape
+  | ViewStateSaveMessageShape;
 
 export interface RecordedEventShape {
   readonly message: { type: string } & Record<string, unknown>;
