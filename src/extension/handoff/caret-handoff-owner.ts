@@ -10,28 +10,36 @@
 // means focus moved away from it), so only that panel applies.
 //
 // Module-level Map (not per-panel) precisely because the arbitration spans
-// panels. Owners are opaque per-panel tokens. With no owner recorded for a uri
-// (no panel of it has been active yet) every panel may apply — the pre-registry
-// single-panel behaviour.
+// panels. Each uri keeps its claimed panels in activation order (oldest first;
+// owner = last), so closing the owner hands ownership to the most recently
+// activated survivor instead of falling back to listener order. Owners are
+// opaque per-panel tokens. With no claim recorded for a uri (no live panel of
+// it has been active yet) every panel may apply — the pre-registry single-panel
+// behaviour.
 
-const owners = new Map<string, object>();
+const claims = new Map<string, object[]>();
 
 /** Record `token` as the last-activated panel for `uriKey` (a `Uri.toString()`). */
 export function claimCaretHandoff(uriKey: string, token: object): void {
-  owners.set(uriKey, token);
+  const order = (claims.get(uriKey) ?? []).filter((t) => t !== token);
+  order.push(token);
+  claims.set(uriKey, order);
 }
 
-/** True when `token` may apply its caret for `uriKey`: it is the recorded owner,
- *  or no panel of the uri has claimed yet. */
+/** True when `token` may apply its caret for `uriKey`: it is the most recently
+ *  activated live panel, or no panel of the uri has claimed yet. */
 export function mayApplyCaretHandoff(uriKey: string, token: object): boolean {
-  const owner = owners.get(uriKey);
-  return owner === undefined || owner === token;
+  const order = claims.get(uriKey);
+  return order === undefined || order[order.length - 1] === token;
 }
 
-/** Drop `token`'s claim on dispose. A no-op when another panel owns the uri, so
- *  closing a non-owner never strips the owner's claim. */
+/** Drop `token`'s claim on dispose. When it was the owner, the next most
+ *  recently activated panel becomes the owner. */
 export function releaseCaretHandoff(uriKey: string, token: object): void {
-  if (owners.get(uriKey) === token) {
-    owners.delete(uriKey);
+  const order = claims.get(uriKey)?.filter((t) => t !== token);
+  if (order === undefined || order.length === 0) {
+    claims.delete(uriKey);
+  } else {
+    claims.set(uriKey, order);
   }
 }

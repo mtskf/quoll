@@ -448,6 +448,8 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
     }
   });
 
+  type Point = { line: number; character: number };
+
   function makePanel(active: boolean) {
     let listener: ((e: unknown) => void) | null = null;
     const panel = {
@@ -458,13 +460,16 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
         return { dispose: (): void => undefined };
       },
     };
+    const applied: Point[] = [];
     const wiring = createCaretHandoffWiring({
       document: makeDocument(),
       webviewPanel: panel as never,
       statusBarSlots: makeSlots(),
       switchCaret: null,
       isDisposed: () => false,
-      postCaretApply: () => undefined,
+      postCaretApply: (caret) => {
+        applied.push(caret);
+      },
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
     });
@@ -473,13 +478,36 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
       panel.active = value;
       listener?.({ webviewPanel: panel });
     };
-    return { wiring, setActive };
+    return { wiring, setActive, applied };
   }
 
-  type Sel = { active: { line: number; character: number } } | null;
+  // A text editor that records every native selection write, so a test can
+  // tell "only the owner wrote" from "a sibling wrote first, then the owner
+  // overwrote it". `initial` is the native point before any write.
+  function makeRecordingEditor(initial: Point = { line: 0, character: 0 }) {
+    const writes: Point[] = [];
+    let selection: { active: Point } = { active: initial };
+    const editor = {
+      document: {
+        uri: { toString: () => DOC_URI },
+        lineCount: LINES.length,
+        lineAt: (line: number) => ({ text: LINES[line] ?? "" }),
+      },
+      get selection(): { active: Point } {
+        return selection;
+      },
+      set selection(value: { active: Point }) {
+        writes.push({ line: value.active.line, character: value.active.character });
+        selection = value;
+      },
+      revealRange: (): void => undefined,
+    } as never;
+    return { editor, writes };
+  }
 
-  it("only the panel the user left applies its caret, whichever listener runs last", () => {
-    // A registers its listener first, B last: unarbitrated, B's apply would win.
+  it("only the panel the user left writes its caret, whichever listener runs last", () => {
+    // A registers its listener first, B last: unarbitrated, both would write
+    // and B's would win.
     const a = makePanel(false);
     const b = makePanel(false);
     a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
@@ -487,19 +515,19 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
 
     a.setActive(true);
     a.setActive(false);
-    const first = makeEditor();
+    const first = makeRecordingEditor();
     fireActiveTextEditor(first.editor);
-    expect((first.getSelection() as Sel)?.active).toMatchObject({ line: 1, character: 1 });
+    expect(first.writes).toEqual([{ line: 1, character: 1 }]);
 
-    // The symmetric case: leaving B applies B's caret, not A's. Report AFTER
-    // B's active edge, which adopts the text editor's caret as its handoff.
+    // The symmetric case: leaving B writes only B's caret, not A's first.
+    // Report AFTER B's active edge, which adopts the text editor's caret.
     b.setActive(true);
     a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
     b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
     b.setActive(false);
-    const second = makeEditor();
+    const second = makeRecordingEditor();
     fireActiveTextEditor(second.editor);
-    expect((second.getSelection() as Sel)?.active).toMatchObject({ line: 2, character: 3 });
+    expect(second.writes).toEqual([{ line: 2, character: 3 }]);
   });
 
   it("a panel constructed active owns the handoff before any view-state event", () => {
@@ -508,9 +536,26 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
     const b = makePanel(false);
     a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
     b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
-    const { editor, getSelection } = makeEditor();
+    const { editor, writes } = makeRecordingEditor();
     fireActiveTextEditor(editor);
-    expect((getSelection() as Sel)?.active).toMatchObject({ line: 1, character: 1 });
+    expect(writes).toEqual([{ line: 1, character: 1 }]);
+  });
+
+  it("a non-owner still captures the native point, so its next active edge hands it off", () => {
+    // A owns (no caret yet, so it writes nothing); B is gated. Neither moves the
+    // native caret and the stub fires no selection event, so B can only learn
+    // the native point through its own activation capture.
+    const a = makePanel(false);
+    const b = makePanel(false);
+    b.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    a.setActive(true);
+    a.setActive(false);
+    const { editor, writes } = makeRecordingEditor({ line: 2, character: 4 });
+    fireActiveTextEditor(editor);
+    expect(writes).toEqual([]);
+
+    b.setActive(true);
+    expect(b.applied).toEqual([{ line: 2, character: 4 }]);
   });
 
   it("disposing the owner lets the remaining panel apply again", () => {
@@ -519,8 +564,47 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
     a.setActive(true);
     b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
     a.wiring.dispose();
-    const { editor, getSelection } = makeEditor();
+    const { editor, writes } = makeRecordingEditor();
     fireActiveTextEditor(editor);
-    expect((getSelection() as Sel)?.active).toMatchObject({ line: 2, character: 3 });
+    expect(writes).toEqual([{ line: 2, character: 3 }]);
+  });
+
+  it("disposing the owner hands ownership to the most recently activated survivor", () => {
+    // C, the owner, closes with two survivors. B, activated after A, must take
+    // over: not both A and B (the empty-registry fallback), whose listener
+    // order would let B win only by accident. The next case flips the order.
+    const a = makePanel(false);
+    const b = makePanel(false);
+    const c = makePanel(false);
+    a.setActive(true);
+    a.setActive(false);
+    b.setActive(true);
+    b.setActive(false);
+    c.setActive(true);
+    c.setActive(false);
+    a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
+    c.wiring.dispose();
+    const { editor, writes } = makeRecordingEditor();
+    fireActiveTextEditor(editor);
+    expect(writes).toEqual([{ line: 2, character: 3 }]);
+  });
+
+  it("the survivor that takes over is the later-activated one even when it registered first", () => {
+    const a = makePanel(false);
+    const b = makePanel(false);
+    const c = makePanel(false);
+    b.setActive(true);
+    b.setActive(false);
+    a.setActive(true);
+    a.setActive(false);
+    c.setActive(true);
+    c.setActive(false);
+    a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
+    c.wiring.dispose();
+    const { editor, writes } = makeRecordingEditor();
+    fireActiveTextEditor(editor);
+    expect(writes).toEqual([{ line: 1, character: 1 }]);
   });
 });

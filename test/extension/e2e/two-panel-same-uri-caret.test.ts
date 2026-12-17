@@ -2,7 +2,14 @@ import * as assert from "node:assert";
 import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
 import { PROTOCOL_VERSION } from "./constants";
-import { cleanupBetweenTests, getHarness, openTempQuoll, tick, VIEW_TYPE } from "./harness";
+import {
+  cleanupBetweenTests,
+  getHarness,
+  openTempQuoll,
+  pollUntil,
+  tick,
+  VIEW_TYPE,
+} from "./harness";
 import type { PanelControlsShape, TestHarnessShape } from "./types";
 
 // Two Quoll panels on the SAME uri (Split Editor: VS Code 1.94 ignores
@@ -10,16 +17,6 @@ import type { PanelControlsShape, TestHarnessShape } from "./types";
 // Both panels' onDidChangeActiveTextEditor trackers match the same text editor;
 // only the panel the user just left may apply its caret. Unarbitrated, the
 // later-registered panel (B) runs last and its caret wins.
-
-async function pollUntil(cond: () => boolean, label: string, timeoutMs = 8000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!cond()) {
-    if (Date.now() >= deadline) {
-      throw new Error(`timed out waiting for ${label}`);
-    }
-    await tick(50);
-  }
-}
 
 async function openSecondPanel(
   harness: TestHarnessShape,
