@@ -410,17 +410,16 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       deps.postCaretApply(switchCaret);
     },
     dispose(): void {
-      // The claim release goes first: it cannot throw, so a throwing status-bar
-      // slot below cannot strand a dead owner that blocks every surviving
+      // The claim release goes first, and that order matters: it cannot throw,
+      // while a status-bar slot below can, and a release placed after it would
+      // then be skipped, stranding a dead owner that blocks every surviving
       // same-uri panel. (The panel already released it ahead of its own
       // disposables loop; this repeat is a no-op then, and covers a direct
       // dispose.) Then statusBar — preserving the pre-refactor relative teardown
       // order (the inline `statusBar.dispose()` was `disposables[0]`, torn down
-      // before the three caret listeners). Order among the release and these
-      // four is behaviourally inert: the four are side-effect-free unsubscribes /
-      // item disposes, every handler is `isDisposed`-guarded, and the release
-      // only drops this panel's claim, which no handler reads during this
-      // synchronous teardown.
+      // before the three caret listeners). Among these four the order is
+      // behaviourally inert: they are side-effect-free unsubscribes / item
+      // disposes and every handler is `isDisposed`-guarded.
       releaseCaretHandoff(uriString, ownerToken);
       statusBar.dispose();
       selectionSub.dispose();

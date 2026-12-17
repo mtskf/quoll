@@ -450,7 +450,7 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
 
   type Point = { line: number; character: number };
 
-  function makePanel(active: boolean) {
+  function makePanel(active: boolean, statusBarSlots: StatusBarSlots = makeSlots()) {
     let listener: ((e: unknown) => void) | null = null;
     const panel = {
       active,
@@ -464,7 +464,7 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
     const wiring = createCaretHandoffWiring({
       document: makeDocument(),
       webviewPanel: panel as never,
-      statusBarSlots: makeSlots(),
+      statusBarSlots,
       switchCaret: null,
       isDisposed: () => false,
       postCaretApply: (caret) => {
@@ -588,6 +588,29 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
     const { editor, writes } = makeRecordingEditor();
     fireActiveTextEditor(editor);
     expect(writes).toEqual([{ line: 2, character: 3 }]);
+  });
+
+  it("a direct dispose releases the claim even when a status-bar slot throws", () => {
+    // The owner's status-bar slot throws on dispose. The release must already
+    // have run, or the dead owner would block the survivor's apply.
+    const throwingSlots = makeSlots();
+    throwingSlots.caret.dispose = (): void => {
+      throw new Error("slot dispose failed");
+    };
+    const a = makePanel(false);
+    const b = makePanel(false, throwingSlots);
+    a.setActive(true);
+    a.setActive(false);
+    b.setActive(true);
+    b.setActive(false);
+    a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
+    // Keep afterEach from re-disposing B (its slot would throw again).
+    created.splice(created.indexOf(b.wiring), 1);
+    expect(() => b.wiring.dispose()).toThrow("slot dispose failed");
+    const { editor, writes } = makeRecordingEditor();
+    fireActiveTextEditor(editor);
+    expect(writes).toEqual([{ line: 1, character: 1 }]);
   });
 
   it("closing a non-owner keeps the owner, and the order of the rest survives", () => {
