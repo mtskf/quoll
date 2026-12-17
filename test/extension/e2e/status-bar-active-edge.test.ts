@@ -270,11 +270,11 @@ describe("status-bar-active-edge", function () {
     assert.strictEqual(caretSlotText(a.panel), "Ln 1, Col 4");
   });
 
-  // Regression for the Codex-confirmed stale-count bug: the active-edge
-  // caret-apply collapses the webview selection and suppresses its echo report,
-  // so the tracked count must be zeroed on re-activation or a stale
-  // `(N selected)` survives. Pins that returning to Quoll never shows it.
-  it("clears a stale selection count when the panel is re-activated", async () => {
+  // A plain reveal (no text-editor caret since Quoll was last active) posts no
+  // caret-apply, so the webview keeps its selection — and the readout keeps its
+  // `(N selected)` to match. Only a real text → Quoll handoff collapses it and
+  // zeroes the count.
+  it("keeps the selection count when the panel is re-activated by a plain reveal", async () => {
     const harness = await getHarness();
     const a = await openTempQuoll(harness, "hello world\n", "sel-reactivate-a", null);
     files.push(a.file);
@@ -295,14 +295,24 @@ describe("status-bar-active-edge", function () {
     files.push(b.file);
     await pollUntil(() => allHidden(a.panel.statusBarItems), "panel A hidden while B active");
 
-    // Re-activate A → the active-edge caret-apply collapses the selection; the
-    // status bar must NOT keep showing `(7 selected)`.
+    // Re-activate A with no text-editor caret in between → no caret-apply, the
+    // selection survives, and so does `(7 selected)`.
+    const since = Date.now();
     a.panel.webviewPanel.reveal();
     await pollUntil(() => allVisible(a.panel.statusBarItems), "panel A re-visible");
+    await tick(200);
     assert.strictEqual(
       caretSlotText(a.panel),
-      "Ln 1, Col 6",
-      "stale (N selected) must be cleared on re-activation"
+      "Ln 1, Col 6 (7 selected)",
+      "a plain reveal keeps the live selection count"
+    );
+    assert.strictEqual(
+      harness.events.filter(
+        (e) =>
+          e.message.type === "caret-apply" && e.uri === a.uri.toString() && e.timestamp >= since
+      ).length,
+      0,
+      "a plain reveal posts no caret-apply"
     );
   });
 

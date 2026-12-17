@@ -1607,9 +1607,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // ("caret not shown after switching to Quoll"). Focus even when the
         // position is unchanged, so the caret still becomes visible.
         //
-        // Gate on document.hasFocus(): the active-edge caret-apply fires whenever
-        // the host panel flips active, which is "active editor of the active
-        // group" — NOT DOM focus. Some reactivations happen while the user's
+        // Gate on document.hasFocus(): the active-edge caret-apply fires when the
+        // host panel flips active after a text-editor handoff, and "active" is
+        // "active editor of the active group" — NOT DOM focus. Some reactivations happen while the user's
         // focus is deliberately elsewhere (the ⌘⌥K reveal-for-mention cleanup
         // closes its temp text tab and re-activates this panel while focus is on
         // the Claude composer), and focusing unconditionally would steal
@@ -1630,8 +1630,8 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
           // revealRange. Pattern mirrors block-zone-arrow-keymap's caret dispatch.
           view.dispatch({ selection: { anchor }, scrollIntoView: true });
         } else if (cancelledRestore) {
-          // Same position (an unchanged text → Quoll round trip): reveal only,
-          // keeping the selection (and any range) as it is.
+          // Same position (an unchanged text → Quoll round trip): reveal only;
+          // the caret is already exactly there.
           view.dispatch({ effects: EditorView.scrollIntoView(anchor) });
         }
       } finally {

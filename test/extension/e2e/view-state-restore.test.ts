@@ -166,8 +166,9 @@ describe("view-state-restore", function () {
     panelA.webviewPanel.reveal();
     await tick(1000); // past the save debounce, so a selection change would be posted
     assert.strictEqual(harness.events.filter(isRestoreFor(keyA, since)).length, 0);
-    // The active-edge caret-apply carries the range head: the range survives,
-    // so the latest save still holds the restored (non-empty) selection.
+    // A plain reveal posts no caret-apply (no text-editor caret since A was
+    // last active): the range survives, so the latest save still holds the
+    // restored (non-empty) selection.
     const latest = inboundSaves(harness, 0).at(-1)?.state;
     assert.ok(latest, "no view-state save recorded for A");
     assert.deepStrictEqual(

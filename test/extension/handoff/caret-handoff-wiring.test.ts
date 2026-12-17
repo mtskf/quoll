@@ -330,3 +330,99 @@ describe("caret-handoff wiring: selectionSub filters", () => {
     expect(resetWiring.getCaret()).toEqual({ line: 1, character: 1 });
   });
 });
+
+// The inactive→active edge posts caret-apply only for a real text → Quoll
+// handoff: a caret the same-URI text editor supplied since the panel was last
+// active. A plain reveal posts nothing and keeps the reported selection count;
+// a late Quoll caret-report never counts as a handoff.
+describe("caret-handoff wiring: active edge handoff vs plain reveal", () => {
+  let activeEditor: unknown;
+  let viewStateListener: ((e: unknown) => void) | null;
+
+  beforeEach(() => {
+    resetStubEditorListeners();
+    activeEditor = undefined;
+    viewStateListener = null;
+    vi.spyOn(window, "activeTextEditor", "get").mockImplementation(() => activeEditor);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function setup() {
+    const panel = {
+      active: true,
+      visible: true,
+      onDidChangeViewState: (cb: (e: unknown) => void) => {
+        viewStateListener = cb;
+        return { dispose: (): void => undefined };
+      },
+    };
+    const slots = makeSlots();
+    const applied: unknown[] = [];
+    const wiring = createCaretHandoffWiring({
+      document: makeDocument(),
+      webviewPanel: panel as never,
+      statusBarSlots: slots,
+      switchCaret: null,
+      isDisposed: () => false,
+      postCaretApply: (caret) => {
+        applied.push(caret);
+      },
+      dispatchViewStateVisible: () => undefined,
+      consumeRevealCaretSuppression: () => false,
+    });
+    const setActive = (active: boolean): void => {
+      panel.active = active;
+      viewStateListener?.({ webviewPanel: panel });
+    };
+    const textEditor = {
+      document: {
+        uri: { toString: () => DOC_URI },
+        lineCount: LINES.length,
+        lineAt: (line: number) => ({ text: LINES[line] ?? "" }),
+      },
+      selection: { active: { line: 0, character: 0 } } as unknown,
+      revealRange: (): void => undefined,
+    };
+    return { wiring, slots, applied, setActive, textEditor };
+  }
+
+  it("a plain reveal posts no caret-apply and keeps (N selected)", () => {
+    const { wiring, slots, applied, setActive } = setup();
+    wiring.reportCaret({ line: 1, character: 2, selectedChars: 5 });
+    setActive(false);
+    setActive(true);
+    expect(applied).toEqual([]);
+    expect(slots.caret.text).toBe("Ln 2, Col 3 (5 selected)");
+  });
+
+  it("a text-editor selection makes the next active edge a handoff, once", () => {
+    const { wiring, slots, applied, setActive, textEditor } = setup();
+    wiring.reportCaret({ line: 1, character: 2, selectedChars: 5 });
+    setActive(false);
+    activeEditor = textEditor;
+    fireTextEditorSelection({ textEditor, selections: [{ active: { line: 2, character: 1 } }] });
+    setActive(true);
+    expect(applied).toEqual([{ line: 2, character: 1 }]);
+    expect(slots.caret.text).toBe("Ln 3, Col 2");
+    setActive(false);
+    setActive(true);
+    expect(applied).toHaveLength(1);
+  });
+
+  it("visiting the text editor without moving still hands off, despite a late Quoll report", () => {
+    const { wiring, slots, applied, setActive, textEditor } = setup();
+    wiring.reportCaret({ line: 1, character: 2, selectedChars: 0 });
+    setActive(false);
+    activeEditor = textEditor;
+    // Activation applies Quoll's caret; the stub fires no echo selection event.
+    fireActiveTextEditor(textEditor);
+    // A late report from the hidden webview must not cancel the handoff.
+    wiring.reportCaret({ line: 0, character: 1, selectedChars: 4 });
+    setActive(true);
+    expect(applied).toEqual([{ line: 1, character: 2 }]);
+    expect(slots.caret.text).toBe("Ln 2, Col 3");
+  });
+});
