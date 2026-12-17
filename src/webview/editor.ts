@@ -1557,11 +1557,14 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       // path too: the host already holds this caret.
       cancelCaretReport();
       const anchor = applyCaret(view.state.doc, caret);
-      // Same-position no-op guard: if the caret is already there, skip the
+      // Same-position no-op guard: if the main head is already there, skip the
       // dispatch (avoids a redundant scroll + a suppressed-but-pointless cycle).
+      // A live range whose head is the carried caret is kept: the active-edge
+      // caret-apply on hide/show carries the last reported caret, which is that
+      // head, and collapsing it would lose (and then persist the loss of) the
+      // user's selection. A caret anywhere else is a real handoff and moves.
       // Focus is NOT gated on this — see below.
-      const alreadyThere =
-        view.state.selection.main.empty && view.state.selection.main.head === anchor;
+      const alreadyThere = view.state.selection.main.head === anchor;
       applyingRemoteCaret = true;
       try {
         // Paint the caret. CodeMirror only draws the cursor while the view is

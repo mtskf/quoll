@@ -891,6 +891,35 @@ describe("view-state persistence — editor wiring", () => {
     expect(stale).toEqual([]);
   });
 
+  it("a remote caret equal to the range head keeps the range, and the save keeps it", () => {
+    // Hide/show: the active-edge caret-apply carries the last reported caret,
+    // which is the head of the live range.
+    const { handle, view } = mountWithDoc();
+    handle.applyViewState(null);
+    view.dispatch({ selection: EditorSelection.single(9, 14) });
+    const headLine = view.state.doc.lineAt(14);
+    handle.applyRemoteCaret({ line: headLine.number - 1, character: 14 - headLine.from });
+    expect(view.state.selection.main.anchor).toBe(9);
+    expect(view.state.selection.main.head).toBe(14);
+    handle.flushPending();
+    const saves = posted("view-state-save");
+    expect(saves[saves.length - 1].state.anchor).toBe(9);
+    expect(saves[saves.length - 1].state.head).toBe(14);
+  });
+
+  it("a remote caret elsewhere still moves the caret and collapses the range", () => {
+    const { handle, view } = mountWithDoc();
+    handle.applyViewState(null);
+    view.dispatch({ selection: EditorSelection.single(9, 14) });
+    handle.applyRemoteCaret({ line: 0, character: 2 });
+    expect(view.state.selection.main.anchor).toBe(2);
+    expect(view.state.selection.main.head).toBe(2);
+    handle.flushPending();
+    const saves = posted("view-state-save");
+    expect(saves[saves.length - 1].state.anchor).toBe(2);
+    expect(saves[saves.length - 1].state.head).toBe(2);
+  });
+
   it("applies the restore, posts no edit, and a keystroke right after it posts an edit", () => {
     const { handle, view } = mountWithDoc();
     const saved = savedState();

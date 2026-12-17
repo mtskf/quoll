@@ -159,13 +159,21 @@ describe("view-state-restore", function () {
     );
   });
 
-  it("(d) hide then reveal posts no new restore", async () => {
+  it("(d) hide then reveal posts no new restore and keeps the range selection", async () => {
     await hideQuollByOpeningOtherDoc();
     await tick(300);
     const since = Date.now();
     panelA.webviewPanel.reveal();
-    await tick(1000);
+    await tick(1000); // past the save debounce, so a selection change would be posted
     assert.strictEqual(harness.events.filter(isRestoreFor(keyA, since)).length, 0);
+    // The active-edge caret-apply carries the range head: the range survives,
+    // so the latest save still holds the restored (non-empty) selection.
+    const latest = inboundSaves(harness, 0).at(-1)?.state;
+    assert.ok(latest, "no view-state save recorded for A");
+    assert.deepStrictEqual(
+      { anchor: latest.anchor, head: latest.head },
+      { anchor: injected.anchor, head: injected.head }
+    );
   });
 
   it("(e) a webview reload restores the last save in the same panel", async () => {
@@ -178,8 +186,7 @@ describe("view-state-restore", function () {
     assert.ok(recorded.length >= before.length);
     const last = recorded.at(-1)?.state ?? injected;
     assert.deepStrictEqual(restore.message.state, last);
-    // The reloaded webview applies what was restored (the hide/reveal above may
-    // have moved the selection since the injected save, so compare to `last`).
+    // The reloaded webview applies what was restored (`last`, the latest save).
     const echo = await firstInboundSave(harness, restore.timestamp);
     assert.deepStrictEqual(appliedFields(echo.state), appliedFields(last));
     assert.deepStrictEqual(echo.state.folds, injected.folds);
