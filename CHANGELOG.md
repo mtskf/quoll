@@ -2,6 +2,17 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.102 — 2026-12-17
+
+### Added
+
+- Quoll now remembers where you were in a document. Folded sections, the scroll position and the selection come back when you return to a tab that was hidden, reopen a closed file, or reload the window.
+
+### Fixed
+
+- With the same document open in two Quoll editors side by side, switching to its text editor now puts the cursor where you were in the editor you just left, not where it was in the other one.
+- Scrolling and jumping in documents with long tables lands closer to the right place before the tables have been drawn.
+
 ## 0.1.101 — 2026-12-16
 
 ### Fixed
