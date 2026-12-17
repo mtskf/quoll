@@ -7,7 +7,15 @@
 // test/webview/cm-visible-edge-recovery.test.ts drives the recovery's liveness
 // guard. The real-layout scroll contract lives in
 // test/webview-browser/view-state-scroll.browser.test.ts.
-import { codeFolding, foldable, foldEffect, foldedRanges, syntaxTree } from "@codemirror/language";
+import {
+  codeFolding,
+  foldable,
+  foldEffect,
+  foldedRanges,
+  forceParsing,
+  syntaxTree,
+  unfoldEffect,
+} from "@codemirror/language";
 import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -714,13 +722,17 @@ describe("view-state persistence — parse budget", () => {
   // reaches the end.
   const BIG = Array.from({ length: 20000 }, (_, i) => `# H${i}\n\npara ${i}\n`).join("\n");
 
-  it("a valid fold beyond an unfinished parse is kept in the saved state", async () => {
+  function savedWithLateFold(): { saved: ViewStateWire; fold: { from: number; to: number } } {
     let full = settled(BIG);
     const fold = foldOf(full, "# H19990");
     full = full.update({ effects: foldEffect.of(fold) }).state;
     const saved = captureViewState(full, { anchor: 0, offset: 0 });
     expect(saved.folds).toEqual([[fold.from, fold.to]]);
+    return { saved, fold };
+  }
 
+  it("a valid fold beyond an unfinished parse is kept, applied once parsed, and retired by an unfold", async () => {
+    const { saved, fold } = savedWithLateFold();
     const b = bare({ doc: BIG, parseBudgetMs: 0 });
     b.p.documentApplied(b.view);
     b.p.receive(b.view, saved);
@@ -734,6 +746,47 @@ describe("view-state persistence — parse budget", () => {
     b.p.flush();
     expect(b.posts[b.posts.length - 1].head).toBe(5);
     expect(b.posts[b.posts.length - 1].folds).toEqual(saved.folds);
+
+    // The parser advances past the fold: it is verified and applied as the
+    // restore (not as an interaction).
+    forceParsing(b.view, BIG.length, 5000);
+    await sleep(0);
+    expect(syntaxTree(b.view.state).length).toBe(BIG.length);
+    expect(folds(b.view)).toEqual(saved.folds);
+
+    // The user unfolds it: the next save omits it.
+    b.view.dispatch({ effects: unfoldEffect.of(fold) });
+    expect(folds(b.view)).toEqual([]);
+    b.p.flush();
+    expect(b.posts[b.posts.length - 1].folds).toEqual([]);
+  });
+
+  it("an interaction retires still-unresolved folds", async () => {
+    const { saved } = savedWithLateFold();
+    const b = bare({ doc: BIG, parseBudgetMs: 0 });
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved);
+    expect(b.posts[0].folds).toEqual(saved.folds);
+    await b.p.restoreSettled();
+    b.view.dom.dispatchEvent(new Event("pointerdown"));
+    b.view.dispatch({ selection: { anchor: 5 }, userEvent: "select.pointer" });
+    b.p.flush();
+    expect(b.posts[b.posts.length - 1].folds).toEqual([]);
+    // Nor are they applied when the parser catches up afterwards.
+    forceParsing(b.view, BIG.length, 5000);
+    await sleep(0);
+    expect(folds(b.view)).toEqual([]);
+  });
+
+  it("a same-length restore with a different hash does not force a parse", () => {
+    const { saved } = savedWithLateFold();
+    const edited = BIG.replace("para 0", "para X");
+    expect(edited.length).toBe(BIG.length);
+    const b = bare({ doc: edited, parseBudgetMs: 5000 });
+    expect(syntaxTree(b.view.state).length).toBeLessThan(edited.length);
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved);
+    expect(syntaxTree(b.view.state).length).toBeLessThan(edited.length);
   });
 
   it("a restore with no folds does not force a whole-document parse", async () => {
