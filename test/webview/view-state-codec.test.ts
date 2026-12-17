@@ -319,6 +319,36 @@ describe("captureViewState → planViewStateRestore", () => {
     expect(wire.folds).toEqual(all.slice(0, 500));
   });
 
+  it("capture at the cap keeps an early nested child over a later fold", () => {
+    // An early section with a nested child, then 500 sibling sections: 502
+    // folds in all, two layers in the fold set.
+    const doc = [
+      "# A\n\nalpha\n\n## A1\n\nchild",
+      ...Array.from({ length: 500 }, (_, i) => `# H${i}\n\nbody ${i}`),
+    ].join("\n\n");
+    let state = stateFor(doc);
+    const a = headingFold(state, "# A\n");
+    const child = headingFold(state, "## A1");
+    expect(a.from < child.from && child.to <= a.to).toBe(true);
+    const later = [];
+    for (let i = 0; i < 500; i++) {
+      later.push(headingFold(state, `# H${i}\n`));
+    }
+    state = state.update({ effects: [foldEffect.of(child)] }).state;
+    state = state.update({
+      effects: [foldEffect.of(a), ...later.map((r) => foldEffect.of(r))],
+    }).state;
+    const wire = captureViewState(state, NATIVE_TOP_SCROLL);
+    expect(wire.folds).toHaveLength(500);
+    expect(wire.folds.slice(0, 2)).toEqual([
+      [a.from, a.to],
+      [child.from, child.to],
+    ]);
+    expect(wire.folds).toContainEqual([later[497].from, later[497].to]);
+    expect(wire.folds).not.toContainEqual([later[498].from, later[498].to]);
+    expect(wire.folds).not.toContainEqual([later[499].from, later[499].to]);
+  });
+
   it("NATIVE_TOP_SCROLL is anchor 0 at the negative coordinate cap", () => {
     expect(NATIVE_TOP_SCROLL).toEqual({ anchor: 0, offset: -MAX_LINT_COORDINATE });
   });

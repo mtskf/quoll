@@ -63,14 +63,17 @@ function clamp(value: number, min: number, max: number): number {
 
 export function captureViewState(state: EditorState, scroll: ScrollPair): ViewStateWire {
   const { anchor, head } = state.selection.main;
+  // The first MAX_VIEW_STATE_FOLDS in document order. `iter()` is ordered
+  // across the set's layers; `between` visits one layer before the next, so a
+  // nested fold could lose its slot to a later outer one at the cap.
   const folds: [number, number][] = [];
-  foldedRanges(state).between(0, state.doc.length, (from, to) => {
-    if (folds.length >= MAX_VIEW_STATE_FOLDS) {
-      return false;
-    }
-    folds.push([from, to]);
-    return undefined;
-  });
+  for (
+    const cursor = foldedRanges(state).iter();
+    cursor.value !== null && folds.length < MAX_VIEW_STATE_FOLDS;
+    cursor.next()
+  ) {
+    folds.push([cursor.from, cursor.to]);
+  }
   return {
     docLength: state.doc.length,
     docHash: hashDoc(state.doc),
