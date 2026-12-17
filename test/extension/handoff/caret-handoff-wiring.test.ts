@@ -346,7 +346,14 @@ describe("caret-handoff wiring: active edge handoff vs plain reveal", () => {
     vi.spyOn(window, "activeTextEditor", "get").mockImplementation(() => activeEditor);
   });
 
+  const created: { dispose(): void }[] = [];
+
   afterEach(() => {
+    // Release each panel's claim in the module-level handoff-owner registry so
+    // it cannot outlive the test and gate a later suite's apply.
+    for (const w of created.splice(0)) {
+      w.dispose();
+    }
     vi.restoreAllMocks();
   });
 
@@ -373,6 +380,7 @@ describe("caret-handoff wiring: active edge handoff vs plain reveal", () => {
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
     });
+    created.push(wiring);
     const setActive = (active: boolean): void => {
       panel.active = active;
       viewStateListener?.({ webviewPanel: panel });
@@ -424,5 +432,95 @@ describe("caret-handoff wiring: active edge handoff vs plain reveal", () => {
     setActive(true);
     expect(applied).toEqual([{ line: 1, character: 2 }]);
     expect(slots.caret.text).toBe("Ln 2, Col 3");
+  });
+});
+
+describe("caret-handoff wiring: two panels on the same uri", () => {
+  const created: { dispose(): void }[] = [];
+
+  beforeEach(() => {
+    resetStubEditorListeners();
+  });
+
+  afterEach(() => {
+    for (const w of created.splice(0)) {
+      w.dispose();
+    }
+  });
+
+  function makePanel(active: boolean) {
+    let listener: ((e: unknown) => void) | null = null;
+    const panel = {
+      active,
+      visible: true,
+      onDidChangeViewState: (cb: (e: unknown) => void) => {
+        listener = cb;
+        return { dispose: (): void => undefined };
+      },
+    };
+    const wiring = createCaretHandoffWiring({
+      document: makeDocument(),
+      webviewPanel: panel as never,
+      statusBarSlots: makeSlots(),
+      switchCaret: null,
+      isDisposed: () => false,
+      postCaretApply: () => undefined,
+      dispatchViewStateVisible: () => undefined,
+      consumeRevealCaretSuppression: () => false,
+    });
+    created.push(wiring);
+    const setActive = (value: boolean): void => {
+      panel.active = value;
+      listener?.({ webviewPanel: panel });
+    };
+    return { wiring, setActive };
+  }
+
+  type Sel = { active: { line: number; character: number } } | null;
+
+  it("only the panel the user left applies its caret, whichever listener runs last", () => {
+    // A registers its listener first, B last: unarbitrated, B's apply would win.
+    const a = makePanel(false);
+    const b = makePanel(false);
+    a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
+
+    a.setActive(true);
+    a.setActive(false);
+    const first = makeEditor();
+    fireActiveTextEditor(first.editor);
+    expect((first.getSelection() as Sel)?.active).toMatchObject({ line: 1, character: 1 });
+
+    // The symmetric case: leaving B applies B's caret, not A's. Report AFTER
+    // B's active edge, which adopts the text editor's caret as its handoff.
+    b.setActive(true);
+    a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
+    b.setActive(false);
+    const second = makeEditor();
+    fireActiveTextEditor(second.editor);
+    expect((second.getSelection() as Sel)?.active).toMatchObject({ line: 2, character: 3 });
+  });
+
+  it("a panel constructed active owns the handoff before any view-state event", () => {
+    // A (active) registers first, so unarbitrated the later B would win.
+    const a = makePanel(true);
+    const b = makePanel(false);
+    a.wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
+    b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
+    const { editor, getSelection } = makeEditor();
+    fireActiveTextEditor(editor);
+    expect((getSelection() as Sel)?.active).toMatchObject({ line: 1, character: 1 });
+  });
+
+  it("disposing the owner lets the remaining panel apply again", () => {
+    const a = makePanel(false);
+    const b = makePanel(false);
+    a.setActive(true);
+    b.wiring.reportCaret({ line: 2, character: 3, selectedChars: 0 });
+    a.wiring.dispose();
+    const { editor, getSelection } = makeEditor();
+    fireActiveTextEditor(editor);
+    expect((getSelection() as Sel)?.active).toMatchObject({ line: 2, character: 3 });
   });
 });

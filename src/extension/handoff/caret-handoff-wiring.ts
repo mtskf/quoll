@@ -19,12 +19,14 @@
 // function-scoped (one per createCaretHandoffWiring call = one per panel),
 // NEVER module-level — a top-level `let` would share caret/selection/count
 // state across every open document. The invariant is over the whole set: a
-// local added to that block inherits it without amending this comment.
+// local added to that block inherits it without amending this comment. The one
+// cross-panel fact — which same-uri panel the user last activated — lives in
+// caret-handoff-owner.ts, keyed by uri, never as a local here.
 //
 // The vscode-free pieces stay pinned by status-bar.test.ts / caret-handoff.test.ts
 // / editor-switch-caret.test.ts; the end-to-end behaviour by the
 // status-bar-active-edge / caret-handoff / two-panel-config-caret /
-// toggle-editor-in-place-swap / remember-last-editor-surface e2e, which this only
+// two-panel-same-uri-caret / toggle-editor-in-place-swap / remember-last-editor-surface e2e, which this only
 // re-wires.
 
 import type { TextDocument, TextEditor, WebviewPanel } from "vscode";
@@ -36,6 +38,11 @@ import {
   type StatusBarSlots,
 } from "../status-bar.js";
 import { type Caret, clampCaret } from "./caret-handoff.js";
+import {
+  claimCaretHandoff,
+  mayApplyCaretHandoff,
+  releaseCaretHandoff,
+} from "./caret-handoff-owner.js";
 
 export interface CaretHandoffWiringDeps {
   readonly document: TextDocument;
@@ -73,9 +80,12 @@ export interface CaretHandoffWiring {
 export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHandoffWiring {
   const { document, webviewPanel, statusBarSlots, switchCaret } = deps;
   const uriString = document.uri.toString();
+  // This panel's identity in the per-uri handoff-owner registry.
+  const ownerToken = {};
 
   // ONE per-panel last-known caret (0-based, VS Code Position convention).
-  // Single panel per document, so no Map. Written by BOTH the webview
+  // Per panel, not per document: a split can put two panels on one uri, and
+  // caret-handoff-owner.ts picks which one applies. Written by BOTH the webview
   // caret-report (Quoll active) and onDidChangeTextEditorSelection (text
   // editor active); applied on the activation edge to whichever surface the
   // user switches INTO. null until the first report — nothing to carry yet.
@@ -132,6 +142,7 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
   // so show once here if it opens active; the edge handler owns it thereafter.
   if (webviewPanel.active) {
     statusBar.show();
+    claimCaretHandoff(uriString, ownerToken);
   }
 
   // The SINGLE writer of the count slot after the seed: scan the live text and
@@ -227,7 +238,11 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
     if (deps.consumeRevealCaretSuppression()) {
       return;
     }
-    if (lastKnownCaret !== null) {
+    // Two Quoll panels on this uri (Split Editor) both match this editor: only
+    // the one the user last activated — the one they just left — applies, so a
+    // sibling's caret cannot overwrite it. The capture below still runs for
+    // every panel; the owner's apply echoes into each one's selectionSub.
+    if (lastKnownCaret !== null && mayApplyCaretHandoff(uriString, ownerToken)) {
       applyCaretToTextEditor(editor, lastKnownCaret);
     }
     // Visiting the text editor is a handoff even without a caret move (the
@@ -272,6 +287,9 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
     const panel = e.webviewPanel;
     const enteringActive = panel.active && !wasActive;
     wasActive = panel.active;
+    if (enteringActive) {
+      claimCaretHandoff(uriString, ownerToken);
+    }
     // A handoff's caret-apply (posted below) collapses any webview selection
     // (it carries a single point, and the webview suppresses the echo
     // caret-report), so adopt the carried caret and zero the count before the
@@ -391,6 +409,7 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       // dispose, and every handler is `isDisposed`-guarded), but keeping
       // statusBar first removes any doubt for a behaviour-preserving slice.
       statusBar.dispose();
+      releaseCaretHandoff(uriString, ownerToken);
       selectionSub.dispose();
       activeEditorSub.dispose();
       viewStateSub.dispose();
