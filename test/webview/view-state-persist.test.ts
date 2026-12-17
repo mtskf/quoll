@@ -1080,6 +1080,17 @@ describe("view-state persistence — editor wiring", () => {
     expect(view.hasFocus).toBe(true);
   });
 
+  it("becoming visible while another pane owns window focus does not focus the editor", () => {
+    const { view } = mountWithDoc();
+    (document.activeElement as HTMLElement | null)?.blur();
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const focus = vi.spyOn(view, "focus");
+    setVisibility("hidden");
+    setVisibility("visible");
+    expect(focus).not.toHaveBeenCalled();
+    expect(view.hasFocus).toBe(false);
+  });
+
   it("never touches the webview state bag", async () => {
     const setState = vi.fn();
     vi.stubGlobal("acquireVsCodeApi", () => ({ setState, getState: () => ({}), postMessage }));

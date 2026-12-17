@@ -560,7 +560,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
         return;
       }
       case "caret-apply":
-        // One-shot caret handoff from the host (panel became active). Pure side
+        // One-shot caret handoff from the host (a text-editor handoff on the
+        // active edge, or a switch caret on ready). Pure side
         // channel: it never enters the reducer (no docVersion / write-lock) — it
         // only moves the caret. Drop silently if the editor is not mounted.
         editor?.applyRemoteCaret({ line: message.line, character: message.character });

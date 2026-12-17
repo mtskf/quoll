@@ -325,10 +325,14 @@ export type EditorConfigMessage = Envelope & {
   contentWidth: ContentWidthPref;
 };
 
-/** Host→webview one-shot caret apply. Posted exactly once on the panel's
- *  active edge (`onDidChangeViewState`, `.active` false→true) carrying the
- *  host's `lastKnownCaret` so the caret the user left in the text editor
- *  lands in Quoll. 0-based `{line, character}` (VS Code `Position`
+/** Host→webview one-shot caret apply: the caret the user left in the
+ *  same-URI text editor lands in Quoll. Two delivery paths: on the panel's
+ *  active edge (`onDidChangeViewState`, `.active` false→true) ONLY when the
+ *  text editor supplied a caret since the panel was last active (the host's
+ *  `pendingTextCaret`), and on `ready` for a text→Quoll switch caret. A plain
+ *  reveal (another tab, another document, hide/show) posts none, so the
+ *  webview keeps its selection. When posted, the webview collapses its
+ *  selection to the carried point. 0-based `{line, character}` (VS Code `Position`
  *  convention). A PURE SIDE CHANNEL — the webview applies it with a
  *  selection-only `view.dispatch` and NEVER posts an Edit in response (the
  *  apply→selectionSet→report round-trip is doc-neutral and suppressed by the
