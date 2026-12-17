@@ -103,7 +103,7 @@ function collectFreshFixesForSelection(state: EditorState): Fix[] {
 
 /** Apply every in-scope lint fix as a single doc change. Guards read-only state
  *  (a raw changes-dispatch is NOT blocked by the readOnly facet) and fails open
- *  on any throw, mirroring safeLintMarkdown — lint is advisory, so a fix must
+ *  on any throw, mirroring safeLint — lint is advisory, so a fix must
  *  never break the editor. Returns true when ≥1 fix applied (so the keymap
  *  claims the chord), false otherwise (so Mod-. passes through). */
 export const applyLintFixAtSelection: Command = (view) => {

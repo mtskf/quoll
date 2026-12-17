@@ -25,8 +25,10 @@ import {
   writeUntilObserved,
 } from "./harness";
 
-// Kept in sync with src/extension/disk-conflict.ts (the e2e cannot import src/
-// under its rootDir); a drift here surfaces as a timed-out prompt wait.
+// Kept in sync with src/extension/conflict/disk-conflict.ts (the e2e cannot import src/
+// under its rootDir). The overrides ignore the offered labels and return these
+// constants, so the offered labels are never asserted: drift in RELOAD surfaces as
+// a timed-out reseed wait, and drift in KEEP is not caught at all.
 const RELOAD = "Reload from disk";
 const KEEP = "Keep my edits";
 

@@ -172,8 +172,8 @@ describe("buildWebviewHtml", () => {
   });
 
   it("includes the #root mount node with the CSP nonce stamped as data-nonce", () => {
-    // The webview entry (src/webview/index.tsx) reads this data attribute
-    // and threads it through App → Editor → EditorView.cspNonce so
+    // The webview entry (src/webview/index.ts) reads this data attribute
+    // and threads it through shell → editor → EditorView.cspNonce so
     // CodeMirror's injected <style> elements carry the nonce admitted by
     // style-src. The nonce is the same per-resolve value
     // already validated against NONCE_RE at the top of buildWebviewHtml,

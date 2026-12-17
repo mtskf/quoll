@@ -215,15 +215,16 @@ describe("taskCheckboxReveal — provider", () => {
   it("widens the replace range for blockquote-wrapped bullet tasks `> - [ ] foo` (Blockquote grandparent is not inspected — bullet folds anyway)", () => {
     // Coverage pin for the C5b blockquote gap (PR #118 /review-cycle).
     // Lezer GFM emits `Blockquote → BulletList → ListItem → Task` for a
-    // blockquoted task item. `findBulletListMarkStart` walks
-    // `task.parent` (ListItem) → `listItem.parent` and only checks
-    // `list.name === "BulletList"`; the `Blockquote` grandparent is never
+    // blockquoted task item. `resolveTaskMarkerGeometry` walks
+    // `task.parent` (ListItem) → `listItem.parent` and checks that
+    // `list.name === "BulletList"` and that the ListMark sits on the task
+    // marker's line; the `Blockquote` grandparent is never
     // inspected, so the widening fires for blockquoted bullet tasks too —
     // correct (the bullet is bullet-shaped regardless of the wrap), but
     // previously unpinned. This catches a future refactor that climbs one
     // more `.parent` level and accidentally requires a non-Blockquote
     // grandparent. Verified non-vacuous: re-adding a Blockquote-grandparent
-    // reject to `findBulletListMarkStart` drops this to `[{ from: 4, to: 7 }]`.
+    // reject to `resolveTaskMarkerGeometry` drops this to `[{ from: 4, to: 7 }]`.
     const doc = "> - [ ] foo\n\nparagraph";
     const caret = doc.indexOf("paragraph") + 3;
     const set = taskCheckboxReveal.build(ctx(doc, caret));
@@ -291,7 +292,7 @@ describe("taskCheckboxReveal — provider", () => {
     // the pre-C5b code (which always used `marker.from`, so [3, 6) /
     // [18, 21) also pass there) — its value is catching FUTURE changes,
     // not pinning a present-day behavioural change. Specifically, if
-    // `findBulletListMarkStart` ever stops checking
+    // `resolveTaskMarkerGeometry` ever stops checking
     // `list.name === "BulletList"` (e.g. someone widens it to "any
     // list type"), this test catches it — the widened range would
     // become [0, 6) / [15, 21) and swallow `1. ` / `2. `, which the

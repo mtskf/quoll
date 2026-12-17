@@ -229,7 +229,7 @@ export function openLinkTarget(
       // Absolute paths, fragments that slug to nothing,
       // and fragments naming no heading in this document: ordinary Markdown
       // Quoll does not route. Silent BY DESIGN — a warn here would fire on
-      // every table-of-contents click and drown the three real signals
+      // every table-of-contents click and drown the warnings
       // above. The dead-click affordance is fixed at its source instead:
       // decorations/link-reveal.ts withholds the pointer cursor for exactly
       // this class (isActionableLinkTarget), so the click never looked

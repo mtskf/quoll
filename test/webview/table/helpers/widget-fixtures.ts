@@ -422,8 +422,8 @@ export function press(
 
 export const SRC = "| Name | Role |\n| - | - |\n| alpha | admin |";
 
-/** A cell whose render contains a LIVE image — the only construct that renders
- *  no text, and therefore the only remaining source of "no exact mapping".
+/** A cell whose render contains a LIVE image — a construct that renders no text,
+ *  so it leaves an ambiguous rendered junction (no exact mapping) in this fixture.
  *  The `https:` src is not decoration: `resolveAgainstBase` returns null for a
  *  relative src with an empty base, which would render the image INERT (whole
  *  source slice as text) and quietly make every case that uses it mappable. The `a`
@@ -436,6 +436,8 @@ export const IMG_CELL = "a![i](https://x.test/a.png)b";
  *  — and pair it with the junction beside the image, which is unmappable. With
  *  `IMG_CELL`'s single `a`/`b` every mappable boundary is already a cell edge,
  *  so a mixed-mappability drag there is indistinguishable from the whole-cell
- *  snap it must produce. Runs (measured): `[{0,0,3,0,3},{3,29,32,29,32}]` over
+ *  snap it must produce. Runs (measured), as `{from,to,outerFrom,outerTo}` objects:
+ *  `{from:0,to:3,outerFrom:0,outerTo:3}` (rendered start 0) and
+ *  `{from:29,to:32,outerFrom:29,outerTo:32}` (rendered start 3), over
  *  rendered `abcdef`, so rendered 3 is the junction and 4/5 are exact. */
 export const MIXED_IMG_CELL = "abc![i](https://x.test/a.png)def";
