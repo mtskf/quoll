@@ -6,7 +6,7 @@ All notable changes to Quoll are documented here.
 
 ### Added
 
-- Quoll now remembers where you were in a document. Folded sections, the scroll position and the selection come back when you return to a tab that was hidden, reopen a closed file, or reload the window. If you reopen or reload a file that changed while it was closed, only an approximate scroll position comes back.
+- Quoll now remembers where you were in a document. Folded sections, the scroll position and the selection come back when you return to a tab that was hidden, reopen a closed file, or reload the window. When you reopen a file or reload the window, if the file's text differs from when the view was saved, only an approximate scroll position comes back.
 
 ### Fixed
 
