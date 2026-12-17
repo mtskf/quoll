@@ -121,9 +121,9 @@ export function buildEditorConfigMessage(
   };
 }
 
-/** Construct a CaretApply message carrying a 0-based caret. Pushed once on the
- *  panel's active edge so the caret the user left in the text editor lands in
- *  Quoll. Centralised here so the panel does not hold the PROTOCOL_VERSION
+/** Construct a CaretApply message carrying a 0-based caret. Pushed on the
+ *  panel's active edge after a text-editor handoff (and on `ready` for a switch
+ *  caret) so the caret the user left in the text editor lands in Quoll. Centralised here so the panel does not hold the PROTOCOL_VERSION
  *  literal directly (same posture as buildThemeMessage / buildEditorConfigMessage). */
 export function buildCaretApplyMessage(caret: {
   line: number;

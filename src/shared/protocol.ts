@@ -325,10 +325,14 @@ export type EditorConfigMessage = Envelope & {
   contentWidth: ContentWidthPref;
 };
 
-/** Host→webview one-shot caret apply. Posted exactly once on the panel's
- *  active edge (`onDidChangeViewState`, `.active` false→true) carrying the
- *  host's `lastKnownCaret` so the caret the user left in the text editor
- *  lands in Quoll. 0-based `{line, character}` (VS Code `Position`
+/** Host→webview one-shot caret apply: the caret the user left in the
+ *  same-URI text editor lands in Quoll. Two delivery paths: on the panel's
+ *  active edge (`onDidChangeViewState`, `.active` false→true) ONLY when the
+ *  text editor supplied a caret since the panel was last active (the host's
+ *  `pendingTextCaret`), and on `ready` for a text→Quoll switch caret. A plain
+ *  reveal (another tab, another document, hide/show) posts none, so the
+ *  webview keeps its selection. When posted, the webview collapses its
+ *  selection to the carried point. 0-based `{line, character}` (VS Code `Position`
  *  convention). A PURE SIDE CHANNEL — the webview applies it with a
  *  selection-only `view.dispatch` and NEVER posts an Edit in response (the
  *  apply→selectionSet→report round-trip is doc-neutral and suppressed by the
@@ -437,6 +441,48 @@ export function buildSwitchAbortedMessage(): SwitchAbortedMessage {
   return { protocol: PROTOCOL_VERSION, type: "switch-aborted" };
 }
 
+/** One document's persisted view: primary selection, scroll anchor and folds.
+ *  Positions are CodeMirror offsets (LF-internal UTF-16), never line numbers.
+ *  `docLength` + `docHash` (`fnv1aChunks` over the LF text) are the integrity
+ *  check: on a mismatch the webview drops folds and selection and only clamps
+ *  the scroll anchor.
+ *
+ *  `scrollOffset` is the signed CSS-pixel distance (fractional allowed) from the
+ *  top of the `scrollAnchor` line block to the viewport top; negative only while
+ *  the viewport top is inside the editor's top inset (`.cm-content` padding),
+ *  where `scrollAnchor` is 0.
+ *
+ *  `folds` may contain nested ranges (a folded child heading inside a folded
+ *  parent keeps both in `foldedRanges`), so no ordering/overlap rule applies at
+ *  the boundary. On a `docLength` + `docHash` match the webview replays the
+ *  ranges as recorded after a bounds check, de-duplication and an outer-first
+ *  sort (no syntax-tree validation); on a mismatch it drops them. */
+export type ViewStateWire = {
+  docLength: number;
+  docHash: string;
+  anchor: number;
+  head: number;
+  scrollAnchor: number;
+  scrollOffset: number;
+  folds: [number, number][];
+};
+
+/** Upper bound on `ViewStateWire.folds` (the webview caps its capture here). */
+export const MAX_VIEW_STATE_FOLDS = 500;
+
+/** Host→webview: the persisted view for this document, posted exactly once per
+ *  `ready` (`state: null` when nothing is stored). A PURE SIDE CHANNEL — the
+ *  webview holds it until its first Document has been applied, applies it once
+ *  with a selection/effects-only dispatch and never posts an Edit for it. */
+export type ViewStateRestoreMessage = Envelope & {
+  type: "view-state-restore";
+  state: ViewStateWire | null;
+};
+
+export function buildViewStateRestoreMessage(state: ViewStateWire | null): ViewStateRestoreMessage {
+  return { protocol: PROTOCOL_VERSION, type: "view-state-restore", state };
+}
+
 export type HostToWebview =
   | DocumentMessage
   | ThemeMessage
@@ -449,7 +495,8 @@ export type HostToWebview =
   | SaveFlushMessage
   | PastePlainMessage
   | SwitchCommandMessage
-  | SwitchAbortedMessage;
+  | SwitchAbortedMessage
+  | ViewStateRestoreMessage;
 
 // ---------- Webview → Host ----------
 
@@ -688,6 +735,16 @@ export type LintDiagnosticsMessage = Envelope & {
   diagnostics: readonly LintDiagnosticWire[];
 };
 
+/** Webview→host: the document's current view (debounced; also posted once right
+ *  after a restore is applied). A PURE SIDE CHANNEL — the host stores it in
+ *  `workspaceState` keyed by document URI and never feeds it into the
+ *  host-session reducer or the write lock. Two panels on one URI share the key:
+ *  last writer wins. */
+export type ViewStateSaveMessage = Envelope & {
+  type: "view-state-save";
+  state: ViewStateWire;
+};
+
 export type WebviewToHost =
   | ReadyMessage
   | EditMessage
@@ -702,7 +759,8 @@ export type WebviewToHost =
   | SwitchToTextMessage
   | UpdateConfigMessage
   | LintDiagnosticsMessage
-  | CaretReportMessage;
+  | CaretReportMessage
+  | ViewStateSaveMessage;
 
 // ---------- Validators (boundary checks) ----------
 
@@ -802,6 +860,65 @@ function isBoundedContent(value: unknown): value is string {
   return typeof value === "string" && value.length <= MAX_CONTENT_LENGTH;
 }
 
+function isViewStateInteger(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= MAX_LINT_COORDINATE
+  );
+}
+
+const VIEW_STATE_HASH = /^[0-9a-f]{8}$/;
+
+/** Boundary check for a stored or wire view state. Integer fields reuse the
+ *  coordinate bound; `scrollOffset` is any finite number within it (signed,
+ *  fractional). Each fold is a `[from, to]` pair with `from < to <= docLength`;
+ *  nested and unordered folds are legal (the webview planner bounds-checks,
+ *  de-duplicates and sorts them before replaying them on a document match). Also used by the host store to re-validate what it
+ *  reads back from `workspaceState`. */
+export function isViewStateWire(value: unknown): value is ViewStateWire {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const v = value as Record<string, unknown>;
+  if (
+    !isViewStateInteger(v.docLength) ||
+    !isViewStateInteger(v.anchor) ||
+    !isViewStateInteger(v.head) ||
+    !isViewStateInteger(v.scrollAnchor)
+  ) {
+    return false;
+  }
+  const docLength = v.docLength;
+  if (v.anchor > docLength || v.head > docLength || v.scrollAnchor > docLength) {
+    return false;
+  }
+  if (
+    typeof v.scrollOffset !== "number" ||
+    !Number.isFinite(v.scrollOffset) ||
+    Math.abs(v.scrollOffset) > MAX_LINT_COORDINATE
+  ) {
+    return false;
+  }
+  if (typeof v.docHash !== "string" || !VIEW_STATE_HASH.test(v.docHash)) {
+    return false;
+  }
+  if (!Array.isArray(v.folds) || v.folds.length > MAX_VIEW_STATE_FOLDS) {
+    return false;
+  }
+  // Array.from materialises sparse-array holes as undefined so .every rejects them.
+  return Array.from(v.folds as unknown[]).every(
+    (fold) =>
+      Array.isArray(fold) &&
+      fold.length === 2 &&
+      isViewStateInteger(fold[0]) &&
+      isViewStateInteger(fold[1]) &&
+      fold[0] < fold[1] &&
+      fold[1] <= docLength
+  );
+}
+
 export function isHostToWebview(value: unknown): value is HostToWebview {
   if (!isEnvelopeWithType(value) || !isProtocolMatch(value)) {
     return false;
@@ -862,6 +979,8 @@ export function isHostToWebview(value: unknown): value is HostToWebview {
     case "switch-command":
     case "switch-aborted":
       return Object.keys(v).every((key) => key === "protocol" || key === "type");
+    case "view-state-restore":
+      return v.state === null || isViewStateWire(v.state);
     default:
       return false;
   }
@@ -978,6 +1097,8 @@ export function isWebviewToHost(value: unknown): value is WebviewToHost {
       return true;
     case "update-config":
       return typeof v.key === "string" && isPrefValue(v.key, v.value);
+    case "view-state-save":
+      return isViewStateWire(v.state);
     default:
       return false;
   }

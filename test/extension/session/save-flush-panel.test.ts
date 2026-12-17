@@ -85,7 +85,12 @@ function setup() {
     recordError: vi.fn(),
   };
   const provider = new QuollEditorPanel(
-    { extensionUri: { path: "/extension" }, subscriptions: [] } as never,
+    {
+      extensionUri: { path: "/extension" },
+      subscriptions: [],
+      // The panel reads the view-state store on `ready`.
+      workspaceState: { get: () => undefined, update: () => Promise.resolve() },
+    } as never,
     harness as never
   );
   provider.resolveCustomTextEditor(document as never, panel as never, {} as never);

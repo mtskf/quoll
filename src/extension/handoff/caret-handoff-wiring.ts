@@ -86,6 +86,15 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
   // count; reset to 0 by the position-only provenances (text-editor selection,
   // text→Quoll switch) where a Quoll selection is no longer authoritative.
   let lastKnownSelectedChars = 0;
+  // A caret the same-URI TEXT editor supplied since this panel was last active
+  // and that the webview has not been given yet. Set ONLY by the text side (its
+  // selection events, and its activation, which captures the native point even
+  // when the user does not move); never by `reportCaret` — a late Quoll report
+  // after blur/hide must not turn a real handoff into a plain reveal. The active
+  // edge posts it as caret-apply and clears it; with none pending, the edge is a
+  // plain reveal and posts nothing, so a live webview range (and its
+  // `(N selected)`) survives. The ready-path switch caret delivers and clears it.
+  let pendingTextCaret: Caret | null = null;
   // Active-edge tracker for the panel. onDidChangeViewState fires on
   // visible/active/focus changes; the caret apply must fire ONCE per
   // inactive→active transition, not on every event. Seeded from the panel's
@@ -185,6 +194,7 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
     }
     const active = (e.selections[0] ?? e.textEditor.selection).active;
     lastKnownCaret = { line: active.line, character: active.character };
+    pendingTextCaret = lastKnownCaret;
     // Position-only provenance: the text editor owns its own selection
     // readout, so Quoll's `(N selected)` count is no longer authoritative.
     // Reset so the active-edge refresh does not surface a stale count when
@@ -212,14 +222,26 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
     // reveal only — an ordinary Quoll→text switch leaves the latch un-armed, so
     // the caret is still restored below. Consumed AFTER the uri match (so an
     // unrelated editor activating first cannot eat the latch) and BEFORE the
-    // null check (so the reveal event always clears it, even if no caret is set).
+    // apply (so the reveal event always clears it, even if no caret is set). The
+    // reveal's own range still reaches pendingTextCaret via the selection event.
     if (deps.consumeRevealCaretSuppression()) {
       return;
     }
-    if (lastKnownCaret === null) {
-      return;
+    if (lastKnownCaret !== null) {
+      applyCaretToTextEditor(editor, lastKnownCaret);
     }
-    applyCaretToTextEditor(editor, lastKnownCaret);
+    // Visiting the text editor is a handoff even without a caret move (the
+    // apply's echo selection event may not fire when the point is unchanged):
+    // capture the native point so the next active edge carries it back.
+    // Best-effort like the apply: a throwing editor leaves the state as is.
+    try {
+      const active = editor.selection.active;
+      lastKnownCaret = { line: active.line, character: active.character };
+      lastKnownSelectedChars = 0;
+      pendingTextCaret = lastKnownCaret;
+    } catch (err) {
+      console.error("[quoll] caret handoff: reading the text editor caret failed", err);
+    }
   });
 
   // Hidden-webview resync (visible) + caret handoff (active edge).
@@ -227,10 +249,13 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
   //     current authoritative Document so edits made via the default text
   //     editor (while the rich editor was hidden) land immediately.
   //     Deliberately NOT edge-gated (preserves existing resync semantics).
-  //   - Active edge: when the panel transitions inactive→active, push
-  //     lastKnownCaret as a one-shot caret-apply so the caret the user left
-  //     in the text editor lands in Quoll. `wasActive` makes this fire ONCE
-  //     per inactive→active transition, not on every visible/focus event.
+  //   - Active edge: when the panel transitions inactive→active AND the text
+  //     editor supplied a caret since (pendingTextCaret), push it as a one-shot
+  //     caret-apply so the caret the user left in the text editor lands in
+  //     Quoll. With none pending (a plain reveal — another tab, another Quoll
+  //     document, a hide/show) nothing is posted and the webview keeps its
+  //     selection. `wasActive` makes this fire ONCE per inactive→active
+  //     transition, not on every visible/focus event.
   // ORDERING: post(caret-apply) AFTER dispatch(viewStateVisible). The
   // dispatcher drains SYNCHRONOUSLY (createDrainingDispatcher), so when
   // viewStateVisible posts a Document it reaches webview.postMessage BEFORE
@@ -247,12 +272,15 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
     const panel = e.webviewPanel;
     const enteringActive = panel.active && !wasActive;
     wasActive = panel.active;
-    // The active-edge caret-apply posted below collapses any selection in
-    // the webview (buildCaretApplyMessage carries a single point, and the
-    // webview suppresses the echo caret-report), so a stale `(N selected)`
-    // would otherwise survive re-activation with no corrective report. Zero
-    // the tracked count to match the imminent collapse, before the refresh.
-    if (enteringActive && lastKnownCaret !== null) {
+    // A handoff's caret-apply (posted below) collapses any webview selection
+    // (it carries a single point, and the webview suppresses the echo
+    // caret-report), so adopt the carried caret and zero the count before the
+    // refresh. A plain reveal posts nothing: the webview keeps its selection,
+    // so the last reported caret and count stay as they are.
+    const handoff = enteringActive ? pendingTextCaret : null;
+    if (handoff !== null) {
+      pendingTextCaret = null;
+      lastKnownCaret = handoff;
       lastKnownSelectedChars = 0;
     }
     // Status-bar parity is bound to the ACTIVE edge (native items track the
@@ -277,8 +305,8 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
     if (panel.visible) {
       deps.dispatchViewStateVisible();
     }
-    if (enteringActive && lastKnownCaret !== null) {
-      deps.postCaretApply(lastKnownCaret);
+    if (handoff !== null) {
+      deps.postCaretApply(handoff);
     }
   });
 
@@ -349,6 +377,9 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       lastKnownCaret = switchCaret;
       // The switch places a collapsed caret — no selection to carry.
       lastKnownSelectedChars = 0;
+      // The stash IS the text editor's caret, delivered here: nothing is left
+      // for a later active edge to carry.
+      pendingTextCaret = null;
       statusBar.update({ caret: switchCaret, eol: document.eol, selectedChars: 0 });
       deps.postCaretApply(switchCaret);
     },

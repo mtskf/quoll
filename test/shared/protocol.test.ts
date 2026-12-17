@@ -9,8 +9,10 @@ import {
   buildSwitchAbortedMessage,
   buildSwitchCommandMessage,
   buildSwitchToTextMessage,
+  buildViewStateRestoreMessage,
   FORMAT_ACTIONS,
   isHostToWebview,
+  isViewStateWire,
   isWebviewToHost,
   MAX_CONTENT_LENGTH,
   MAX_DIRECTORY_ENTRIES,
@@ -22,7 +24,9 @@ import {
   MAX_LINT_DIAGNOSTICS,
   MAX_LINT_MESSAGE_LENGTH,
   MAX_REQUEST_ID_LENGTH,
+  MAX_VIEW_STATE_FOLDS,
   PROTOCOL_VERSION,
+  type ViewStateWire,
 } from "../../src/shared/protocol.js";
 
 // These tests are the security boundary for every payload crossing the
@@ -1405,5 +1409,175 @@ describe("paste-plain message", () => {
 
   it.each([null, undefined, 1, true, {}, []])("rejects non-string text %p", (text) => {
     expect(isHostToWebview({ protocol: PROTOCOL_VERSION, type: "paste-plain", text })).toBe(false);
+  });
+});
+
+// ---------- view state (view-state-save / view-state-restore) ----------
+
+const validViewState = (): ViewStateWire => ({
+  docLength: 40,
+  docHash: "0123abcd",
+  anchor: 3,
+  head: 5,
+  scrollAnchor: 8,
+  scrollOffset: 12,
+  folds: [
+    [8, 22],
+    [17, 22],
+  ],
+});
+
+describe("isViewStateWire", () => {
+  it("accepts a well-formed state including nested folds", () => {
+    expect(isViewStateWire(validViewState())).toBe(true);
+  });
+
+  it("accepts an empty folds array and the fold cap", () => {
+    expect(isViewStateWire({ ...validViewState(), folds: [] })).toBe(true);
+    const folds = Array.from({ length: MAX_VIEW_STATE_FOLDS }, () => [1, 2] as [number, number]);
+    expect(isViewStateWire({ ...validViewState(), folds })).toBe(true);
+  });
+
+  it("rejects more than MAX_VIEW_STATE_FOLDS folds", () => {
+    const folds = Array.from(
+      { length: MAX_VIEW_STATE_FOLDS + 1 },
+      () => [1, 2] as [number, number]
+    );
+    expect(MAX_VIEW_STATE_FOLDS).toBe(500);
+    expect(isViewStateWire({ ...validViewState(), folds })).toBe(false);
+  });
+
+  it.each([
+    ["from === to", [[5, 5]]],
+    ["from > to", [[6, 5]]],
+    ["to > docLength", [[5, 41]]],
+    ["negative from", [[-1, 5]]],
+    ["fractional to", [[1, 2.5]]],
+    ["three-tuple", [[1, 2, 3]]],
+    ["one-tuple", [[1]]],
+    ["non-array fold", [{ from: 1, to: 2 }]],
+    ["undefined entry", [undefined, [1, 2]]],
+    [
+      "sparse hole",
+      (() => {
+        const a: unknown[] = [];
+        a[1] = [1, 2];
+        return a;
+      })(),
+    ],
+  ])("rejects a fold with %s", (_label, folds) => {
+    expect(isViewStateWire({ ...validViewState(), folds })).toBe(false);
+  });
+
+  it.each(["docLength", "anchor", "head", "scrollAnchor"] as const)(
+    "rejects a bad integer %s",
+    (key) => {
+      for (const bad of [-1, 1.5, MAX_LINT_COORDINATE + 1, Number.NaN, "1", null, undefined]) {
+        const v = { ...validViewState(), docLength: MAX_LINT_COORDINATE, [key]: bad };
+        expect(isViewStateWire(v)).toBe(false);
+      }
+    }
+  );
+
+  it("accepts integer fields at the coordinate cap", () => {
+    expect(
+      isViewStateWire({
+        ...validViewState(),
+        docLength: MAX_LINT_COORDINATE,
+        anchor: MAX_LINT_COORDINATE,
+        head: MAX_LINT_COORDINATE,
+        scrollAnchor: MAX_LINT_COORDINATE,
+      })
+    ).toBe(true);
+  });
+
+  it.each([-28.5, 0.25, 0, -MAX_LINT_COORDINATE, MAX_LINT_COORDINATE])(
+    "accepts scrollOffset %p",
+    (scrollOffset) => {
+      expect(isViewStateWire({ ...validViewState(), scrollOffset })).toBe(true);
+    }
+  );
+
+  it.each([
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    "1",
+    MAX_LINT_COORDINATE + 1,
+    -MAX_LINT_COORDINATE - 1,
+  ])("rejects scrollOffset %p", (scrollOffset) => {
+    expect(isViewStateWire({ ...validViewState(), scrollOffset })).toBe(false);
+  });
+
+  it.each(["anchor", "head", "scrollAnchor"] as const)("rejects %s > docLength", (key) => {
+    expect(isViewStateWire({ ...validViewState(), [key]: 41 })).toBe(false);
+  });
+
+  it.each(["0123ABCD", "0123abc", "0123abcde", "0123abcg", 12345678, ""])(
+    "rejects docHash %p",
+    (docHash) => {
+      expect(isViewStateWire({ ...validViewState(), docHash })).toBe(false);
+    }
+  );
+
+  it.each([null, undefined, "x", [], 1])("rejects non-object %p", (v) => {
+    expect(isViewStateWire(v)).toBe(false);
+  });
+});
+
+describe("view-state-restore (host→webview)", () => {
+  it("builds and accepts a restore with a state", () => {
+    const m = buildViewStateRestoreMessage(validViewState());
+    expect(m).toEqual({
+      protocol: PROTOCOL_VERSION,
+      type: "view-state-restore",
+      state: validViewState(),
+    });
+    expect(isHostToWebview(m)).toBe(true);
+  });
+
+  it("builds and accepts a restore with state null", () => {
+    const m = buildViewStateRestoreMessage(null);
+    expect(m).toEqual({ protocol: PROTOCOL_VERSION, type: "view-state-restore", state: null });
+    expect(isHostToWebview(m)).toBe(true);
+  });
+
+  it("rejects a restore with state missing or malformed", () => {
+    expect(isHostToWebview({ protocol: PROTOCOL_VERSION, type: "view-state-restore" })).toBe(false);
+    expect(
+      isHostToWebview({
+        protocol: PROTOCOL_VERSION,
+        type: "view-state-restore",
+        state: { ...validViewState(), anchor: 41 },
+      })
+    ).toBe(false);
+  });
+
+  it("is not accepted by the webview→host validator", () => {
+    expect(isWebviewToHost(buildViewStateRestoreMessage(null))).toBe(false);
+  });
+});
+
+describe("view-state-save (webview→host)", () => {
+  const save = () => ({
+    protocol: PROTOCOL_VERSION,
+    type: "view-state-save",
+    state: validViewState(),
+  });
+
+  it("accepts a valid save", () => {
+    expect(isWebviewToHost(save())).toBe(true);
+  });
+
+  it("rejects a save with state null, missing or malformed", () => {
+    expect(isWebviewToHost({ ...save(), state: null })).toBe(false);
+    expect(isWebviewToHost({ protocol: PROTOCOL_VERSION, type: "view-state-save" })).toBe(false);
+    expect(isWebviewToHost({ ...save(), state: { ...validViewState(), docHash: "x" } })).toBe(
+      false
+    );
+  });
+
+  it("is not accepted by the host→webview validator", () => {
+    expect(isHostToWebview(save())).toBe(false);
   });
 });

@@ -96,6 +96,26 @@ function nextStableCount(width: number, lastWidth: number, stable: number): numb
   return width > 0 && width === lastWidth ? stable + 1 : 0;
 }
 
+/** Live instance per view, so `canCaptureScroll` can answer from outside the
+ *  plugin (view-state persistence reuses the freeze rules instead of copying
+ *  them). Filled in the constructor, cleared in destroy. */
+const instances = new WeakMap<EditorView, VisibleEdgeRecovery>();
+
+/** Would a rolling capture run right now: alive, unfrozen, visible and with live
+ *  width — the same eligibility `refreshSnapshot` applies. `false` when no
+ *  recovery is mounted on the view. */
+export function canCaptureScroll(view: EditorView): boolean {
+  return instances.get(view)?.canCapture() ?? false;
+}
+
+/** Freeze counter: incremented on every hidden-edge freeze. A consumer that
+ *  deferred work past a capture compares it to drop work that straddles a
+ *  freeze (the geometry it was armed on is gone). `-1` when no recovery is
+ *  mounted on the view. */
+export function captureEpoch(view: EditorView): number {
+  return instances.get(view)?.freezeEpoch ?? -1;
+}
+
 class VisibleEdgeRecovery implements PluginValue {
   /** Last good scroll snapshot (rolling; mapped through doc changes). */
   private snapshot: ScrollSnapshotEffect | null = null;
@@ -104,6 +124,8 @@ class VisibleEdgeRecovery implements PluginValue {
    *  scroll events — including the restore's own scroll echo — can never
    *  overwrite the good snapshot. */
   private frozen = false;
+  /** Incremented on every freeze (see captureEpoch). */
+  freezeEpoch = 0;
   /** Active rAF id of the wait/thaw chain; 0 when idle. Shared slot on
    *  purpose: cancelWait() kills whichever phase is in flight. */
   private waitFrame = 0;
@@ -143,6 +165,7 @@ class VisibleEdgeRecovery implements PluginValue {
   private readonly onVisibilityChange = (): void => {
     if (this.doc.visibilityState === "hidden") {
       this.frozen = true;
+      this.freezeEpoch += 1;
       this.cancelWait(); // also cancels an in-flight thaw → freeze persists
       this.stopObservingLateSettle(); // a resize while hidden must not thaw us
       return;
@@ -153,9 +176,11 @@ class VisibleEdgeRecovery implements PluginValue {
   constructor(
     private readonly view: EditorView,
     private readonly maxWaitFrames: number,
-    private readonly thawFrames: number
+    private readonly thawFrames: number,
+    private readonly onCapture?: (view: EditorView) => void
   ) {
     this.doc = view.dom.ownerDocument;
+    instances.set(view, this);
     // passive: the handler only sets a flag / stores an effect object.
     view.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
     this.doc.addEventListener("visibilitychange", this.onVisibilityChange);
@@ -175,13 +200,21 @@ class VisibleEdgeRecovery implements PluginValue {
   /** Rolling capture: only while unfrozen, visible, and with live geometry —
    *  the guards (not event ordering) are what keep teardown junk out. */
   private refreshSnapshot(): void {
-    if (this.destroyed || this.frozen || this.doc.visibilityState !== "visible") {
-      return;
-    }
-    if (this.view.scrollDOM.clientWidth <= 0) {
+    if (!this.canCapture()) {
       return;
     }
     this.snapshot = this.view.scrollSnapshot();
+    this.onCapture?.(this.view);
+  }
+
+  /** Capture eligibility (see canCaptureScroll). */
+  canCapture(): boolean {
+    return (
+      !this.destroyed &&
+      !this.frozen &&
+      this.doc.visibilityState === "visible" &&
+      this.view.scrollDOM.clientWidth > 0
+    );
   }
 
   /** Visible edge: wait until clientWidth is non-zero and unchanged for
@@ -396,6 +429,7 @@ class VisibleEdgeRecovery implements PluginValue {
 
   destroy(): void {
     this.destroyed = true;
+    instances.delete(this.view);
     this.cancelWait();
     this.stopObservingLateSettle();
     this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
@@ -405,12 +439,18 @@ class VisibleEdgeRecovery implements PluginValue {
 
 /** Visible-edge scroll/viewport recovery extension (see the header comment).
  *  `maxWaitFrames` / `thawFrames` are exposed for tests only — production
- *  uses the defaults. */
+ *  uses the defaults. `onCapture` runs right after each successful rolling
+ *  capture (only while unfrozen, visible and with live width) — view-state
+ *  persistence records its scroll pair there. */
 export function quollVisibleEdgeRecovery(opts?: {
   maxWaitFrames?: number;
   thawFrames?: number;
+  onCapture?: (view: EditorView) => void;
 }): Extension {
   const maxWaitFrames = opts?.maxWaitFrames ?? DEFAULT_MAX_WAIT_FRAMES;
   const thawFrames = opts?.thawFrames ?? DEFAULT_THAW_FRAMES;
-  return ViewPlugin.define((view) => new VisibleEdgeRecovery(view, maxWaitFrames, thawFrames));
+  const onCapture = opts?.onCapture;
+  return ViewPlugin.define(
+    (view) => new VisibleEdgeRecovery(view, maxWaitFrames, thawFrames, onCapture)
+  );
 }

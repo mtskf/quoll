@@ -27,6 +27,7 @@ import {
   type LintDiagnosticWire,
   MAX_CONTENT_LENGTH,
   PROTOCOL_VERSION,
+  type ViewStateWire,
   type WebviewToHost,
 } from "../shared/protocol.js";
 import { applyCaret, type Caret, selectionCharCount, selectionToCaret } from "./cm/caret.js";
@@ -99,6 +100,7 @@ import {
   quollTheme,
   quollTokenMarkers,
 } from "./cm/theme.js";
+import { createViewStatePersistence } from "./cm/view-state/persist.js";
 import { quollVisibleEdgeRecovery } from "./cm/visible-edge-recovery.js";
 import { getHost } from "./host.js";
 import { safePostMessage } from "./safe-post-message.js";
@@ -275,6 +277,14 @@ export type EditorHandle = {
    *  clamped to the live doc, suppressing the echo caret-report. The dispatch is
    *  skipped when the caret is already at the target; the focus is not. */
   applyRemoteCaret(caret: Caret): void;
+  /** The host's one-shot view-state restore (`view-state-restore`; `null` when
+   *  nothing is stored). Held until the first Document has been applied
+   *  (`noteDocumentApplied`), then applied at most once as a selection/effects-
+   *  only dispatch — skipped if the user already interacted. Pure side channel. */
+  applyViewState(state: ViewStateWire | null): void;
+  /** Called by the shell after each successful `applyDocument`: opens the
+   *  view-state restore gate on the first one. */
+  noteDocumentApplied(): void;
   /** Would an incoming Document's identity pair be an identity transition against
    *  the currently recorded pair? (S3b) The shell calls this BEFORE applyDocument
    *  so it can bypass its whole-Document stale-version drop and thread the
@@ -445,6 +455,20 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
   });
   const pathCompletion = createLinkPathCompletion((message) => getHost().postMessage(message));
 
+  // Per-document view state (folds, scroll anchor, primary selection) for the
+  // host's workspace store. Pure side channel: a failed post is logged and
+  // reported back as `false`, so the save stays pending and the next save or
+  // flush re-posts it; losing one only costs the restored view position, never
+  // document bytes.
+  const viewState = createViewStatePersistence({
+    post: (state) =>
+      safePostMessage(
+        getHost(),
+        { protocol: PROTOCOL_VERSION, type: "view-state-save", state },
+        "view-state-save"
+      ),
+  });
+
   // Mirror the editor's advisory lint set to the host so it appears in the
   // Problems panel. Display-only side channel: it never blocks a write and
   // carries no document mutation (the host publishes it into a Diagnostic
@@ -514,10 +538,15 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     clearCaretTimer();
     emitPendingCaret();
   };
-  // Drop a pending caret WITHOUT posting — dispose only. The teardown-signal
-  // flushes (visibilitychange:hidden / pagehide / blur → flushPending) already
-  // delivered the final caret while the transport was live; this just prevents a
-  // stray post from a timer that would otherwise outlive the destroyed view.
+  // Drop a pending caret WITHOUT posting. Two callers, for different reasons:
+  //   - dispose: the teardown-signal flushes (visibilitychange:hidden / pagehide
+  //     / blur → flushPending) already delivered the final caret while the
+  //     transport was live; this only prevents a stray post from a timer that
+  //     would otherwise outlive the destroyed view.
+  //   - applyRemoteCaret: nothing has delivered the pending caret, and it is
+  //     dropped on purpose — the host-supplied caret supersedes it (e.g. a
+  //     view-state restore's selection just before the switch caret-apply),
+  //     and posting it would overwrite the host's lastKnownCaret.
   const cancelCaretReport = (): void => {
     clearCaretTimer();
     pendingCaret = null;
@@ -1054,7 +1083,11 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // once post-visible geometry settles. Display-only (no doc change, no
         // write-lock). Companion PAINT-side fix: the !important flex-basis in
         // cm/theme.ts (PR #199).
-        quollVisibleEdgeRecovery(),
+        // onCapture: view-state persistence records its scroll pair from the
+        // recovery's rolling capture, so it inherits the freeze rules (hidden,
+        // mid-reflow and teardown geometry are never captured).
+        quollVisibleEdgeRecovery({ onCapture: viewState.onCapture }),
+        viewState.extension,
         // One owner arbitrates clipboard text, HTML and Files through settlement.
         clipboardPaste.extension,
         EditorView.lineWrapping,
@@ -1354,6 +1387,30 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     }
   }
 
+  // Focus recovery on reactivation. A plain reveal posts no caret-apply (the
+  // host only sends one for a real text-editor → Quoll handoff), so the
+  // view.focus() inside applyRemoteCaret no longer runs then. When the window
+  // regains focus — or the webview becomes visible in a window that already
+  // has it — and focus is stranded on <body>, give it back to the editor.
+  // Never steal it from a focused control (outline, search, a widget input).
+  // `view.focus()` uses preventScroll, so the viewport stays put.
+  const refocusIfStranded = (): void => {
+    if (disposed) {
+      return;
+    }
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      view.focus();
+    }
+  };
+  const onVisibleRefocus = (): void => {
+    if (document.visibilityState === "visible" && document.hasFocus()) {
+      refocusIfStranded();
+    }
+  };
+  window.addEventListener("focus", refocusIfStranded);
+  document.addEventListener("visibilitychange", onVisibleRefocus);
+
   return {
     applyDocument(snapshot) {
       const { content, eol, canWrite } = snapshot;
@@ -1519,9 +1576,24 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       return runFormatDocument(view);
     },
     applyRemoteCaret(caret) {
+      // The handoff caret is the user's intent: a view-state restore that has
+      // not landed yet must not override it. If this cancels a restore whose
+      // correction may not have scrolled yet, nothing else will bring the view
+      // to the caret, so it is revealed below even when already in place.
+      const cancelledRestore = viewState.markInteracted();
+      // The host-supplied caret supersedes any caret still waiting to be
+      // reported (e.g. a view-state restore's selection dispatched just before
+      // the switch caret-apply). Its delayed report would overwrite the host's
+      // lastKnownCaret with the stale position. Dropped on the alreadyThere
+      // path too: the host already holds this caret.
+      cancelCaretReport();
       const anchor = applyCaret(view.state.doc, caret);
-      // Same-position no-op guard: if the caret is already there, skip the
-      // dispatch (avoids a redundant scroll + a suppressed-but-pointless cycle).
+      // Same-position no-op guard: if the caret is already there (an empty
+      // selection at that point), skip the dispatch (avoids a redundant scroll +
+      // a suppressed-but-pointless cycle). A range is always collapsed, even one
+      // whose head equals the point: the host posts caret-apply only for a real
+      // text-editor → Quoll handoff (a plain reveal posts none and keeps the
+      // range), and a kept range would be replaced by the next keystroke.
       // Focus is NOT gated on this — see below.
       const alreadyThere =
         view.state.selection.main.empty && view.state.selection.main.head === anchor;
@@ -1535,9 +1607,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // ("caret not shown after switching to Quoll"). Focus even when the
         // position is unchanged, so the caret still becomes visible.
         //
-        // Gate on document.hasFocus(): the active-edge caret-apply fires whenever
-        // the host panel flips active, which is "active editor of the active
-        // group" — NOT DOM focus. Some reactivations happen while the user's
+        // Gate on document.hasFocus(): the active-edge caret-apply fires when the
+        // host panel flips active after a text-editor handoff, and "active" is
+        // "active editor of the active group" — NOT DOM focus. Some reactivations happen while the user's
         // focus is deliberately elsewhere (the ⌘⌥K reveal-for-mention cleanup
         // closes its temp text tab and re-activates this panel while focus is on
         // the Claude composer), and focusing unconditionally would steal
@@ -1557,12 +1629,22 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
           // brings the carried caret into view, matching the text-editor side's
           // revealRange. Pattern mirrors block-zone-arrow-keymap's caret dispatch.
           view.dispatch({ selection: { anchor }, scrollIntoView: true });
+        } else if (cancelledRestore) {
+          // Same position (an unchanged text → Quoll round trip): reveal only;
+          // the caret is already exactly there.
+          view.dispatch({ effects: EditorView.scrollIntoView(anchor) });
         }
       } finally {
         // try/finally so a throw cannot leave the flag stuck true (which would
         // permanently suppress caret-report) — same discipline as `seeding`.
         applyingRemoteCaret = false;
       }
+    },
+    applyViewState(state) {
+      viewState.receive(view, state);
+    },
+    noteDocumentApplied() {
+      viewState.documentApplied(view);
     },
     requestSwitch,
     abortSwitch,
@@ -1572,9 +1654,12 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     flushPending() {
       sync.flush();
       flushCaretReport();
+      viewState.flush();
     },
     dispose() {
       disposed = true;
+      window.removeEventListener("focus", refocusIfStranded);
+      document.removeEventListener("visibilitychange", onVisibleRefocus);
       pathCompletion.dispose();
       // Cancel the pending debounced flush BEFORE tearing the view down.
       // A timer that fires after destroy would call getDoc() through a

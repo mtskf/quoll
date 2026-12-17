@@ -55,6 +55,7 @@ import {
   buildSaveFlushMessage,
   buildSwitchAbortedMessage,
   buildSwitchCommandMessage,
+  buildViewStateRestoreMessage,
   isWebviewToHost,
 } from "../../shared/protocol.js";
 import { clearActivePanelPost, setActivePanelPost } from "../commands/active-panel.js";
@@ -124,6 +125,7 @@ import {
 import { createHostSessionStep } from "./host-session-step.js";
 import { createSaveFlush } from "./save-flush.js";
 import { themeKindFromColorTheme } from "./theme-kind.js";
+import { createViewStateStore, type ViewStateStore } from "./view-state-store.js";
 
 // Full dotted id of the setting that gates the host→Problems lint mirror.
 // `affectsConfiguration` matches on this exact key.
@@ -186,6 +188,11 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
   // entry + cached set (below; a Split Editor sibling keeps them), so multiple
   // open documents never interfere.
   private readonly lintMirror: LintMirror;
+  // Per-document view state (folds, scroll anchor, selection) in workspaceState,
+  // keyed by document URI. One store per provider (constructed once, from
+  // `register`); every panel reads it on `ready` and writes it on
+  // `view-state-save`. Split panels on one URI share the key: last writer wins.
+  private readonly viewStateStore: ViewStateStore;
 
   constructor(
     private readonly context: ExtensionContext,
@@ -194,6 +201,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
     const collection = languages.createDiagnosticCollection("quoll");
     context.subscriptions.push(collection);
     this.lintMirror = new LintMirror(collection, readLintMirrorEnabled());
+    this.viewStateStore = createViewStateStore(context.workspaceState, () => Date.now());
     // Re-push the flag when the user toggles the setting. Disabling clears the
     // Problems panel; enabling re-populates open documents from cache. The
     // webview lint layer (underlines) is unaffected — it never reads this.
@@ -836,6 +844,12 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
           // Guard-less: relies on handleInbound's top-of-function `disposed`
           // guard above, which already gates this whole switch.
           editorConfig.push();
+          // One-shot view-state restore (null when nothing is stored). Pure side
+          // channel: the webview holds it until its first Document is applied,
+          // so it may precede the seed. Posted BEFORE the switch caret so a
+          // carried caret (which latches the webview's interaction guard) wins
+          // over the stored view.
+          post(buildViewStateRestoreMessage(this.viewStateStore.read(document.uri.toString())));
           // Reverse switch caret restore (one-shot; see caret-handoff-wiring.ts).
           caretWiring.applySwitchCaretOnReady();
           webviewReady = true;
@@ -1043,6 +1057,12 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
               showSafely(window.showInformationMessage(message), "showInformationMessage"),
             showError,
           });
+          return;
+        case "view-state-save":
+          // Pure side channel: persist the webview's view state for this URI.
+          // Never enters the host-session core (no write lock, no document
+          // mutation) — like caret-report. Re-validated by the store on read.
+          this.viewStateStore.save(document.uri.toString(), raw.state);
           return;
         default: {
           // Exhaustiveness guard — when a new WebviewToHost variant is
