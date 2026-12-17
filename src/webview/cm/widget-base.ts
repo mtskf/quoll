@@ -42,14 +42,14 @@
 // beats a guessed verdict. EVERY Quoll widget overrides it, by design, so the
 // tripwire deliberately does NOT list it (listing it would fail on a healthy tree).
 // Uncontained for the same "not on the tile-build path" reason, but overridden by
-// NO widget today: `lineBreaks` (read in `HeightMapBuilder.point` `:6167`, and
+// NO widget today: `lineBreaks` (read in `NodeBuilder.point` `:6167`, and
 // again in `heightRelevant` `:353` — after state installation) and `coordsAt`
 // (read during measurement, `:2205`). Both ARE on the tripwire's roster, so
 // adding one is a deliberate, reviewed decision rather than a default — see
 // test/build/widget-containment-guard.test.ts.
 //
 // ⚠️ `estimatedHeight` IS contained, and is the newest of the five. It is read
-// in `HeightMapBuilder.point` (`:6166`) while the height map is rebuilt for a
+// in `NodeBuilder.point` (`:6166`) while the height map is rebuilt for a
 // state that is already installed, so a throw there strands the update the same
 // way a tile-build throw does. The table widget was the first to need an
 // estimate (an unrendered table was estimated at one line height), and rather

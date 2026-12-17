@@ -135,7 +135,7 @@ const BASE_MODULE = join(WEBVIEW_SRC, "cm/widget-base.ts");
 const GUARDED = ["toDOM", "updateDOM", "eq", "destroy", "estimatedHeight"];
 /** Uncontained hooks whose override should be a deliberate, reviewed decision
  *  rather than a default — `lineBreaks` is read after state installation
- *  (`HeightMapBuilder.point`, `@codemirror/view/dist:6167`, and again in
+ *  (`NodeBuilder.point`, `@codemirror/view/dist:6167`, and again in
  *  `heightRelevant` `:353`) and `coordsAt` during measurement (`:2205`), so a
  *  throwing one is the same hazard in a new place. No widget overrides either
  *  today; the first one that needs it gets the `estimatedHeight` treatment.
