@@ -60,6 +60,30 @@ describe("createViewStateStore", () => {
     });
   });
 
+  it("keeps only the declared fields: extra payload data does not survive a round trip", () => {
+    const m = fakeMemento();
+    const store = createViewStateStore(m, () => 1);
+    const padded = { ...state(), junk: "x".repeat(10000) } as ViewStateWire;
+    store.save("file:///a.md", padded);
+    expect(m.data.get(VIEW_STATE_STORE_KEY)).toEqual({
+      "file:///a.md": { state: state(), savedAt: 1 },
+    });
+    expect(store.read("file:///a.md")).toEqual(state());
+  });
+
+  it("strips extra fields from an entry already in storage on read and on the next save", () => {
+    const m = fakeMemento({
+      "file:///old.md": { state: { ...state(), junk: "x".repeat(10000) }, savedAt: 1, extra: 1 },
+    });
+    const store = createViewStateStore(m, () => 2);
+    expect(store.read("file:///old.md")).toEqual(state());
+    store.save("file:///new.md", state({ anchor: 3 }));
+    expect(m.data.get(VIEW_STATE_STORE_KEY)).toEqual({
+      "file:///old.md": { state: state(), savedAt: 1 },
+      "file:///new.md": { state: state({ anchor: 3 }), savedAt: 2 },
+    });
+  });
+
   it("reads null for an unknown URI", () => {
     const store = createViewStateStore(fakeMemento(), () => 1);
     expect(store.read("file:///none.md")).toBeNull();

@@ -33,6 +33,24 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A copy with only the seven declared fields (fold tuples copied too).
+ *  `isViewStateWire` deliberately accepts extra properties — the shared
+ *  validators check what a message must carry, not what it may not — so the
+ *  store, which persists and re-sends the object, drops the rest itself: extra
+ *  data from a webview (or an old/edited storage entry) can neither grow the
+ *  workspaceState map past its bounds nor be rewritten on every later save. */
+function canonicalState(state: ViewStateWire): ViewStateWire {
+  return {
+    docLength: state.docLength,
+    docHash: state.docHash,
+    anchor: state.anchor,
+    head: state.head,
+    scrollAnchor: state.scrollAnchor,
+    scrollOffset: state.scrollOffset,
+    folds: state.folds.map(([from, to]): [number, number] => [from, to]),
+  };
+}
+
 function isStoredEntry(value: unknown): value is StoredEntry {
   return (
     isPlainRecord(value) &&
@@ -56,7 +74,7 @@ export function createViewStateStore(
     const map: Record<string, StoredEntry> = {};
     for (const [key, entry] of Object.entries(raw)) {
       if (isStoredEntry(entry)) {
-        map[key] = entry;
+        map[key] = { state: canonicalState(entry.state), savedAt: entry.savedAt };
       }
     }
     return map;
@@ -69,11 +87,11 @@ export function createViewStateStore(
         return null;
       }
       const entry = raw[uriKey];
-      return isStoredEntry(entry) ? entry.state : null;
+      return isStoredEntry(entry) ? canonicalState(entry.state) : null;
     },
     save(uriKey, state) {
       const map = readMap();
-      map[uriKey] = { state, savedAt: now() };
+      map[uriKey] = { state: canonicalState(state), savedAt: now() };
       const keys = Object.keys(map);
       if (keys.length > MAX_VIEW_STATE_ENTRIES) {
         keys.sort((a, b) => map[a].savedAt - map[b].savedAt);
