@@ -705,6 +705,38 @@ describe("view-state persistence — deferred re-read", () => {
   });
 });
 
+// ---------- interaction during the correction ----------
+
+describe("view-state persistence — interaction cancels the correction", () => {
+  it("a pointerdown before the first correction saves the reached position, not the planned one", async () => {
+    const b = bare();
+    const saved = savedState();
+    const planned = { anchor: saved.scrollAnchor, offset: saved.scrollOffset };
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved); // dispatches the restore; the correction waits for a frame
+    expect(b.p.lastScroll()).toEqual(planned);
+    const scrollTop = b.view.scrollDOM.scrollTop;
+
+    // A click before the first correction frame: cancels the correction, then
+    // moves the caret without scrolling.
+    b.view.dom.dispatchEvent(new Event("pointerdown"));
+    b.view.dispatch({ selection: { anchor: 3 }, userEvent: "select.pointer" });
+    await b.p.restoreSettled();
+    await frames(3);
+    await sleep(DEBOUNCE_MS * 3);
+
+    // The viewport never moved (no correction write, no scroll event); the pair
+    // it shows, read after the measure, is not the planned one.
+    expect(b.view.scrollDOM.scrollTop).toBe(scrollTop);
+    const reached = expectedPair(b.view);
+    expect(reached.anchor).not.toBe(planned.anchor);
+    expect(b.p.lastScroll()).toEqual(reached);
+    const last = b.posts[b.posts.length - 1];
+    expect(last.head).toBe(3);
+    expect({ anchor: last.scrollAnchor, offset: last.scrollOffset }).toEqual(reached);
+  });
+});
+
 // ---------- editor wiring ----------
 
 describe("view-state persistence — editor wiring", () => {

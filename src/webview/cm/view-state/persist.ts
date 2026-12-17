@@ -207,12 +207,21 @@ export function createViewStatePersistence(opts: {
   };
 
   /** End an in-flight correction (interaction, destroy). Capture resumes
-   *  synchronously: a wheel's scroll event can arrive before the next frame. */
+   *  synchronously: a wheel's scroll event can arrive before the next frame.
+   *  `lastScroll` still holds the planned pair, which the viewport may never
+   *  have reached (a click before the first correction write fires no scroll
+   *  event), so a live cancel also arms the deferred re-read: the reached
+   *  position replaces the planned one after the next measure, under the
+   *  re-read's usual guards. */
   const invalidate = (): void => {
     token += 1;
     if (capturePaused) {
       capturePaused = false;
       resolveSettled();
+      if (!destroyed && view !== null) {
+        generation += 1;
+        armReread(view);
+      }
     }
   };
 
