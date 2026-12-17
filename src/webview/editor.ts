@@ -538,10 +538,15 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     clearCaretTimer();
     emitPendingCaret();
   };
-  // Drop a pending caret WITHOUT posting — dispose only. The teardown-signal
-  // flushes (visibilitychange:hidden / pagehide / blur → flushPending) already
-  // delivered the final caret while the transport was live; this just prevents a
-  // stray post from a timer that would otherwise outlive the destroyed view.
+  // Drop a pending caret WITHOUT posting. Two callers, for different reasons:
+  //   - dispose: the teardown-signal flushes (visibilitychange:hidden / pagehide
+  //     / blur → flushPending) already delivered the final caret while the
+  //     transport was live; this only prevents a stray post from a timer that
+  //     would otherwise outlive the destroyed view.
+  //   - applyRemoteCaret: nothing has delivered the pending caret, and it is
+  //     dropped on purpose — the host-supplied caret supersedes it (e.g. a
+  //     view-state restore's selection just before the switch caret-apply),
+  //     and posting it would overwrite the host's lastKnownCaret.
   const cancelCaretReport = (): void => {
     clearCaretTimer();
     pendingCaret = null;
