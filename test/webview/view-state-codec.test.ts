@@ -1,7 +1,13 @@
 // Pure view-state codec: capture → wire, wire → validated restore plan. The plan
 // is applied by cm/view-state/persist.ts; here it is dispatched on a bare
 // EditorState to prove the fold effects and selection land as planned.
-import { codeFolding, foldable, foldEffect, foldedRanges } from "@codemirror/language";
+import {
+  codeFolding,
+  foldable,
+  foldEffect,
+  foldedRanges,
+  unfoldEffect,
+} from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { MAX_LINT_COORDINATE, type ViewStateWire } from "../../src/shared/protocol.js";
@@ -198,20 +204,65 @@ describe("captureViewState → planViewStateRestore", () => {
     expect(planViewStateRestore(stateFor(DOC), wire).scroll).toEqual({ anchor: 0, offset: -12.5 });
   });
 
-  it("drops a range that is no longer foldable under a matching hash", () => {
+  it("replays a non-foldable multiline range under a matching hash, and unfold recovers it", () => {
     const state = stateFor(DOC);
-    const two = headingFold(state, "# Two");
+    // From inside "# One"'s line to inside "child body": no fold service yields it.
+    const range: [number, number] = [2, DOC.indexOf("child body") + 3];
+    expect(state.doc.lineAt(range[0]).number).toBeLessThan(state.doc.lineAt(range[1]).number);
+    const line = state.doc.lineAt(range[0]);
+    const native = foldable(state, line.from, line.to);
+    expect(native === null || native.from !== range[0] || native.to !== range[1]).toBe(true);
+    const wire: ViewStateWire = { ...captureViewState(state, NATIVE_TOP_SCROLL), folds: [range] };
+    const plan = planViewStateRestore(state, wire);
+    const folded = applyPlan(state, plan);
+    expect(folds(folded)).toEqual([range]);
+    const unfolded = folded.update({
+      effects: unfoldEffect.of({ from: range[0], to: range[1] }),
+    }).state;
+    expect(folds(unfolded)).toEqual([]);
+    expect(unfolded.doc.toString()).toBe(DOC);
+  });
+
+  it("reverse-ordered, nested and duplicate ranges dispatch without throwing, one fold each", () => {
+    const state = stateFor(DOC);
+    const one = headingFold(state, "# One");
+    const child = headingFold(state, "## Child");
+    const three = headingFold(state, "# Three");
     const wire: ViewStateWire = {
       ...captureViewState(state, NATIVE_TOP_SCROLL),
       folds: [
-        [two.from, two.to - 1], // wrong end
-        [2, 4], // inside a paragraph line
-        [two.from, two.to],
+        [three.from, three.to],
+        [child.from, child.to],
+        [one.from, one.to],
+        [three.from, three.to],
+        [child.from, child.to],
       ],
     };
     const plan = planViewStateRestore(state, wire);
-    expect(folds(applyPlan(state, plan))).toEqual([[two.from, two.to]]);
-    expect(plan.folds).toHaveLength(1);
+    expect(plan.folds).toHaveLength(3);
+    let restored: EditorState | null = null;
+    expect(() => {
+      restored = applyPlan(state, plan);
+    }).not.toThrow();
+    // CodeMirror's fold field keeps the outer fold and the separate one.
+    expect(folds(restored as unknown as EditorState)).toContainEqual([one.from, one.to]);
+    expect(folds(restored as unknown as EditorState)).toContainEqual([three.from, three.to]);
+  });
+
+  it("keeps the selection when its head sits on a kept fold's edge", () => {
+    const state = stateFor(DOC);
+    const two = headingFold(state, "# Two");
+    for (const edge of [two.from, two.to]) {
+      const wire: ViewStateWire = {
+        ...captureViewState(state, NATIVE_TOP_SCROLL),
+        anchor: edge,
+        head: edge,
+        folds: [[two.from, two.to]],
+      };
+      const plan = planViewStateRestore(state, wire);
+      expect(plan.selection?.main.head).toBe(edge);
+      expect(folds(applyPlan(state, plan))).toEqual([[two.from, two.to]]);
+    }
   });
 
   it("never throws on a hostile wire", () => {
@@ -224,42 +275,7 @@ describe("captureViewState → planViewStateRestore", () => {
       selection: null,
       scroll: NATIVE_TOP_SCROLL,
       folds: [],
-      unresolved: [],
     });
-  });
-
-  it("an unverifiable fold past the parse frontier is unresolved; one before it is dropped", () => {
-    const state = stateFor("# A\n\nalpha\n\n# B\n\nbravo");
-    const wire = {
-      ...captureViewState(state, NATIVE_TOP_SCROLL),
-      folds: [
-        [1, 2],
-        [14, 20],
-      ],
-    };
-    const plan = planViewStateRestore(state, wire as ViewStateWire, 10);
-    expect(plan.folds).toEqual([]);
-    expect(plan.unresolved).toEqual([[14, 20]]);
-    expect(planViewStateRestore(state, wire as ViewStateWire).unresolved).toEqual([]);
-  });
-
-  it("capture keeps carried folds, merged in order without duplicates", () => {
-    let state = stateFor("# A\n\nalpha\n\n# B\n\nbravo");
-    const line = state.doc.line(1);
-    const range = foldable(state, line.from, line.to);
-    if (!range) {
-      throw new Error("not foldable");
-    }
-    state = state.update({ effects: foldEffect.of(range) }).state;
-    const wire = captureViewState(state, NATIVE_TOP_SCROLL, [
-      [14, 20],
-      [range.from, range.to],
-      [5, 999],
-    ]);
-    expect(wire.folds).toEqual([
-      [range.from, range.to],
-      [14, 20],
-    ]);
   });
 
   it("capture caps folds at 500 in document order", () => {

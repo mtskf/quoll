@@ -7,13 +7,15 @@
 // test/webview/cm-visible-edge-recovery.test.ts drives the recovery's liveness
 // guard. The real-layout scroll contract lives in
 // test/webview-browser/view-state-scroll.browser.test.ts.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   codeFolding,
   foldable,
   foldEffect,
   foldedRanges,
-  forceParsing,
   syntaxTree,
+  unfoldAll,
   unfoldEffect,
 } from "@codemirror/language";
 import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
@@ -68,7 +70,6 @@ const DOC = [
 ].join("\n");
 
 const DEBOUNCE_MS = 20;
-const PARSE_BUDGET_MS = 500;
 
 // ---------- geometry + visibility stubs ----------
 
@@ -184,7 +185,6 @@ function bare(
     /** Transport verdict per attempt; delivered (recorded in `posts`) when true. */
     deliver?: () => boolean;
     doc?: string;
-    parseBudgetMs?: number;
   } = {}
 ): Bare {
   const posts: ViewStateWire[] = [];
@@ -197,7 +197,6 @@ function bare(
       }
       return ok;
     },
-    parseBudgetMs: opts.parseBudgetMs ?? PARSE_BUDGET_MS,
     debounceMs: DEBOUNCE_MS,
   });
   const view = new EditorView({
@@ -715,89 +714,63 @@ describe("view-state persistence — deferred re-read", () => {
   });
 });
 
-// ---------- incomplete parse ----------
+// ---------- fold replay ----------
 
-describe("view-state persistence — parse budget", () => {
-  // Large enough that neither the view's initial parse nor a zero budget
-  // reaches the end.
+describe("view-state persistence — fold replay under a matching hash", () => {
+  // Long enough that the last section lies far beyond the viewport and any
+  // background parse lookahead (CodeMirror's ParseWorker stops around
+  // viewport.to + 100000).
   const BIG = Array.from({ length: 20000 }, (_, i) => `# H${i}\n\npara ${i}\n`).join("\n");
 
-  function savedWithLateFold(): { saved: ViewStateWire; fold: { from: number; to: number } } {
+  it("a fold far past the viewport is folded at once and in the first save", () => {
     let full = settled(BIG);
     const fold = foldOf(full, "# H19990");
     full = full.update({ effects: foldEffect.of(fold) }).state;
     const saved = captureViewState(full, { anchor: 0, offset: 0 });
     expect(saved.folds).toEqual([[fold.from, fold.to]]);
-    return { saved, fold };
-  }
 
-  it("a valid fold beyond an unfinished parse is kept, applied once parsed, and retired by an unfold", async () => {
-    const { saved, fold } = savedWithLateFold();
-    const b = bare({ doc: BIG, parseBudgetMs: 0 });
+    const b = bare({ doc: BIG });
+    expect(fold.from - b.view.viewport.to).toBeGreaterThan(100000);
+    expect(syntaxTree(b.view.state).length).toBeLessThan(fold.from);
     b.p.documentApplied(b.view);
     b.p.receive(b.view, saved);
-    // The budget ran out before the fold: it is not applied...
-    expect(syntaxTree(b.view.state).length).toBeLessThan(fold.to);
-    expect(folds(b.view)).toEqual([]);
-    // ...but the immediate save does not erase it from the stored state.
-    expect(b.posts[0].folds).toEqual(saved.folds);
-    await b.p.restoreSettled();
-    b.view.dispatch({ selection: { anchor: 5 } });
-    b.p.flush();
-    expect(b.posts[b.posts.length - 1].head).toBe(5);
-    expect(b.posts[b.posts.length - 1].folds).toEqual(saved.folds);
-
-    // The parser advances past the fold: it is verified and applied as the
-    // restore (not as an interaction).
-    forceParsing(b.view, BIG.length, 5000);
-    await sleep(0);
-    expect(syntaxTree(b.view.state).length).toBe(BIG.length);
     expect(folds(b.view)).toEqual(saved.folds);
-
-    // The user unfolds it: the next save omits it.
-    b.view.dispatch({ effects: unfoldEffect.of(fold) });
-    expect(folds(b.view)).toEqual([]);
-    b.p.flush();
-    expect(b.posts[b.posts.length - 1].folds).toEqual([]);
-  });
-
-  it("an interaction retires still-unresolved folds", async () => {
-    const { saved } = savedWithLateFold();
-    const b = bare({ doc: BIG, parseBudgetMs: 0 });
-    b.p.documentApplied(b.view);
-    b.p.receive(b.view, saved);
     expect(b.posts[0].folds).toEqual(saved.folds);
-    await b.p.restoreSettled();
-    b.view.dom.dispatchEvent(new Event("pointerdown"));
-    b.view.dispatch({ selection: { anchor: 5 }, userEvent: "select.pointer" });
-    b.p.flush();
-    expect(b.posts[b.posts.length - 1].folds).toEqual([]);
-    // Nor are they applied when the parser catches up afterwards.
-    forceParsing(b.view, BIG.length, 5000);
-    await sleep(0);
+  });
+
+  function restoreRange(range: [number, number]): Bare {
+    const b = bare();
+    const saved = { ...captureViewState(b.view.state, NATIVE_TOP_SCROLL), folds: [range] };
+    b.p.documentApplied(b.view);
+    b.p.receive(b.view, saved);
+    expect(folds(b.view)).toEqual([range]);
+    return b;
+  }
+  // From inside "# One"'s line to inside "bravo text": no fold service yields it.
+  const ODD: [number, number] = [2, DOC.indexOf("bravo text") + 3];
+
+  it("a non-foldable multiline range is replayed; unfoldEffect recovers it", () => {
+    const b = restoreRange(ODD);
+    b.view.dispatch({ effects: unfoldEffect.of({ from: ODD[0], to: ODD[1] }) });
     expect(folds(b.view)).toEqual([]);
+    expect(b.view.state.doc.toString()).toBe(DOC);
   });
 
-  it("a same-length restore with a different hash does not force a parse", () => {
-    const { saved } = savedWithLateFold();
-    const edited = BIG.replace("para 0", "para X");
-    expect(edited.length).toBe(BIG.length);
-    const b = bare({ doc: edited, parseBudgetMs: 5000 });
-    expect(syntaxTree(b.view.state).length).toBeLessThan(edited.length);
-    b.p.documentApplied(b.view);
-    b.p.receive(b.view, saved);
-    expect(syntaxTree(b.view.state).length).toBeLessThan(edited.length);
+  it("a non-foldable multiline range is replayed; unfoldAll recovers it", () => {
+    const b = restoreRange(ODD);
+    unfoldAll(b.view);
+    expect(folds(b.view)).toEqual([]);
+    expect(b.view.state.doc.toString()).toBe(DOC);
   });
 
-  it("a restore with no folds does not force a whole-document parse", async () => {
-    const saved = captureViewState(settled(BIG), { anchor: 0, offset: 0 });
-    expect(saved.folds).toEqual([]);
-    const b = bare({ doc: BIG, parseBudgetMs: 5000 });
-    const before = syntaxTree(b.view.state).length;
-    expect(before).toBeLessThan(BIG.length);
-    b.p.documentApplied(b.view);
-    b.p.receive(b.view, saved);
-    expect(syntaxTree(b.view.state).length).toBeLessThan(BIG.length);
+  it("persist.ts does not parse or read the syntax tree", () => {
+    const source = readFileSync(
+      join(process.cwd(), "src/webview/cm/view-state/persist.ts"),
+      "utf8"
+    );
+    expect(source.length).toBeGreaterThan(1000);
+    expect(source).not.toMatch(/\bforceParsing\b/);
+    expect(source).not.toMatch(/\bsyntaxTree\b/);
   });
 });
 
@@ -851,7 +824,7 @@ describe("view-state persistence — editor wiring", () => {
     container.remove();
   });
 
-  function mountWithDoc(): { handle: EditorHandle; view: EditorView } {
+  function mountWithDoc(content = DOC): { handle: EditorHandle; view: EditorView } {
     const state: WebviewState = { ...initialState, ready: true, docVersion: 1, canWrite: true };
     const handle = mountEditor({
       parent: container,
@@ -864,7 +837,7 @@ describe("view-state persistence — editor wiring", () => {
     if (!view) {
       throw new Error("no view");
     }
-    handle.applyDocument({ content: DOC, eol: "\n", canWrite: true, docVersion: 1, ...PAIR });
+    handle.applyDocument({ content, eol: "\n", canWrite: true, docVersion: 1, ...PAIR });
     handle.noteDocumentApplied();
     return { handle, view };
   }
@@ -936,6 +909,41 @@ describe("view-state persistence — editor wiring", () => {
     const saves = posted("view-state-save");
     expect(saves).toHaveLength(1);
     expect(saves[0].state.head).toBe(5);
+  });
+
+  it("a fold partly overlapping a fenced block and a table widget restores and unfoldAll recovers", async () => {
+    const content = [
+      "# Mixed",
+      "",
+      "intro paragraph",
+      "",
+      "```js",
+      "const a = 1;",
+      "const b = 2;",
+      "```",
+      "",
+      "middle paragraph",
+      "",
+      "| h1 | h2 |",
+      "| --- | --- |",
+      "| a | b |",
+      "| c | d |",
+      "",
+      "outro paragraph",
+    ].join("\n");
+    const { handle, view } = mountWithDoc(content);
+    // Non-canonical: from inside the intro into the fence body, and from the
+    // middle paragraph into the table's second body row.
+    const first: [number, number] = [content.indexOf("intro") + 2, content.indexOf("const b") + 3];
+    const second: [number, number] = [content.indexOf("middle") + 2, content.indexOf("| c |") + 2];
+    const saved = { ...captureViewState(view.state, NATIVE_TOP_SCROLL), folds: [second, first] };
+    expect(() => handle.applyViewState(saved)).not.toThrow();
+    expect(folds(view)).toEqual([first, second]);
+    await sleep(50); // let decorations and widgets rebuild over the folds
+    expect(() => view.requestMeasure()).not.toThrow();
+    unfoldAll(view);
+    expect(folds(view)).toEqual([]);
+    expect(view.state.doc.toString()).toBe(content);
   });
 
   it("never touches the webview state bag", async () => {

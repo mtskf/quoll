@@ -39,14 +39,13 @@
 //
 // Pure side channel: nothing here enters the reducer, edit-sync or the host
 // write lock, and nothing touches the webview state bag.
-import { foldable, foldEffect, forceParsing, syntaxTree, unfoldEffect } from "@codemirror/language";
+import { foldEffect, unfoldEffect } from "@codemirror/language";
 import { Annotation, type Extension, Transaction } from "@codemirror/state";
 import { type EditorView, type PluginValue, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type { ViewStateWire } from "../../../shared/protocol.js";
 import { canCaptureScroll, captureEpoch } from "../visible-edge-recovery.js";
 import {
   captureViewState,
-  hashDoc,
   NATIVE_TOP_SCROLL,
   planViewStateRestore,
   type ScrollPair,
@@ -120,8 +119,6 @@ function readScrollPair(view: EditorView): ScrollPair {
 export function createViewStatePersistence(opts: {
   /** Deliver one save; `false` when the transport refused it (kept pending). */
   post: (state: ViewStateWire) => boolean;
-  /** Budget for the one forced parse before fold ranges are validated. */
-  parseBudgetMs: number;
   debounceMs?: number;
 }): ViewStatePersistence {
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
@@ -149,13 +146,6 @@ export function createViewStatePersistence(opts: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending = false;
   let lastPosted: ViewStateWire | null = null;
-  // Saved folds a budget-limited parse could not verify at restore: kept in
-  // every save so an unfinished parse never erases them, and retried as the
-  // parser advances (applied once `foldable` verifies them, dropped once the
-  // tree proves them invalid). Retired on any interaction (which includes a
-  // user fold/unfold) and on a document change, so they never outlive the
-  // user's own choices or the text they were saved against.
-  let carriedFolds: [number, number][] = [];
 
   let resolveSettled: () => void = () => {};
   const settled = new Promise<void>((resolve) => {
@@ -175,7 +165,7 @@ export function createViewStatePersistence(opts: {
     if (view === null || !savingEnabled) {
       return;
     }
-    const state = captureViewState(view.state, lastScroll, carriedFolds);
+    const state = captureViewState(view.state, lastScroll);
     if (lastPosted !== null && sameWire(state, lastPosted)) {
       return;
     }
@@ -269,49 +259,6 @@ export function createViewStatePersistence(opts: {
   const noteInteraction = (): void => {
     interacted = true;
     invalidate();
-    if (carriedFolds.length > 0) {
-      carriedFolds = [];
-      scheduleSave();
-    }
-  };
-
-  /** Re-check the carried folds against a tree that has advanced. Runs outside
-   *  the plugin update (a dispatch inside an update throws). */
-  const retryCarriedFolds = (v: EditorView): void => {
-    if (destroyed || carriedFolds.length === 0) {
-      return;
-    }
-    const state = v.state;
-    const parsedTo = syntaxTree(state).length;
-    const head = state.selection.main.head;
-    const verified: { from: number; to: number }[] = [];
-    const keep: [number, number][] = [];
-    for (const [from, to] of carriedFolds) {
-      if (to > state.doc.length) {
-        continue;
-      }
-      const line = state.doc.lineAt(from);
-      const range = foldable(state, line.from, line.to);
-      if (range !== null && range.from === from && range.to === to) {
-        // A fold over the caret would hide it: drop it instead.
-        if (!(from < head && head < to)) {
-          verified.push({ from, to });
-        }
-      } else if (to > parsedTo) {
-        keep.push([from, to]);
-      }
-    }
-    const changed = keep.length !== carriedFolds.length;
-    carriedFolds = keep;
-    if (verified.length > 0) {
-      verified.sort((a, b) => a.from - b.from || b.to - a.to);
-      v.dispatch({
-        effects: verified.map((r) => foldEffect.of(r)),
-        annotations: [Transaction.addToHistory.of(false), restoreAnnotation.of(true)],
-      });
-    } else if (changed) {
-      scheduleSave();
-    }
   };
 
   const complete = (myToken: number): void => {
@@ -405,21 +352,8 @@ export function createViewStatePersistence(opts: {
       return;
     }
     try {
-      // Parse only when there are folds to validate against the tree, and only
-      // when the saved state matches this document (otherwise every fold is
-      // dropped regardless of the tree).
-      let parsedTo = v.state.doc.length;
-      if (
-        saved.folds.length > 0 &&
-        saved.docLength === v.state.doc.length &&
-        saved.docHash === hashDoc(v.state.doc)
-      ) {
-        if (!forceParsing(v, v.state.doc.length, opts.parseBudgetMs)) {
-          parsedTo = syntaxTree(v.state).length;
-        }
-      }
-      const plan = planViewStateRestore(v.state, saved, parsedTo);
-      carriedFolds = plan.unresolved;
+      // No parse: on a matching hash the folds replay as recorded (codec.ts).
+      const plan = planViewStateRestore(v.state, saved);
       lastScroll = plan.scroll;
       capturePaused = true;
       generation += 1;
@@ -481,16 +415,7 @@ export function createViewStatePersistence(opts: {
           noteInteraction();
         }
       }
-      if (
-        carriedFolds.length > 0 &&
-        !u.docChanged &&
-        syntaxTree(u.state) !== syntaxTree(u.startState)
-      ) {
-        const v = u.view;
-        queueMicrotask(() => retryCarriedFolds(v));
-      }
       if (u.docChanged) {
-        carriedFolds = [];
         const anchor = u.changes.mapPos(lastScroll.anchor);
         if (anchor !== lastScroll.anchor) {
           lastScroll = { anchor, offset: lastScroll.offset };

@@ -467,7 +467,6 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         { protocol: PROTOCOL_VERSION, type: "view-state-save", state },
         "view-state-save"
       ),
-    parseBudgetMs: RECONCILE_PARSE_BUDGET_MS,
   });
 
   // Mirror the editor's advisory lint set to the host so it appears in the

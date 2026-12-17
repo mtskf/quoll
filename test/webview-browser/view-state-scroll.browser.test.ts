@@ -89,7 +89,6 @@ function mount(width: number): Mounted {
       posts.push(s);
       return true;
     },
-    parseBudgetMs: 500,
   });
   const view = new EditorView({
     parent: host,

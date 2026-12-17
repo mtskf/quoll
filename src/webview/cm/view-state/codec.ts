@@ -5,13 +5,18 @@
 // Integrity: offsets are only meaningful against the exact text they were
 // captured on, so a restore whose `docLength` + `docHash` do not match the live
 // document drops folds and selection (never misfold, never a caret inside a
-// stale structure) and only clamps the scroll anchor. Even on a match each fold
-// is re-validated against the live tree with `foldable()`.
+// stale structure) and only clamps the scroll anchor. On a match the folds are
+// replayed exactly as recorded, after a bounds check only: the text is
+// byte-identical, so the ranges mean what they meant when saved. They are not
+// re-validated with `foldable()` — CodeMirror's fold field never consults it
+// (it holds any range, and every unfold path works on any range), and
+// `foldable()` needs a syntax tree that a budget-limited parse may not reach
+// (the background ParseWorker stops around viewport.to + 100000).
 //
 // The plan carries offsets and effects only: it never constructs a `Text`
 // (`Text.of`, `ChangeSet.fromJSON`, `EditorState.fromJSON`), so restoring can
 // never change the document.
-import { foldable, foldEffect, foldedRanges } from "@codemirror/language";
+import { foldEffect, foldedRanges } from "@codemirror/language";
 import { EditorSelection, type EditorState, type StateEffect, type Text } from "@codemirror/state";
 import {
   MAX_LINT_COORDINATE,
@@ -38,11 +43,6 @@ export type ViewStateRestorePlan = {
   selection: EditorSelection | null;
   scroll: ScrollPair;
   folds: StateEffect<unknown>[];
-  /** Saved folds the live tree could not verify yet: they end past `parsedTo`
-   *  (an unfinished parse), so they are neither applied nor proven invalid. The
-   *  caller keeps them in its saves instead of erasing them. Empty on a
-   *  mismatch. */
-  unresolved: [number, number][];
 };
 
 const hashCache = new WeakMap<Text, string>();
@@ -61,15 +61,9 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** `carried`: folds to keep in the saved state although they are not folded in
- *  the view (a restore's unresolved folds); merged, deduplicated and capped. */
-export function captureViewState(
-  state: EditorState,
-  scroll: ScrollPair,
-  carried: readonly (readonly [number, number])[] = []
-): ViewStateWire {
+export function captureViewState(state: EditorState, scroll: ScrollPair): ViewStateWire {
   const { anchor, head } = state.selection.main;
-  let folds: [number, number][] = [];
+  const folds: [number, number][] = [];
   foldedRanges(state).between(0, state.doc.length, (from, to) => {
     if (folds.length >= MAX_VIEW_STATE_FOLDS) {
       return false;
@@ -77,15 +71,6 @@ export function captureViewState(
     folds.push([from, to]);
     return undefined;
   });
-  if (carried.length > 0) {
-    for (const [from, to] of carried) {
-      if (to <= state.doc.length && !folds.some((f) => f[0] === from && f[1] === to)) {
-        folds.push([from, to]);
-      }
-    }
-    folds.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
-    folds = folds.slice(0, MAX_VIEW_STATE_FOLDS);
-  }
   return {
     docLength: state.doc.length,
     docHash: hashDoc(state.doc),
@@ -97,12 +82,9 @@ export function captureViewState(
   };
 }
 
-/** `parsedTo`: how far the syntax tree reaches. A saved fold ending past it is
- *  unresolved, not invalid (see `ViewStateRestorePlan.unresolved`). */
 export function planViewStateRestore(
   state: EditorState,
-  saved: ViewStateWire,
-  parsedTo: number = state.doc.length
+  saved: ViewStateWire
 ): ViewStateRestorePlan {
   try {
     const { doc } = state;
@@ -117,21 +99,21 @@ export function planViewStateRestore(
         selection: null,
         scroll: { anchor: scrollAnchor, offset: keepOffset ? saved.scrollOffset : 0 },
         folds: [],
-        unresolved: [],
       };
     }
+    // Bounds only (the wire validator checks the same; re-checked here so the
+    // planner never depends on it), deduplicated.
     const kept: { from: number; to: number }[] = [];
-    const unresolved: [number, number][] = [];
     for (const [from, to] of saved.folds) {
-      if (from > doc.length) {
-        continue;
-      }
-      const line = doc.lineAt(from);
-      const range = foldable(state, line.from, line.to);
-      if (range !== null && range.from === from && range.to === to) {
+      if (
+        Number.isInteger(from) &&
+        Number.isInteger(to) &&
+        from >= 0 &&
+        from < to &&
+        to <= doc.length &&
+        !kept.some((r) => r.from === from && r.to === to)
+      ) {
         kept.push({ from, to });
-      } else if (to > parsedTo) {
-        unresolved.push([from, to]);
       }
     }
     // The fold field inserts a batch in one RangeSet update, which throws on
@@ -145,9 +127,8 @@ export function planViewStateRestore(
       selection: headInsideFold ? null : EditorSelection.single(saved.anchor, head),
       scroll: { anchor: scrollAnchor, offset: saved.scrollOffset },
       folds: kept.map((r) => foldEffect.of(r)),
-      unresolved,
     };
   } catch {
-    return { selection: null, scroll: NATIVE_TOP_SCROLL, folds: [], unresolved: [] };
+    return { selection: null, scroll: NATIVE_TOP_SCROLL, folds: [] };
   }
 }
