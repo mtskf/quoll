@@ -802,9 +802,9 @@ describe("headingFoldGutterLineClass — bounded ≡ full-rebuild under structur
   }
 
   // The affected heading sits AFTER a blank line, so it is OUTSIDE the changed run's
-  // bounded window (expandToEnclosingBlock stops at the blank): a guard-less bounded
-  // recompute strands its marker even though the reparse swallowed it.
-  it("B1: an unclosed fence inserted above a far heading swallows it (SHAPE fence)", () => {
+  // bounded window (expandToEnclosingBlock stops at the blank): only the reparsed span
+  // (`boundedRebuildPlan`) brings it into the recompute after the reparse swallows it.
+  it("B1: an unclosed fence inserted above a far heading swallows it (fence spans the heading)", () => {
     view = mountDoc("intro\n\n# h\n");
     expect(serializeGutter(view, headingFoldGutterLineClass).length).toBe(1); // heading tagged
     view.dispatch({ changes: { from: 0, insert: "```\n" } }); // fence now swallows # h
@@ -813,7 +813,7 @@ describe("headingFoldGutterLineClass — bounded ≡ full-rebuild under structur
     expectBoundedEqualsFull();
   });
 
-  it("an unclosed <script> inserted above a far heading swallows it (SHAPE HTML alt)", () => {
+  it("an unclosed <script> inserted above a far heading swallows it (HTML block spans the heading)", () => {
     // A type-1 (<script>) block runs to the closing tag across blank lines, so a far
     // heading below a blank is still swallowed (unlike a blank-terminated type-6 block).
     view = mountDoc("intro\n\n# h\n");
@@ -823,9 +823,10 @@ describe("headingFoldGutterLineClass — bounded ≡ full-rebuild under structur
     expectBoundedEqualsFull();
   });
 
-  it("typing the closing > of a type-4 <!DOCTYPE> re-reveals a far heading (GT-DELTA only)", () => {
-    // The `>` terminator is typed on a PLAIN line (`foo` → `foo>`), so SHAPE /
-    // NEWLINE-DELTA / BLANK-FLIP / INDENT-DELTA all miss it — ONLY GT-DELTA fires.
+  it("typing the closing > of a type-4 <!DOCTYPE> re-reveals a far heading (HTML block shrinks)", () => {
+    // The `>` terminator is typed on a PLAIN line (`foo` → `foo>`): no line-level marker
+    // changes, yet the HTML block now ends there and the heading below re-appears as its
+    // own block, inside the reparsed span.
     view = mountDoc("<!DOCTYPE html\nfoo\n\n# h\n"); // unclosed type-4 swallows # h
     expect(serializeGutter(view, headingFoldGutterLineClass)).toEqual([]);
     const fooEnd = view.state.doc.line(2).to; // end of "foo"
@@ -851,8 +852,8 @@ describe("listFoldGutterLineClass — bounded ≡ full-rebuild under structural 
   }
 
   // The list sits AFTER a blank line so its markers are OUTSIDE the changed run's
-  // bounded window — a guard-less bounded recompute strands them post-reparse.
-  it("an unclosed fence inserted above a far list swallows its markers (SHAPE fence)", () => {
+  // bounded window — only the reparsed span brings them into the recompute post-reparse.
+  it("an unclosed fence inserted above a far list swallows its markers (fence spans the list)", () => {
     view = mountDoc("intro\n\n- one\n- two\n");
     // Uniform gap: both "- one" and "- two" are renderable markers → 2 tags.
     expect(serializeGutter(view, listFoldGutterLineClass).length).toBe(2);
@@ -862,7 +863,7 @@ describe("listFoldGutterLineClass — bounded ≡ full-rebuild under structural 
     expectBoundedEqualsFull();
   });
 
-  it("an unclosed <script> inserted above a far list swallows its markers (SHAPE HTML alt)", () => {
+  it("an unclosed <script> inserted above a far list swallows its markers (HTML block spans the list)", () => {
     view = mountDoc("intro\n\n- one\n- two\n");
     view.dispatch({ changes: { from: 0, insert: "<script>\n" } });
     settleParse(view);

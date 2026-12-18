@@ -1,4 +1,10 @@
-// Corpus + edit enumerator shared by the structural-guard proofs.
+// Corpus + edit enumerator shared by the reparsed-span and bounded-StateField oracles
+// (cm-reparsed-span*.test.ts, cm-structural-guard-exhaustive / -fuzz.test.ts). Each row is a
+// geometry where one edit can re-shape block structure beyond its own line; the comments say
+// which structure. The corpus began as the proof of the retired line-regex guard, and some
+// notes below still record what that guard measured: read them as history of why a row is
+// here, not as the current mechanism (`boundedRebuildPlan` + the reparsed span; the TABLE-DELIM
+// mirrors still serve the fenced field's own `touchesStructural`).
 //
 // The enumeration is BOUNDED-EXHAUSTIVE, not random: every single-character insert,
 // delete and replace at every offset of every document. That is the only shape of
@@ -21,7 +27,7 @@ export const SHAPE_CORPUS: readonly string[] = [
   "text\n| a | b |\n|--- |--- |\nrow\n",
   "para one\n| a | b |\n|--x|---|\nmore\n\ntail\n",
   "term | def\n---- | ----\nrow  | val\nlazy continuation\nstill lazy\n",
-  // tables as a lazy continuation of a list item (the class the arm was added for)
+  // tables as a lazy continuation of a list item: an edit can make or break the Table
   "- item one\n| a | b |\n|---|---|\n| c | d |\n\n- item two\n",
   "- x\n  head | only\n  ---|---\n  body | row\n- y\n",
   // Link-reference formation/dissolution ends a lazy list continuation far above the quotes.
@@ -46,10 +52,11 @@ export const SHAPE_CORPUS: readonly string[] = [
   "- item\n\n  para in item\n  | a | b |\n  |---|---|\n\n- next\n",
   "1. ordered\n   | a | b |\n   |---|---|\n   | c | d |\n",
   "- a\n\n  - b\n\n    | x | y |\n    |---|---|\n\n  - c\n",
-  // ⚠️ Load-bearing for the ATX-indent class, together with the two `    | x | y |`
-  // documents above and below it. Shaped for a SINGLE-CHARACTER edit on purpose: a valid ATX
-  // marker is `#` followed by whitespace or EOL, so `    plain text` → `    # plain text`
-  // needs TWO inserted characters and this enumerator only makes one. With a single `x` as
+  // An indented line inside nested list items that one edit turns into a heading
+  // (`Paragraph` → `ATXHeading1`), together with the two `    | x | y |` documents above
+  // and below it. History, from the retired line guard: shaped for a SINGLE-CHARACTER
+  // edit on purpose: a valid ATX marker is `#` followed by whitespace or EOL, so
+  // `    plain text` → `    # plain text` needs TWO inserted characters and this enumerator only makes one. With a single `x` as
   // the whole indented content, the replace `x` → `#` yields `    #` — `#` at EOL, a real
   // heading — and it is arms-silent under the pre-relaxation guard, flipping
   // `Paragraph@L4-L4` to `ATXHeading1@L4-L4`; the relaxed `[ \t]*` SHAPE fires on it.
@@ -135,15 +142,16 @@ export const SHAPE_CORPUS: readonly string[] = [
   " > -\titem\n>\n>     # h",
 ];
 
-// Every character the guard's arms reason about, plus plain prose characters so the
-// bounded path is genuinely represented in the census.
+// Every character that opens, closes or re-contexts a block (and the table facts the
+// TABLE-DELIM mirrors read), plus plain prose characters so the bounded path is genuinely
+// represented in the census.
 // ⚠️ The four NON-ASCII whitespace entries are load-bearing, not padding: `delimiterLine`'s
 // `\s` accepts NBSP / U+3000 / `\f` / `\v` while lezer's `skipSpace` — which decides the
 // `line.next ∈ {-,:,|}` gate in front of that regex — advances over charCodes 32/9 only.
 // With `" "` and `"\t"` alone the oracle cannot enumerate any edit that separates the two,
 // so the whole `\s`-vs-`skipSpace` class is invisible to it (measured: the class was found
 // by reading the parser, not by this corpus, 2026-09-06). `isBlankLine` deliberately
-// excludes the same set, so they also exercise BLANK-FLIP's boundary.
+// excludes the same set, so they also exercise the blank-line boundary (a blank line ends a block).
 const ALPHABET = [
   "|",
   "-",

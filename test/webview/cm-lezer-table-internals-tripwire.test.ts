@@ -90,10 +90,12 @@ describe("@lezer/markdown table internals the guard mirrors", () => {
     // `line.basePos` / `leaf.content`. Three cases, not one:
     //   1. WHITESPACE prefix — equivalent, because it holds no pipe and never opens a cell.
     //   2. CONTAINER-MARKER prefix (`> | b`) — NOT equivalent: 1 cell to the parser, 2 to
-    //      the mirror. Carried by SHAPE's container alternation firing on such a line
-    //      first, a CROSS-ARM dependency spelled out in structural-guard.ts's TABLE-DELIM
-    //      header ("Narrowing SHAPE's container alternation would make these mirrors
-    //      unsound without touching them").
+    //      the mirror. Carried by the fenced field's own `touchesStructural` container
+    //      alternation (fenced-code-collapse.ts) firing on such a line first, a CROSS-ARM
+    //      dependency spelled out in structural-guard.ts's TABLE-DELIM header ("Narrowing
+    //      that alternation would make these mirrors unsound without touching them"). The
+    //      bounded StateFields do not consult the mirrors on this path; they recompute the
+    //      reparsed span (`boundedRebuildPlan`).
     //   3. The FOURTH assertion below — `endLeaf` measures the PEEKED line with the
     //      PRECEDING line's `basePos`, so a delimiter line LESS indented than its header is
     //      measured from an offset that is neither whitespace nor a container marker. No
