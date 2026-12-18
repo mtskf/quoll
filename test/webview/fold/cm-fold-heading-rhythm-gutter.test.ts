@@ -376,8 +376,9 @@ describe("headingRhythmFoldGutterLineClass — per-level gutter tag for the rhyt
   // eligibility (top-level + off physical line 1 + not in a zone) can only change from
   // WITHIN its own run. A STRUCTURAL reparse breaks that: un-listing re-contexts a
   // nested heading to top-level; an unclosed fence swallows it; a multi-line interior
-  // edit promotes a far heading. `touchesStructuralReparse` routes those to a FULL
-  // rebuild. Each case is bounded==oracle AND RED against the guard-less field.
+  // edit promotes a far heading. `boundedRebuildPlan` adds the re-shaped top-level blocks
+  // (the reparsed span) to the window. Each case is bounded==oracle AND RED against a
+  // field that drops the span.
   // Determinism: every edit below is settled via settleParse (see its doc), so a red is a real bounded-vs-full breach — not the former load-sensitive parse-budget flake (docs/LEARNING.md).
   describe("bounded ≡ full-rebuild under structural reparse", () => {
     function serializeGutter(v: EditorView): { from: number; to: number; cls: string }[] {
@@ -403,7 +404,7 @@ describe("headingRhythmFoldGutterLineClass — per-level gutter tag for the rhyt
       expect(serializeGutter(view!)).toEqual(oracle(view!.state.doc.toString()));
     }
 
-    it("an unclosed fence inserted above a heading swallows it (SHAPE fence)", () => {
+    it("an unclosed fence inserted above a heading swallows it (fence spans the heading)", () => {
       view = mountDoc("intro\n\n# h\n");
       expect(serializeGutter(view).length).toBe(1); // # h (line 3) tagged
       view.dispatch({ changes: { from: 0, insert: "```\n" } });
@@ -412,10 +413,11 @@ describe("headingRhythmFoldGutterLineClass — per-level gutter tag for the rhyt
       expectBoundedEqualsFull();
     });
 
-    it("B3: un-listing a parent promotes a nested heading to top-level (SHAPE list marker)", () => {
+    it("B3: un-listing a parent promotes a nested heading to top-level (list splits)", () => {
       // `  # h` nested in the list item `- a` is NOT rhythm-eligible (not top-level).
       // Deleting the `- ` marker re-contexts it to a top-level ATX heading → eligible.
-      // The edit is far from `# h` (bounded would strand it); SHAPE catches old `- a`.
+      // The edit is far from `# h` (the changed run's window would strand it); the old
+      // list is no witness, so the reparsed span covers the new top-level heading.
       view = mountDoc("- a\n\n  # h\n");
       expect(serializeGutter(view)).toEqual([]); // nested heading not eligible
       view.dispatch({ changes: { from: 0, to: 2, insert: "" } }); // "- a" → "a"
@@ -424,11 +426,10 @@ describe("headingRhythmFoldGutterLineClass — per-level gutter tag for the rhyt
       expectBoundedEqualsFull();
     });
 
-    it("B: a multi-line interior insert promotes a far heading (NEWLINE-DELTA only)", () => {
+    it("B: a multi-line interior insert promotes a far heading (list ends early)", () => {
       // The insertion point is the END of the non-blank "  midX" line, so BOTH endpoint
-      // lines stay "  midX" (non-blank, indent "  ") and the new-slice carries no marker
-      // shape — SHAPE / BLANK-FLIP / INDENT-DELTA all miss it. Only the inserted "\n\n"
-      // (NEWLINE-DELTA) catches it. Inserting a blank line + a col-0 line ("BBB") after
+      // lines stay "  midX" (non-blank, indent "  ") and the new slice carries no marker
+      // shape. Inserting a blank line + a col-0 line ("BBB") after
       // "  midX" TERMINATES the loose list item, so the far "  # h" re-contexts from a
       // ListItem-nested heading (not rhythm-eligible) to a top-level ATX heading
       // (eligible) — a flip the bounded window (which stops at the interior blank) misses.
@@ -441,7 +442,7 @@ describe("headingRhythmFoldGutterLineClass — per-level gutter tag for the rhyt
       expectBoundedEqualsFull();
     });
 
-    it("C: an interior blank + col-0 line terminates a list, flipping a far heading (NEWLINE-DELTA)", () => {
+    it("C: an interior blank + col-0 line terminates a list, flipping a far heading (list ends early)", () => {
       // `  aXb` → `  a\n\nx\n  b` inserts an interior blank + a col-0 line inside the
       // list item, terminating it so the following `  # h` promotes to top-level.
       view = mountDoc("- item\n\n  aXb\n\n  # h\n");

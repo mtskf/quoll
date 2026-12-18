@@ -1,4 +1,10 @@
-// Corpus + edit enumerator shared by the structural-guard proofs.
+// Corpus + edit enumerator shared by the reparsed-span and bounded-StateField oracles
+// (cm-reparsed-span*.test.ts, cm-structural-guard-exhaustive / -fuzz.test.ts). Each row is a
+// geometry where one edit can re-shape block structure beyond its own line; the comments say
+// which structure. The corpus began as the proof of the retired line-regex guard, and some
+// notes below still record what that guard measured: read them as history of why a row is
+// here, not as the current mechanism (`boundedRebuildPlan` + the reparsed span; the TABLE-DELIM
+// mirrors still serve the fenced field's own `touchesStructural`).
 //
 // The enumeration is BOUNDED-EXHAUSTIVE, not random: every single-character insert,
 // delete and replace at every offset of every document. That is the only shape of
@@ -21,7 +27,7 @@ export const SHAPE_CORPUS: readonly string[] = [
   "text\n| a | b |\n|--- |--- |\nrow\n",
   "para one\n| a | b |\n|--x|---|\nmore\n\ntail\n",
   "term | def\n---- | ----\nrow  | val\nlazy continuation\nstill lazy\n",
-  // tables as a lazy continuation of a list item (the class the arm was added for)
+  // tables as a lazy continuation of a list item: an edit can make or break the Table
   "- item one\n| a | b |\n|---|---|\n| c | d |\n\n- item two\n",
   "- x\n  head | only\n  ---|---\n  body | row\n- y\n",
   // Link-reference formation/dissolution ends a lazy list continuation far above the quotes.
@@ -46,10 +52,11 @@ export const SHAPE_CORPUS: readonly string[] = [
   "- item\n\n  para in item\n  | a | b |\n  |---|---|\n\n- next\n",
   "1. ordered\n   | a | b |\n   |---|---|\n   | c | d |\n",
   "- a\n\n  - b\n\n    | x | y |\n    |---|---|\n\n  - c\n",
-  // ⚠️ Load-bearing for the ATX-indent class, together with the two `    | x | y |`
-  // documents above and below it. Shaped for a SINGLE-CHARACTER edit on purpose: a valid ATX
-  // marker is `#` followed by whitespace or EOL, so `    plain text` → `    # plain text`
-  // needs TWO inserted characters and this enumerator only makes one. With a single `x` as
+  // An indented line inside nested list items that one edit turns into a heading
+  // (`Paragraph` → `ATXHeading1`), together with the two `    | x | y |` documents above
+  // and below it. History, from the retired line guard: shaped for a SINGLE-CHARACTER
+  // edit on purpose: a valid ATX marker is `#` followed by whitespace or EOL, so
+  // `    plain text` → `    # plain text` needs TWO inserted characters and this enumerator only makes one. With a single `x` as
   // the whole indented content, the replace `x` → `#` yields `    #` — `#` at EOL, a real
   // heading — and it is arms-silent under the pre-relaxation guard, flipping
   // `Paragraph@L4-L4` to `ATXHeading1@L4-L4`; the relaxed `[ \t]*` SHAPE fires on it.
@@ -104,17 +111,81 @@ export const SHAPE_CORPUS: readonly string[] = [
   "prose lead\n| a | b |\n|---|---|\nsetext under\n===\n",
   "![alt](img.png)\n\n| a | b |\n|---|---|\n\n- ![in list](x.png)\n\n![tail](y.png)\n",
   "# h1\n\nsetext title\n===\n\n> [!NOTE]\n> body\n\n```js\ncode | here\n```\n\n<div>\nhtml | block\n</div>\n",
+  // Reparsed-span witness geometries (PERF-01, spike-structural-witness.ts): an indented
+  // heading and an indented loose list (line-aligned span vs an indented block start), docs
+  // ending in a list (lezer's `NotLast` rollback), indented code, a blank-free heading run
+  // (the `findBlankLine` cut), and one blank-free mixed doc.
+  "para\n\n # indented h\n\ntail\n",
+  "para\n\n - a\n\n - b\n\ntail\n",
+  "# h\n\npara\n\n- a\n- b\n",
+  "para\n\n    code\n\n    more\n",
+  "para\n\n1. a\n2. b\n\n\n",
+  "a\n\n\n# H\n\npara\n\n- x\n\n- y\n",
+  "## h\npara text\n".repeat(30),
+  "```\ncode\n```\npara\n- a\n- b\n> q\n# h\n| a | b |\n| - | - |\n| c | d |\n",
+  // The PR #101 counterexamples (PERF-01's regression corpus): each re-shapes structure
+  // outside its own line under one edit — `- a`→`-a`, `---`→`---x`, `<script`→`<scripx`,
+  // `--x>`→`-->`, `- x`→`- # x`, `x` deleted in `# a--x>b`, `1. a`→`1.  a`, and info
+  // appended to a fence closer.
+  "text\n- a\n\n  # inner\n\nafter\n",
+  "title\n---\n\npara\n",
+  "<script>\n\nalert\n\n</script>\n\n# h\n",
+  "<!-- c\n\n--x>\n\n# h\n",
+  "- x\nlazy\n\n  ## inner\n\n  - nested\n\ntail\n",
+  "<!-- open\n# a--x>b\n\n# after\n",
+  "1. a\n   cont\n\n   # inner\n\npara\n",
+  "```\ncode\n```\n\n# h\n\n```\nmore\n```\n\ntail\n",
+  // H1/H2/H3 + nested lists: every fold gutter kind in one doc.
+  "# H1\n\n## H2\n\n- a\n  - b\n    - c\n\n### H3\n\n- d\n",
+  // A tab stop measured from column 0: an insert before the quote shifts its nested
+  // list's continuation indent without touching a byte of the quote.
+  " > -\titem\n>\n>     # h",
+  // Container shapes the narrowed span descends into (PERF-01 Task 5): a loose list, a
+  // blockquote of lazy paragraphs split by `>` lines, and a nested list inside one item.
+  // About ten children each, so the exhaustive loops stay bounded; the document-sized
+  // versions are sampled in cm-reparsed-span.test.ts.
+  looseListShape(10),
+  lazyQuoteShape(10),
+  nestedListShape(10),
 ];
 
-// Every character the guard's arms reason about, plus plain prose characters so the
-// bounded path is genuinely represented in the census.
+/** One top-level LOOSE list: `- item N` with an indented continuation line, blank-separated. */
+export function looseListShape(items: number): string {
+  let out = "intro\n\n";
+  for (let i = 0; i < items; i++) {
+    out += `- item ${i}\n  continued line ${i}\n\n`;
+  }
+  return `${out}tail\n`;
+}
+
+/** One top-level blockquote of paragraphs whose second line is lazy, split by `>` lines. */
+export function lazyQuoteShape(paragraphs: number): string {
+  let out = "intro\n\n";
+  for (let i = 0; i < paragraphs; i++) {
+    out += `> a ${i}\nlazy ${i}\n>\n`;
+  }
+  return `${out}\ntail\n`;
+}
+
+/** One top-level list item holding a loose nested list whose items carry a continuation. */
+export function nestedListShape(items: number): string {
+  let out = "- a\n\n";
+  for (let i = 0; i < items; i++) {
+    out += `  - b ${i}\n    cont ${i}\n\n`;
+  }
+  return `${out}tail\n`;
+}
+
+// Every character that opens, closes or re-contexts a block (and the table facts the
+// TABLE-DELIM mirrors read), plus plain prose characters so the bounded path is genuinely
+// represented in the census.
 // ⚠️ The four NON-ASCII whitespace entries are load-bearing, not padding: `delimiterLine`'s
 // `\s` accepts NBSP / U+3000 / `\f` / `\v` while lezer's `skipSpace` — which decides the
 // `line.next ∈ {-,:,|}` gate in front of that regex — advances over charCodes 32/9 only.
 // With `" "` and `"\t"` alone the oracle cannot enumerate any edit that separates the two,
 // so the whole `\s`-vs-`skipSpace` class is invisible to it (measured: the class was found
 // by reading the parser, not by this corpus, 2026-09-06). `isBlankLine` deliberately
-// excludes the same set, so they also exercise BLANK-FLIP's boundary.
+// excludes the same set, so they also exercise the blank-line boundary (a blank line ends a block).
 const ALPHABET = [
   "|",
   "-",
@@ -157,6 +228,30 @@ export interface SingleCharEdit {
   pos: number;
   inserted: string;
   deleted: string;
+}
+
+/** The same edit kinds as `forEachSingleCharEdit`, at the given offsets only (a sample of a
+ *  document too large to enumerate). */
+export function forEachSingleCharEditAt(
+  doc: string,
+  positions: readonly number[],
+  visit: (e: SingleCharEdit) => void
+): void {
+  for (const pos of positions) {
+    for (const ch of ALPHABET) {
+      visit({ after: doc.slice(0, pos) + ch + doc.slice(pos), pos, inserted: ch, deleted: "" });
+    }
+    if (pos >= doc.length) {
+      continue;
+    }
+    const deleted = doc[pos] as string;
+    visit({ after: doc.slice(0, pos) + doc.slice(pos + 1), pos, inserted: "", deleted });
+    for (const ch of ALPHABET) {
+      if (ch !== deleted) {
+        visit({ after: doc.slice(0, pos) + ch + doc.slice(pos + 1), pos, inserted: ch, deleted });
+      }
+    }
+  }
 }
 
 /** Every single-character insert / delete / replace at every offset of `doc`. */

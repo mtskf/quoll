@@ -57,7 +57,7 @@ allowBuilds:
   esbuild: false
   keytar: false
 
-# Four @lezer/markdown 1.8.3 changes, in dist/ (index.js + index.cjs). 1.8.3 fixed
+# Five @lezer/markdown 1.8.3 changes, in dist/ (index.js + index.cjs). 1.8.3 fixed
 # the angle-destination escape and the GFM delimiterLine regex, and the blank line
 # after a bare item's body; those hunks are gone.
 #  - a bare list marker whose line still has whitespace after the one-column
@@ -71,6 +71,12 @@ allowBuilds:
 #    base is no quote marker;
 #  - IndentedCode opens on a line a container opener left whitespace-only
 #    (`>\t\t`), giving a zero-width CodeBlock where CommonMark sees a blank line;
+#  - `FragmentCursor.moveTo` reuses no fragment cut at a change (`openStart`) at
+#    position 0: after a deletion [0, k) that fragment's blocks began at old offset
+#    k, and stock 1.8.3 reused them without their left context (deleting the space
+#    before ` > -\titem` kept an indented CodeBlock where a fresh parse has a
+#    heading), leaving a stale subtree a later re-parse corrects under an unchanged
+#    outer node;
 #  - PERFORMANCE ONLY: inline `HardBreak` measures a space run only from its first
 #    space (quadratic otherwise on a long lazy paragraph indent). Drop this hunk at
 #    any bump once upstream scans linearly; it changes no parse result.
@@ -78,7 +84,10 @@ allowBuilds:
 # bare-marker block in test/markdown/gfm-parser.test.ts (list), and the parse tests
 # in test/webview/cm-lezer-quote-padding.test.ts (not its patched-source literal
 # block) with the quote-padding cases in test/webview/list/cm-list-indent-keymap.test.ts
-# (quote / IndentedCode). Delete this entry, the patch file and the exact pin in
+# (quote / IndentedCode), and test/webview/cm-lezer-fragment-reuse.test.ts with the
+# doc-start regression rows ("a doc-start whitespace deletion leaves no stale
+# subtree …") in test/webview/cm-reparsed-span-consumer-oracle.test.ts
+# (FragmentCursor). Delete this entry, the patch file and the exact pin in
 # package.json only when the last hunk is gone.
 patchedDependencies:
   '@lezer/markdown@1.8.3': patches/@lezer__markdown@1.8.3.patch

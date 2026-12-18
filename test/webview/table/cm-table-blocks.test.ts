@@ -5,7 +5,7 @@ import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import type { BuiltBlock } from "../../../src/webview/cm/structural-blocks.js";
-import { touchesStructuralReparse } from "../../../src/webview/cm/structural-guard.js";
+import { boundedRebuildPlan } from "../../../src/webview/cm/structural-guard.js";
 import { type TableBlock, tableBlockField } from "../../../src/webview/cm/table/table-field.js";
 import { settledMount, settledView } from "../helpers/settled-view.js";
 import { recordsOf } from "../helpers/structural-records.js";
@@ -161,22 +161,23 @@ describe("tableBlockField bounded ≡ fullWalk", () => {
         // Offset chosen to land INSIDE the `prose` paragraph, i.e. OUTSIDE both tables'
         // node ranges. That is what keeps this test on the REUSE half of the bounded update
         // (the sibling below puts the edit's span ON a table to exercise the RE-WALK half
-        // instead) — it is no longer about pipe presence: the narrowed TABLE-DELIM arm is
-        // a per-line SHAPE delta (`tableRowShapeChanged`), not "any `|` on the line", so an
-        // in-cell keystroke that leaves a row's shape unchanged stays on the bounded arm
-        // too. The negative pin below still guards against a regression that would route
-        // this specific edit to the FULL walk.
+        // instead). Since PERF-01 the admission plan keeps every edit on a complete tree
+        // bounded and adds the reparsed span; a prose edit's span is its own paragraph. The
+        // pin below still guards against a regression that would route this specific edit
+        // to the FULL walk.
         const proseAt = doc.indexOf("prose") + 2;
         const tr = view.state.update({ changes: { from: proseAt, insert: "x" } });
-        expect(touchesStructuralReparse(tr)).toBe(false); // this edit really is on the bounded arm
         view.dispatch(tr);
         // A small in-place edit on a complete tree normally keeps the frontier at doc end,
         // which is what makes the bounded update the branch that ran. Under CPU starvation the
         // 20ms reparse budget can elapse before any parse work happens; the field then
         // takes its G2 fallback and full-walks DURING the dispatch, so there is no bounded
         // output to compare and this attempt is abandoned rather than red. An all-starved
-        // run throws.
+        // run throws. The plan is read only after that check: it includes
+        // `frontierIncomplete`, so on a starved attempt it is rightly "full", and asserting it
+        // first would throw before the attempt could be abandoned.
         requireUnstarvedFrontier();
+        expect(boundedRebuildPlan(tr)).not.toBe("full"); // this edit really is on the bounded arm
         // The bounded update's output, pre-self-heal, must equal the full walk.
         expect(blocks(view.state)).toEqual(freshOracle(view.state.doc.toString()));
       },
@@ -199,14 +200,15 @@ describe("tableBlockField bounded ≡ fullWalk", () => {
       mount: (parent) =>
         settledMount({ state: EditorState.create({ doc, extensions: exts() }), parent }, 10_000),
       observe: (view, requireUnstarvedFrontier) => {
-        // End of `intro` — prose, with no table-shape signal (no `|`, no delimiter row, no
-        // cell-count change) for the narrowed TABLE-DELIM arm to fire on, and no other
-        // structural shape either. The negative pin keeps that from drifting into the FULL
-        // arm, where this would compare a full walk against a full walk.
+        // End of `intro` — prose; its reparsed span is the `intro` paragraph alone, so the
+        // table is reached only through the ±1-line expansion. The pin keeps this from
+        // drifting into the FULL arm, where this would compare a full walk against a full
+        // walk.
         const tr = view.state.update({ changes: { from: 5, insert: "X" } });
-        expect(touchesStructuralReparse(tr)).toBe(false);
         view.dispatch(tr);
         requireUnstarvedFrontier();
+        // After the starvation check, as in the sibling above; same `tr`, same snapshot.
+        expect(boundedRebuildPlan(tr)).not.toBe("full");
         expect(blocks(view.state)).toEqual(freshOracle(view.state.doc.toString()));
       },
     });

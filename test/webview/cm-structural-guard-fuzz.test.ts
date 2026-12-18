@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// Chained differential fuzz over every field that imports `requiresFullBoundedRebuild`.
+// Chained differential fuzz over every field that imports `boundedRebuildPlan`.
 // Chains, not one-shot edits: the bug class is a STALE REUSED record, and a record can only
 // go stale by surviving an edit. The evolving state is deliberately NEVER re-settled —
 // `settledState` republishes the language snapshot and sends every field down its
@@ -16,11 +16,10 @@ import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/call
 import { quollFolding } from "../../src/webview/cm/fold/index.js";
 import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
-import { requiresFullBoundedRebuild } from "../../src/webview/cm/structural-guard.js";
+import { boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
 import { tableBlockField } from "../../src/webview/cm/table/table-field.js";
 import { boundedFieldSnapshot } from "./helpers/bounded-field-snapshot.js";
 import { settledState } from "./helpers/settled-state.js";
-import { recordsOf } from "./helpers/structural-records.js";
 import { SHAPE_CORPUS } from "./helpers/table-shape-corpus.js";
 
 const extensions = (): Extension[] => [
@@ -66,15 +65,21 @@ const ALPHABET = [
   "\n",
 ];
 const CHAINS = 160;
+// Census at seed 0x5eed_1234 (2026-12-18): widerSpan 643, descended 186 of 792 compared.
+// The floors sit near a third of that, so a run that loses most edits to starvation stays
+// green, while a collapsed or never-descending span (0) goes red.
+const WIDER_FLOOR = 200;
+const DESCENDED_FLOOR = 60;
 const EDITS_PER_CHAIN = 5;
 
-describe("structural guard — differential fuzz over the real consumers", () => {
+describe("reparsed span — differential fuzz over the real consumers", () => {
   it("keeps every bounded consumer equal to a fresh full build across 800 chained mutations", () => {
     const rng = mulberry32(0x5eed_1234);
     let compared = 0;
     let boundedPath = 0;
     let starved = 0;
-    let inCellBounded = 0;
+    let widerSpan = 0;
+    let descended = 0;
     const failures: string[] = [];
 
     for (let chain = 0; chain < CHAINS && failures.length === 0; chain++) {
@@ -98,25 +103,8 @@ describe("structural guard — differential fuzz over the real consumers", () =>
 
         const tr = state.update({ changes });
         const next = tr.state;
-        const bounded = !requiresFullBoundedRebuild(tr);
-        // ⚠️ "the edited line holds a `|`" is NOT the class this narrowing recovers — a
-        // pipe in prose or in a code fence satisfies it and would satisfy it under the OLD
-        // arm too (Codex rev.2, Confidence 94). Ask the table field itself whether the edit
-        // landed inside a real `Table` node.
-        const inTable = recordsOf(state.field(tableBlockField).records).some(
-          (r) => pos >= r.from && pos <= r.to
-        );
-        // ⚠️ "inside a `Table` node" alone is NOT enough either: a table's trailing
-        // overshoot line carries no pipe, and such an edit takes the bounded path under the
-        // OLD presence arm too (measured: `inCellBounded` reached 23 with the arm reverted
-        // to `oldSlice.includes("|") || newSlice.includes("|")`, clearing the old `> 20`
-        // threshold). Require the EDITED LINE to carry a `|` as well — that is the exact
-        // class the old arm fired on unconditionally, so it measures 0 under it.
-        const oldLineText = state.doc.lineAt(Math.min(pos, state.doc.length)).text;
-        const newLineText = next.doc.lineAt(Math.min(pos, next.doc.length)).text;
-        if (bounded && inTable && (oldLineText.includes("|") || newLineText.includes("|"))) {
-          inCellBounded++; // the class the narrowing recovers
-        }
+        const plan = boundedRebuildPlan(tr);
+        const bounded = plan !== "full";
 
         if (!syntaxTreeAvailable(next, next.doc.length)) {
           starved++;
@@ -124,8 +112,21 @@ describe("structural guard — differential fuzz over the real consumers", () =>
           continue;
         }
         compared++;
-        if (bounded) {
+        if (plan !== "full") {
           boundedPath++;
+          // The span is more than the changed lines: the walk took in the rest of an own
+          // block or a block the reparse re-shaped. A span collapsed to the changed lines
+          // would leave this at 0.
+          const changedFrom = next.doc.lineAt(Math.min(changes.from, next.doc.length)).from;
+          const changedTo = next.doc.lineAt(
+            Math.min(changes.from + changes.insert.length, next.doc.length)
+          ).to;
+          if (plan.reparsed.from < changedFrom || plan.reparsed.to > changedTo) {
+            widerSpan++;
+          }
+          if (plan.descended) {
+            descended++;
+          }
         }
 
         const oracle = settledState(
@@ -150,21 +151,19 @@ describe("structural guard — differential fuzz over the real consumers", () =>
     }
 
     console.log(
-      `fuzz census: compared=${compared} bounded=${boundedPath} inCellBounded=${inCellBounded} starved=${starved}`
+      `fuzz census: compared=${compared} bounded=${boundedPath} widerSpan=${widerSpan} descended=${descended} starved=${starved}`
     );
     expect(failures).toEqual([]);
     expect(compared).toBeGreaterThan(400);
     expect(boundedPath).toBeGreaterThan(50);
-    // TARGETED non-vacuity: `bounded > 50` alone is satisfied by any pipe-free prose edit
-    // and would hold for the OLD presence arm too, so it says nothing about this change.
-    // An edit on a `|`-bearing line INSIDE a table taking the bounded path is possible ONLY
-    // under the narrowed arm (Codex finding 4). Measured across six seeds
-    // (0x5eed1234 / 1 / 2 / 3 / 999 / 424242, 2026-09-06): 77 / 96 / 94 / 95 / 79 / 81
-    // under the shipped arm and 0 at EVERY seed with the arm reverted to the pre-PR
-    // `oldSlice.includes("|") || newSlice.includes("|")` — under which this assertion reds.
-    // The threshold sits below the lowest shipped reading so seed noise cannot red it, and
-    // far above the 0 the old arm gives.
-    expect(inCellBounded).toBeGreaterThan(50);
+    // TARGETED non-vacuity. On a complete snapshot `boundedRebuildPlan` keeps every edit
+    // bounded, so `bounded > 50` holds for any span, a too-narrow one included. These two
+    // floors pin that the run exercises what the span adds: spans wider than the changed
+    // lines (0 if the span collapsed to them) and spans narrowed inside an unchanged
+    // container (0 if `narrowedReparsedSpan` never descends). Floors sit well below the
+    // seed's reading (logged in the census line above).
+    expect(widerSpan).toBeGreaterThan(WIDER_FLOOR);
+    expect(descended).toBeGreaterThan(DESCENDED_FLOOR);
     expect(starved).toBeLessThan(compared / 4);
   }, 300_000);
 });

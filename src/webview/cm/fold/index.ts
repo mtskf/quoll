@@ -93,7 +93,7 @@ import { quollSyntaxExclusionZones } from "../decorations/orchestrator.js";
 import { pointInExclusionZone } from "../decorations/shared.js";
 import { isRenderableListItem } from "../list/list-geometry.js";
 import { buildSortedRangeSet } from "../sorted-range-set.js";
-import { expandToEnclosingBlock, requiresFullBoundedRebuild } from "../structural-guard.js";
+import { boundedRebuildPlan, expandChangedBlocks } from "../structural-guard.js";
 import { containWidgetRender } from "../widget-base.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -338,9 +338,11 @@ type FoldGutterFieldSpec =
 
 /** The three gutter line-class fields (`headingFoldGutterLineClass`,
  *  `listFoldGutterLineClass`, `headingRhythmFoldGutterLineClass`) share one shape:
- *  a `RangeSet<GutterMarker>` built by a full walk, bounded-recomputed on the
- *  keystroke path, and rebuilt on structural reparse, frontier rejection by
- *  `frontierIncomplete`, or async background parse. They differ ONLY in (a) the
+ *  a `RangeSet<GutterMarker>` built by a full walk, bounded-recomputed on docChanged with
+ *  the plan's reparsed span added to the window (the blank-run expansion is skipped when
+ *  the plan `descended`), and fully rebuilt on a facet flip, a `boundedRebuildPlan` verdict
+ *  of "full" (the frontier moved, or a non-local edit on a partial snapshot), or an async
+ *  parse publication. They differ ONLY in (a) the
  *  per-field eligibility walk (`collect`) and (b) whether they read the `quollSyntaxExclusionZones` facet
  *  (`zoneAware`): the H1–H3 row-scale field is NOT zone-aware (its eligibility never
  *  depends on frontmatter/callout zones), while the list + rhythm fields are (a zone
@@ -388,19 +390,26 @@ function defineFoldGutterLineClass(spec: FoldGutterFieldSpec): StateField<RangeS
     ]);
 
   // Changed-range bounded recompute for the keystroke path: map the prior marker
-  // set through the change, then re-walk ONLY the enclosing block of each changed
-  // range and splice the fresh marks back in. `filter: () => false` drops exactly the
+  // set through the change, then re-walk ONLY the plan's reparsed span plus — unless the
+  // span descended into an unchanged container — the enclosing block of each changed
+  // range, and splice the fresh marks back in. `filter: () => false` drops exactly the
   // stale marks each `collect` re-emits inside the interval; markers outside every
   // interval are position-mapped and retained untouched. Per-collect soundness (the
   // list straddle clamp, the heading up-walk that guarantees a marker line lands in
   // its own interval) is argued at each `collect*` function.
-  const recompute = (prev: RangeSet<GutterMarker>, tr: Transaction): RangeSet<GutterMarker> => {
+  const recompute = (
+    prev: RangeSet<GutterMarker>,
+    tr: Transaction,
+    plan: { reparsed: Interval; descended: boolean }
+  ): RangeSet<GutterMarker> => {
     const state = tr.state;
-    const publishedEnd = syntaxTree(state).length;
-    const raw: Interval[] = [];
-    tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
-      raw.push(expandToEnclosingBlock(state, fromB, toB, publishedEnd));
-    });
+    const raw: Interval[] = [plan.reparsed];
+    // On a descent the narrowed span already holds every changed line and the deepest
+    // re-parsed children; the blank-run expansion stops only at ASCII-blank lines, so in a
+    // lazy blockquote or a tight list it would re-cover the whole container.
+    if (!plan.descended) {
+      raw.push(...expandChangedBlocks(tr, syntaxTree(state).length));
+    }
     let result = prev.map(tr.changes);
     for (const iv of mergeIntervals(raw)) {
       const add = collectMarks(state, iv.from, iv.to).map((m) => m.marker.range(m.from));
@@ -421,15 +430,20 @@ function defineFoldGutterLineClass(spec: FoldGutterFieldSpec): StateField<RangeS
         );
       if (tr.docChanged) {
         // A facet flip can change eligibility outside the changed range (zone-aware
-        // fields only). A structural reparse can reshape boundaries outside that range.
-        // When the legacy completeness check reports an incomplete frontier,
-        // `frontierIncomplete` rejects a published end that differs from the mapped
-        // old end, since an advance can reveal nodes and a regression can drop them.
-        // Each case requires a full rebuild. Otherwise the walk covers the changed blocks.
-        if (facetChanged || requiresFullBoundedRebuild(tr)) {
+        // fields only) and requires a full rebuild. `boundedRebuildPlan` sends a published
+        // end that moved other than by mapping (an advance can reveal nodes, a regression
+        // can drop them) and a non-local edit on a partial snapshot to full. Otherwise the
+        // walk covers the reparsed span (and, when it did not descend, the changed blocks),
+        // so a structural reparse that re-shapes a block outside the changed run is
+        // re-walked.
+        if (facetChanged) {
           return build(tr.state);
         }
-        return recompute(value, tr);
+        const plan = boundedRebuildPlan(tr);
+        if (plan === "full") {
+          return build(tr.state);
+        }
+        return recompute(value, tr, plan);
       }
       // Non-docChanged: lang-markdown's async background parse arrives as a tree-identity
       // change, and (zone-aware only) a zone contributor can flip on a selection-only
@@ -449,11 +463,13 @@ function defineFoldGutterLineClass(spec: FoldGutterFieldSpec): StateField<RangeS
  *  path (docChanged, frontier complete or only mapped) it recomputes ONLY the changed blocks
  *  instead of re-walking the whole syntax tree, mirroring image-field.ts. Full-rebuild
  *  fallbacks preserve correctness. On docChanged, the shared admission test
- *  `requiresFullBoundedRebuild` (../structural-guard.js) checks the frontier and whether a
- *  structural reparse can reshape a block boundary outside the changed run — an unclosed
- *  fence / `<script>` swallowing a far heading, a `<!DOCTYPE …>` terminator, a `#`-ATX
- *  interrupt (see the guard's doc) — where the bounded window would strand such a
- *  heading's marker. Off that path, lang-markdown parses asynchronously, so a later
+ *  `boundedRebuildPlan` (../structural-guard.js) checks the frontier and returns the
+ *  reparsed span — the blocks a structural reparse re-shaped outside the changed run (an
+ *  unclosed fence / `<script>` swallowing a far heading, a `<!DOCTYPE …>` terminator, a
+ *  `#`-ATX interrupt) — which the walk re-covers, so such a heading's marker is never
+ *  stranded. When the span descends into an unchanged container, the edit lies inside that
+ *  one top-level container, so no top-level heading changes, and a heading inside it that
+ *  the reparse touched lies in a re-parsed child, inside the span. Off that path, lang-markdown parses asynchronously, so a later
  *  background-parse publication arrives as a NON-docChanged transaction whose tree
  *  identity differs — re-tagging once the real heading nodes land. Eligibility walk:
  *  collectHeadingMarks. Exported for the heading-detection contract test. */
@@ -498,9 +514,15 @@ const LIST_FOLD_GUTTER_MARKER = new ListFoldGutterMarker();
  *  flip that item's eligibility (isRenderableListItem reads only its OWN ListMark +
  *  first content node, never a later continuation), so its prior mark is already
  *  correct and stays untouched. Any edit that COULD flip a far item's renderability
- *  either trips `touchesStructuralReparse` (a full rebuild — including the TABLE-DELIM
- *  arm for a GFM table delimiter row completing/breaking outside this window) or
- *  falls inside the marker's own `expandToEnclosingBlock` run. Headings never
+ *  re-parses the block holding it, which then lies inside the reparsed span
+ *  `boundedRebuildPlan` adds to the window (including a GFM table delimiter row
+ *  completing/breaking outside this window), or falls inside the marker's own
+ *  `expandToEnclosingBlock` run. The span is line-aligned at the start of the outermost
+ *  re-parsed block, so that block's ListMark lines are inside it and the clamp never drops
+ *  them. When the span is NARROWED inside an unchanged container (`descended`; no
+ *  blank-run expansion then), the clamp drops a straddling ancestor ListItem whose marker
+ *  line is above the span; that is safe for the same reason: its mark depends only on its
+ *  marker line, which the descent rule keeps untouched, and its extent is unchanged. Headings never
  *  straddle a blank line (ATX is one line;
  *  Setext is a contiguous title+underline run), so collectHeadingMarks needs no clamp.
  *  In the full build (rangeFrom = 0) the clamp never fires. Doc order → sorted by
@@ -563,10 +585,11 @@ function collectListMarks(
  *  (zone-aware). On the keystroke path (docChanged, frontier complete or only mapped, no facet
  *  flip) it recomputes ONLY the changed blocks instead of re-walking the whole syntax
  *  tree, mirroring headingFoldGutterLineClass. Full-rebuild fallbacks preserve
- *  correctness. On docChanged, the shared admission test `requiresFullBoundedRebuild`
- *  (../structural-guard.js) checks the frontier and whether a structural reparse can
- *  reshape a block boundary outside the changed run, where the bounded window would
- *  strand a marker. A `quollSyntaxExclusionZones` facet flip also forces a rebuild because a
+ *  correctness. On docChanged, the shared admission test `boundedRebuildPlan`
+ *  (../structural-guard.js) checks the frontier and returns the reparsed span — the blocks
+ *  a structural reparse re-shaped outside the changed run, narrowed to the re-parsed
+ *  children of an unchanged container on a complete snapshot — which the walk re-covers
+ *  so no marker is stranded. A `quollSyntaxExclusionZones` facet flip also forces a rebuild because a
  *  zone boundary shift can re-include / exclude list items outside the changed range. Off
  *  that path, lang-markdown parses asynchronously, so a later background-parse publication
  *  arrives as a NON-docChanged transaction whose tree identity differs — re-tagging
@@ -623,7 +646,10 @@ const HEADING_RHYTHM_GUTTER_MARKER: Record<HeadingRhythmLevel, HeadingRhythmFold
  *  keystroke (PERF.md: that cost is materialisation, not node descent). No straddle clamp
  *  (unlike collectListMarks): a heading never spans a blank line — ATX is one line,
  *  Setext is a contiguous title+underline run — so expandToEnclosingBlock's up-walk
- *  always puts the marker line at/after rangeFrom. Doc order → sorted by from. */
+ *  always puts the marker line at/after rangeFrom. When the span descended into an unchanged
+ *  container there is no up-walk, and none is needed: the edit lies inside one unchanged
+ *  top-level container, so no top-level (rhythm-eligible) heading record can change. Doc
+ *  order → sorted by from. */
 function collectHeadingRhythmMarks(
   state: EditorState,
   zones: readonly { from: number; to: number }[],
@@ -667,9 +693,9 @@ function collectHeadingRhythmMarks(
  *  ONLY the changed blocks instead of re-walking the whole syntax tree, mirroring
  *  headingFoldGutterLineClass and listFoldGutterLineClass. Full-rebuild fallbacks
  *  preserve correctness. On docChanged, the shared admission test
- *  `requiresFullBoundedRebuild` (../structural-guard.js) checks the frontier and whether a
- *  structural reparse can reshape a block boundary outside the changed run, where the
- *  bounded window would strand a marker. A `quollSyntaxExclusionZones` facet flip also
+ *  `boundedRebuildPlan` (../structural-guard.js) checks the frontier and returns the
+ *  reparsed span — the blocks a structural reparse re-shaped outside the changed run —
+ *  which the walk re-covers so no marker is stranded. A `quollSyntaxExclusionZones` facet flip also
  *  forces a rebuild because a zone boundary shift can re-include / exclude headings
  *  outside the changed range. Off that path, lang-markdown parses asynchronously, so a later
  *  background-parse publication arrives as a NON-docChanged transaction whose tree

@@ -10,7 +10,7 @@ import type { DecorationSet, WidgetType } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { leadingFrontmatterEnd } from "../../src/webview/cm/frontmatter/detect.js";
 import { imageBlockField } from "../../src/webview/cm/image/index.js";
-import { touchesStructuralReparse } from "../../src/webview/cm/structural-guard.js";
+import { boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
 import { settledState } from "./helpers/settled-state.js";
 import { settledMount } from "./helpers/settled-view.js";
 import { withUnstarvedFrontier } from "./helpers/unstarved-frontier.js";
@@ -435,22 +435,18 @@ describe("imageBlockField bounded ≡ full", () => {
     it(c.name, () => checkEquivalence(c.initial, c.edits, c.oracleSlots));
   }
 
-  // The guard's breadth (structural-guard.ts) routes many of the rows above to the FULL arm
-  // — a newline delta or a blank-line flip is enough. That is sound, and those rows keep
-  // their value as full-vs-oracle checks, but it thins out the ones that still reach
-  // the bounded update through the docChanged arm. Pin the two below so a widened guard or a
-  // re-fixtured row cannot quietly leave this file blind to a bounded regression.
+  // Since PERF-01 the structural rows above also take the bounded arm, with the reparsed
+  // span in the window (structural-guard.ts `boundedRebuildPlan`). Pin the two below anyway
+  // so a narrowed admission or a re-fixtured row cannot quietly leave this file blind to a
+  // bounded regression.
   //
   // NOT a claim that these are the only rows off the full arm: the selection-driven rows
   // further down take the SELECTION (reveal) arm, which this guard does not touch. This pins two; it does not census the file.
   //
   // The G3 rows are deliberately NOT here: their edit moves `leadingFrontmatterEnd`, so the
   // field returns from the frontmatter arm ABOVE this condition and never consults it —
-  // whatever the structural verdict happens to be. It is not uniformly false either: the
-  // rows that open or close a `---` fence cross a newline delta or start their slice with a
-  // container marker, so they read `true`; only the row that shifts a frontmatter VALUE's
-  // length is structurally inert. Pinning either verdict here would say nothing about which
-  // arm the field takes.
+  // whatever the admission plan happens to say, so pinning it there would say nothing about
+  // which arm the field takes.
   it("these docChanged cases still reach the bounded arm", () => {
     const boundedRows = [
       { doc: "plain text\n", change: { from: 0, to: 10, insert: IMG } },
@@ -460,9 +456,9 @@ describe("imageBlockField bounded ≡ full", () => {
       const state = settledState(EditorState.create({ doc: r.doc, extensions: exts() }));
       const tr = state.update({ changes: r.change });
       // Both halves matter: the frontmatter arm must not fire (or the row never reaches the
-      // structural condition), and the structural condition must be false (or it full-walks).
+      // admission plan), and the plan must be bounded (or it full-walks).
       expect(leadingFrontmatterEnd(tr.startState)).toBe(leadingFrontmatterEnd(tr.state));
-      expect(touchesStructuralReparse(tr)).toBe(false);
+      expect(boundedRebuildPlan(tr)).not.toBe("full");
     }
   });
 

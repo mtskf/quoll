@@ -11,7 +11,7 @@ import {
 import { calloutMarkerConcealField } from "../../../src/webview/cm/decorations/callout-marker-conceal.js";
 import { quollSyntaxReveal } from "../../../src/webview/cm/decorations/index.js";
 import { quollSyntaxExclusionZones } from "../../../src/webview/cm/decorations/orchestrator.js";
-import { touchesStructuralReparse } from "../../../src/webview/cm/structural-guard.js";
+import { boundedRebuildPlan } from "../../../src/webview/cm/structural-guard.js";
 import { fullTree } from "../helpers/full-tree.js";
 import { settledState } from "../helpers/settled-state.js";
 import { settledMount } from "../helpers/settled-view.js";
@@ -347,10 +347,9 @@ describe("calloutMarkerConcealField — bounded recompute ≡ full recompute", (
           view.dispatch(e as never);
           // Anti-masking (Codex Conf 92): the frontier must be COMPLETE on THIS dispatch.
           // syntaxTreeAvailable reads the parse CONTEXT's `isDone` — the predicate the
-          // field's docChanged arm ORs with `touchesStructuralReparse` to choose between
+          // field's docChanged arm reads (through `boundedRebuildPlan`) to choose between
           // computeBoundedRecords and its G2 buildFull fallback. A true therefore rules out
-          // the STARVED-frontier full walk; it does NOT rule out the structural-reparse one,
-          // which the fence-above-callout case below deliberately takes. A false means the
+          // the STARVED-frontier full walk. A false means the
           // frontier was starved and the field self-healed, which is not a defect: the
           // attempt is abandoned rather than comparing a full walk to a full walk. Nothing
           // may settle the view here either — a settle would republish the snapshot and
@@ -401,9 +400,9 @@ describe("calloutMarkerConcealField — bounded recompute ≡ full recompute", (
 
   // `> [!NOTE]` is 9 bytes. One edit per case so the oracle compares the state with
   // the title present (typing) and the state with it gone (deleting). Both edits touch
-  // a `>` line, which `touchesStructuralReparse` treats as structural, so they pin the
-  // full-rebuild arm's title-span transitions, NOT computeBoundedRecords (the rigid
-  // shift case below is the bounded one).
+  // a `>` line. Before PERF-01 that sent them to the full-rebuild arm; now they take
+  // computeBoundedRecords with the callout's Blockquote in the reparsed span, so they pin
+  // the bounded arm's title-span transitions.
   it("type a title onto an untitled marker line (whole-row span → title span)", () => {
     checkEquivalence(`${CALLOUT}\n\nafter`, [{ changes: { from: 9, insert: " Title" } }]);
   });
@@ -415,9 +414,9 @@ describe("calloutMarkerConcealField — bounded recompute ≡ full recompute", (
   it("an edit above an indented titled callout shifts its marker span rigidly", () => {
     const doc = "para\n\n  > [!NOTE] Title\n  > body";
     const edit = { changes: { from: 0, insert: "more " } };
-    // Non-vacuity: this edit is NOT structural, and checkEquivalence rules out a
-    // starved frontier, so the live field takes computeBoundedRecords' rigid-shift arm.
-    expect(touchesStructuralReparse(stateFor(doc, 0).update(edit))).toBe(false);
+    // Non-vacuity: the plan is bounded, and checkEquivalence rules out a starved
+    // frontier, so the live field takes computeBoundedRecords' rigid-shift arm.
+    expect(boundedRebuildPlan(stateFor(doc, 0).update(edit))).not.toBe("full");
     checkEquivalence(doc, [edit]);
   });
 
@@ -493,10 +492,10 @@ describe("calloutMarkerConcealField — bounded recompute ≡ full recompute", (
   // unclosed ``` fence in a paragraph ABOVE the callout turns the whole remainder of
   // the document into a code block, so the callout below is no longer a Blockquote —
   // its record must VANISH. The edit is confined to the intro paragraph, so the
-  // changed-range bounded window never reaches the callout; without the
-  // touchesStructuralReparse full-rebuild fallback the field would strand the stale
-  // record (RED against the unguarded field, GREEN once the guard forces a full
-  // rebuild — the fence insert matches the shared STRUCTURAL regex, so the guard fires).
+  // changed-range bounded window never reaches the callout; without the reparsed span
+  // (the new FencedCode, which covers the callout's lines) the field would strand the
+  // stale record (RED against an unguarded field, GREEN once `boundedRebuildPlan` adds the
+  // span to the window).
   it("fence-above-callout: an unclosed fence in a paragraph above the callout drops the record", () => {
     checkEquivalence(`intro\n\n${CALLOUT}`, [{ changes: { from: 0, insert: "```\n" } }]);
   });

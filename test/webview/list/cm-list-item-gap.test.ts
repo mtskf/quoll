@@ -125,8 +125,8 @@ describe("fold gutter lock-step (uniform gap)", () => {
     expect(before.content).toEqual([true, true]);
     expect(before.gutterCount).toBe(2);
 
-    // Delete the blank line (a NEWLINE-DELTA structural edit → full rebuild on
-    // both sides), collapsing the pair into a tight boundary. Under the uniform
+    // Delete the blank line (the reparsed span covers the whole list, so the
+    // bounded path recomputes every item), collapsing the pair into a tight boundary. Under the uniform
     // gap the tagging does NOT change — both items stay tagged — but the
     // bounded-recompute must still keep content + gutter counts consistent.
     const blankLine = view.state.doc.line(2);

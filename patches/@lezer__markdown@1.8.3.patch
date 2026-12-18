@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 5b8b87c..c1df6f5 100644
+index 5b8b87c9ee9f464f01857175bdbf296a63263459..ee38135e1da9d727207521d9b8391dcded46fbf9 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -262,8 +262,11 @@ const DefaultSkipMarkup = {
@@ -75,8 +75,20 @@ index 5b8b87c..c1df6f5 100644
          if (next == 92 /* '\\' */ && cx.char(start + 1) == 10 /* '\n' */)
              return cx.append(elt(Type.HardBreak, start, start + 2));
          if (next == 32) {
+@@ -1915,7 +1926,10 @@ class FragmentCursor {
+     moveTo(pos, lineStart) {
+         while (this.fragment && this.fragment.to <= pos)
+             this.nextFragment();
+-        if (!this.fragment || this.fragment.from > (pos ? pos - 1 : 0))
++        // At 0, never reuse a fragment cut at a change (`openStart`): after a deletion [0, k)
++        // its blocks began at old offset k and would be reused without that left context.
++        // Drop once upstream ships an equivalent fix (Quoll patch).
++        if (!this.fragment || this.fragment.from > (pos ? pos - 1 : 0) || (!pos && this.fragment.openStart))
+             return false;
+         if (this.fragmentEnd < 0)
+             this.fragmentEnd = this.fragment.openEnd
 diff --git a/dist/index.js b/dist/index.js
-index 4321196..a714eb5 100644
+index 43211968c960a31ca710f2afbe7772343d855572..9360e808bbad4f1e5ce57431df87e80e4a9a9375 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -260,8 +260,11 @@ const DefaultSkipMarkup = {
@@ -152,3 +164,15 @@ index 4321196..a714eb5 100644
          if (next == 92 /* '\\' */ && cx.char(start + 1) == 10 /* '\n' */)
              return cx.append(elt(Type.HardBreak, start, start + 2));
          if (next == 32) {
+@@ -1913,7 +1924,10 @@ class FragmentCursor {
+     moveTo(pos, lineStart) {
+         while (this.fragment && this.fragment.to <= pos)
+             this.nextFragment();
+-        if (!this.fragment || this.fragment.from > (pos ? pos - 1 : 0))
++        // At 0, never reuse a fragment cut at a change (`openStart`): after a deletion [0, k)
++        // its blocks began at old offset k and would be reused without that left context.
++        // Drop once upstream ships an equivalent fix (Quoll patch).
++        if (!this.fragment || this.fragment.from > (pos ? pos - 1 : 0) || (!pos && this.fragment.openStart))
+             return false;
+         if (this.fragmentEnd < 0)
+             this.fragmentEnd = this.fragment.openEnd

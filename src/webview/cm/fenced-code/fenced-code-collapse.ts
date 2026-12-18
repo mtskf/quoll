@@ -209,12 +209,12 @@ function computeExtendedSpan(tr: Transaction): Interval[] {
 //
 // The frontier gate (a parse that advanced can reveal nodes outside the span, one that
 // regressed drops nodes the records still hold) is the shared `frontierIncomplete`,
-// but the structural-reparse half of `requiresFullBoundedRebuild` is deliberately NOT part
-// of this condition, the way it is in the other bounded fields: `touchesStructural` /
-// `topLevelBoundaryRisk` above already return "full" before the gate is reached. That guard
-// is narrower than the shared predicate on purpose — this field's hot path is editing INSIDE
-// a code fence, where a `#` comment or a `___` line must stay bounded; ../structural-guard.ts's
-// header owns that rationale.
+// but the shared `boundedRebuildPlan` (the other bounded fields' admission test, which adds
+// the reparsed top-level block span) is deliberately NOT used here: `touchesStructural` /
+// `topLevelBoundaryRisk` above already return "full" before the gate is reached. This field
+// keeps its own line-regex guard, narrowed to fence grouping on purpose — its hot path is
+// editing INSIDE a code fence, where a `#` comment or a `___` line must stay bounded.
+// Adopting the reparsed span here is a separate follow-up (PERF-01 left it out of scope).
 //
 // A frontmatter boundary move flips the geometry's `fmEnd` gate for a fence arbitrarily far
 // away without touching its bytes (image-field.ts G3). `fmEnd` is the closer line's `.to`, so
