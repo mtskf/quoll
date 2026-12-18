@@ -24,6 +24,7 @@ import type { SurfaceClaim } from "./surface-memory.js";
  *  provably clean — either it was already clean, or it was dirty and the save
  *  succeeded and it is no longer dirty. Any other dirty state means the close
  *  would revert the shared working copy, so refuse (degrade to both-open). */
+// Exported for tests.
 export function shouldCloseSourceTab(state: {
   hasSourceTab: boolean;
   wasDirty: boolean;

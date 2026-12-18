@@ -40,8 +40,8 @@ function eitherClient(expand: boolean): Command {
     (view.state.selection.ranges.length > 1 && fold(view)) || fenced(view) || quote(view);
 }
 
-export const collapseLongBlockAtCaret: Command = eitherClient(false);
-export const expandLongBlockAtCaret: Command = eitherClient(true);
+const collapseLongBlockAtCaret: Command = eitherClient(false);
+const expandLongBlockAtCaret: Command = eitherClient(true);
 
 export const quollCollapseKeymap = Prec.high(
   keymap.of([

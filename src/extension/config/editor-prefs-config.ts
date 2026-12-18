@@ -11,8 +11,9 @@ import {
 } from "../../shared/protocol.js";
 import type { EditorPrefs } from "../session/document-message.js";
 
-export const EDITOR_PREF_KEYS = Object.keys(EDITOR_PREF_ENUMS) as EditorPrefKey[];
+const EDITOR_PREF_KEYS = Object.keys(EDITOR_PREF_ENUMS) as EditorPrefKey[];
 
+// Exported for tests.
 export function readEditorPref(
   key: EditorPrefKey,
   get: (key: string, def: string) => string

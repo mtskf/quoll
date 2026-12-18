@@ -61,6 +61,7 @@ import type {
 // pinned by nothing: rewording this literal left the whole suite green (measured).
 // `host-session-core.test.ts` now asserts the shared phrase against this constant
 // instead of restating it.
+// Exported for tests.
 export const RESYNC_FAILURE_MESSAGE =
   "Quoll could not update the editor view. If you have unsaved changes they may not have been saved — reload the window (Developer: Reload Window).";
 

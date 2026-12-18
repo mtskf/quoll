@@ -22,7 +22,7 @@ import type { BuildContext } from "./types.js";
 /** CSS class applied to REVEAL (dim) decorations. The styles.css
  *  `.quoll-syntax-reveal` rule is the consumer; renaming requires
  *  updating both this const and the CSS in lockstep. */
-export const REVEAL_CLASS = "quoll-syntax-reveal";
+const REVEAL_CLASS = "quoll-syntax-reveal";
 
 /** Shared `Decoration.mark` instance used by every provider for the REVEAL
  *  (dim) state. Decoration specs are interned by CodeMirror — sharing one

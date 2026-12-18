@@ -138,6 +138,7 @@ export function headingSlugs(state: EditorState, tree: Tree): string[] {
  *  Only sees what `tree` covers — a partial tree cannot report a heading below
  *  its end. Callers that must not miss one pass a complete tree; see
  *  `resolveLinkTarget`'s `reach`. */
+// Exported for tests.
 export function findHeadingBySlug(state: EditorState, tree: Tree, slug: string): number | null {
   if (slug === "") {
     return null;

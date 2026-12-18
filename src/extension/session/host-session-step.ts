@@ -119,6 +119,7 @@ export interface HostSessionStepDeps {
  *  conservative default arm, which logs and reports the member as NOT applied —
  *  correct for a failure, but a DROP of the deferred side channels for a
  *  landing that actually succeeded. */
+// Exported for tests.
 export function isEditApplied(event: HostSessionEvent): boolean {
   switch (event.type) {
     // Not apply settlements, so none of these deliver a failed-apply verdict.

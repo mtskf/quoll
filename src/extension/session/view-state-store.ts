@@ -15,11 +15,13 @@ import type { Memento } from "vscode";
 
 import { isViewStateWire, type ViewStateWire } from "../../shared/protocol.js";
 
+// Exported for tests.
 export const VIEW_STATE_STORE_KEY = "quoll.viewState.v1";
 
 /** At most this many URIs are kept; the least recently saved is evicted.
  *  Worst case ≈ 100 × 500 folds × ~20 B ≈ 1 MB, rewritten on a debounced
  *  save only. */
+// Exported for tests.
 export const MAX_VIEW_STATE_ENTRIES = 100;
 
 type StoredEntry = { state: ViewStateWire; savedAt: number };

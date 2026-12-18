@@ -17,8 +17,6 @@ import { intersectsAnySelection } from "../decorations/shared.js";
 import { hasLinkAncestor, inlineCodeInterior } from "./inline-code-ref.js";
 import { parseInlineCodeReference } from "./parse-code-reference.js";
 
-export type CodeRefHost = PostMessageHost;
-
 /** Options for {@link tryOpenCodeRefAt}. `deferWhenSelectionIntersects` gates
  *  the mouse path: a real mouse click on an actively-selected/edited reference
  *  defers (returns false) so the click just repositions the caret instead of
@@ -33,10 +31,11 @@ export type CodeRefHost = PostMessageHost;
  *  NOT block those paths. */
 export type TryOpenCodeRefOptions = { deferWhenSelectionIntersects: boolean };
 
+// Exported for tests.
 export function tryOpenCodeRefAt(
   state: EditorState,
   pos: number,
-  host: CodeRefHost,
+  host: PostMessageHost,
   opts: TryOpenCodeRefOptions = { deferWhenSelectionIntersects: true }
 ): boolean {
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 0);
@@ -70,10 +69,11 @@ export function tryOpenCodeRefAt(
   return safePostMessage(host, message, "code-ref-open");
 }
 
+// Exported for tests.
 export function handleCodeRefMouseDown(
   event: MouseEvent,
   view: EditorView,
-  host: CodeRefHost
+  host: PostMessageHost
 ): boolean {
   if (event.button !== 0) {
     return false;
@@ -96,10 +96,11 @@ export function handleCodeRefMouseDown(
  *  double-post. The position is resolved from the click TARGET (the AT user need
  *  not have moved the CM caret into the span), and the selection-defer guard is
  *  off for the same reason the caret command turns it off. */
+// Exported for tests.
 export function handleCodeRefClick(
   event: MouseEvent,
   view: EditorView,
-  host: CodeRefHost
+  host: PostMessageHost
 ): boolean {
   if (event.detail !== 0) {
     return false;
@@ -124,7 +125,7 @@ export function handleCodeRefClick(
   return false;
 }
 
-export function quollCodeRefClickHandler(host: CodeRefHost): Extension {
+export function quollCodeRefClickHandler(host: PostMessageHost): Extension {
   return EditorView.domEventHandlers({
     mousedown(event, view) {
       return handleCodeRefMouseDown(event, view, host);
@@ -148,7 +149,8 @@ export const CODE_REF_OPEN_KEY = "Mod-Enter";
  *  real EditorView. Passes `deferWhenSelectionIntersects: false` — a keyboard
  *  user necessarily has the caret INSIDE the reference, which self-intersects the
  *  span, so the mouse path's editing-defer guard must not apply here. */
-export function openCodeRefAtCaretCommand(host: CodeRefHost): Command {
+// Exported for tests.
+export function openCodeRefAtCaretCommand(host: PostMessageHost): Command {
   return (view) =>
     tryOpenCodeRefAt(view.state, view.state.selection.main.head, host, {
       deferWhenSelectionIntersects: false,
@@ -161,6 +163,6 @@ export function openCodeRefAtCaretCommand(host: CodeRefHost): Command {
  *  pinned by the "quollCodeRefKeymap precedence" suite in
  *  test/webview/cm-code-ref-handlers.test.ts (see that file for the happy-dom
  *  dual-dispatch rationale). */
-export function quollCodeRefKeymap(host: CodeRefHost): Extension {
+export function quollCodeRefKeymap(host: PostMessageHost): Extension {
   return Prec.high(keymap.of([{ key: CODE_REF_OPEN_KEY, run: openCodeRefAtCaretCommand(host) }]));
 }

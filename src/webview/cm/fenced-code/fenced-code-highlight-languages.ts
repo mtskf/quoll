@@ -57,6 +57,7 @@ const YAML = lang(yaml);
 
 // The distinct nested languages -- used as highlight scopes (see the scoped
 // HighlightStyle at the bottom of this module).
+// Exported for tests.
 export const CODE_LANGUAGES: readonly StreamLanguage<unknown>[] = [
   JS,
   TS,
@@ -117,12 +118,14 @@ const PARSERS: Map<string, Parser> = new Map([
 // mode multiplexes with htmlmixed -- extra weight + reintroduces HTML highlighting
 // against the no-lang-html spirit); `markdown` is excluded (nesting Markdown in itself
 // is recursive with little payoff). Both render as plain monospace.
+// Exported for tests.
 export const HIGHLIGHT_UNSUPPORTED: ReadonlySet<string> = new Set(["php", "markdown"]);
 
 // The nested parser for a fenced-code info string, or null when unmapped. Only the
 // first whitespace-delimited token is the language id -- `parseCode` passes the RAW
 // CodeInfo text (verified against @lezer/markdown; it does NOT pre-strip), so the
 // leading-\S* extraction below mirrors @codemirror/lang-markdown's own getCodeParser.
+// Exported for tests.
 export function codeParserFor(info: string): Parser | null {
   const id = /\S*/.exec(info)?.[0]?.toLowerCase() ?? "";
   return (id ? PARSERS.get(id) : undefined) ?? null;
@@ -179,6 +182,7 @@ export const codeHighlightExtension: MarkdownExtension = {
 // option — NOT internal-field mutation). ~17 tiny StyleModules is negligible injected
 // CSS. `codeHighlightStyles` is exported for the leak-guard test (it feeds highlightTree
 // directly, exactly as the runtime treeHighlighter does).
+// Exported for tests.
 export const codeHighlightStyles: readonly HighlightStyle[] = CODE_LANGUAGES.map((l) =>
   HighlightStyle.define(quollCodeHighlightSpec, { scope: l })
 );

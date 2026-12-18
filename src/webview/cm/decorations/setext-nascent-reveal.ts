@@ -54,6 +54,7 @@ import type { DecorationProvider } from "./types.js";
 /** CSS class applied to a de-styled nascent-setext heading node. The
  *  styles.css rule is the consumer; renaming requires updating both this const
  *  and the CSS in lockstep (pinned by styles-contract.test.ts). */
+// Exported for tests.
 export const SETEXT_NASCENT_CLASS = "quoll-setext-nascent-raw";
 
 const SETEXT_NASCENT_MARK = Decoration.mark({ class: SETEXT_NASCENT_CLASS });

@@ -17,6 +17,7 @@ function inRange(n: number): boolean {
   return Number.isInteger(n) && n >= 1 && n <= MAX_CODE_REFERENCE_LINE;
 }
 
+// Exported for tests.
 export function parseCodeReference(
   text: string,
   opts: ParseCodeReferenceOptions

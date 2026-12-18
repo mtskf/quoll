@@ -136,6 +136,7 @@ export function toggleTaskCheckbox(view: EditorView, markerFrom: number): boolea
  *  silent no-op on a real task line whose region has not been parsed yet; the
  *  50 ms budget forces the caret line in and falls back to the partial tree if
  *  the parse cannot reach it. */
+// Exported for tests.
 export function findTaskMarkerOnLine(state: EditorState, pos: number): number | null {
   const line = state.doc.lineAt(pos);
   let markerFrom: number | null = null;
@@ -178,6 +179,7 @@ export function findTaskMarkerOnLine(state: EditorState, pos: number): number | 
  *  cannot provide (see task-checkbox-widget.ts): with the caret on the task
  *  line the source `[ ]` renders as editable text (the widget is suppressed),
  *  and this toggles that source through the normal edit-sync pipeline. */
+// Exported for tests.
 export const toggleTaskCheckboxAtCaret: Command = (view) => {
   const markerFrom = findTaskMarkerOnLine(view.state, view.state.selection.main.head);
   if (markerFrom === null) {
@@ -193,6 +195,7 @@ export const toggleTaskCheckboxAtCaret: Command = (view) => {
  *  `editorTextFocus`-gated bindings do not fire inside a custom-editor webview,
  *  so this binding owns the chord here. The command returns false off a task
  *  line, so `Mod-l` is a pass-through no-op everywhere else. */
+// Exported for tests.
 export const TASK_TOGGLE_KEY = "Mod-l";
 
 /** Prec.high keymap binding TASK_TOGGLE_KEY to the caret toggle command.

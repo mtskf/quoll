@@ -46,6 +46,7 @@ const WEBP_VP8X = [0x56, 0x50, 0x38, 0x58] as const; // "VP8X"
 /** Identify a raster image from its leading magic bytes. Returns null for any
  *  unrecognised / truncated / malformed header. Authoritative — ignores caller
  *  claims. */
+// Exported for tests.
 export function sniffImageKind(bytes: Uint8Array): ImageKind | null {
   if (startsWith(bytes, PNG_SIG)) {
     return "png";

@@ -151,6 +151,7 @@ export const CM_LINE_START_PADDING = "var(--quoll-column-inset-left, 6px)";
 // itself uses it too, so retuning the one :root token moves every inset together.
 // An EditorView.theme (not styles.css) so the single-class `.cm-line` rule beats
 // CM's unlayered baseTheme by cascade order (baseTheme is Prec.lowest-wrapped).
+// Exported for tests.
 export const cmLinePaddingThemeSpec = {
   ".cm-line": {
     paddingLeft: CM_LINE_START_PADDING,
@@ -269,6 +270,7 @@ const QUOTE_INK =
 // Exported so cm-decoration-block-style.test.ts can pin the navy+green token
 // references on the spec OBJECT (same pattern as blockStyleThemeSpec) rather
 // than a brittle source-text regex.
+// Exported for tests.
 export const quollHighlightSpec: TagStyle[] = [
   // Headings: navy-blue structural accent (size/weight already differentiate level).
   {
@@ -409,8 +411,8 @@ export const quollCodeHighlightSpec: TagStyle[] = [
 // spec uses, so "only what is bold/green today is kept" stays structurally in
 // sync (no node-name duplication to drift). Mounted alongside quollHighlighting
 // in editor.ts; pinned by cm-decoration-setext-nascent-render.test.ts.
-export const TOK_STRONG_CLASS = "quoll-tok-strong";
-export const TOK_LINK_CLASS = "quoll-tok-link";
+const TOK_STRONG_CLASS = "quoll-tok-strong";
+const TOK_LINK_CLASS = "quoll-tok-link";
 
 export const quollTokenMarkers = syntaxHighlighting(
   HighlightStyle.define([
@@ -530,6 +532,7 @@ function calloutRuleSet(base: string): Record<string, { "--quoll-callout-accent"
 // Merging into quollTheme (Codex Conf 91) would save one registration line
 // but lose the testable export and mix block-decoration styling into the
 // structural base theme; the single-responsibility split is preferred.
+// Exported for tests.
 export const blockStyleThemeSpec = {
   // Fenced-code panel: theme-aware subtle background, monospace, slightly
   // smaller. Horizontal padding overrides CM's 6px/2px line padding.
@@ -763,6 +766,7 @@ export const quollBlockStyleTheme = EditorView.theme(blockStyleThemeSpec);
 // cm-decoration-bullet-marker-theme.test.ts pins the contract directly
 // (EditorView.theme returns an opaque Extension); real-pixel geometry + per-theme
 // colour are verified in the real editor (happy-dom has no layout).
+// Exported for tests.
 export const bulletMarkerThemeSpec = {
   ".quoll-bullet-marker": {
     // Hide the raw dash/star/plus glyph WITHOUT removing it from layout — the
@@ -836,6 +840,7 @@ export const quollBulletMarkerTheme = EditorView.theme(bulletMarkerThemeSpec);
 // Markdown bytes never change. Exported as a plain spec so
 // cm-decoration-heading-rhythm.test.ts pins the contract (EditorView.theme
 // returns an opaque Extension), like bulletMarkerThemeSpec.
+// Exported for tests.
 export const headingRhythmThemeSpec = {
   ".cm-line.quoll-heading-rhythm-1": {
     paddingTop: "var(--quoll-heading-space-1, 1.2em)",
@@ -871,6 +876,7 @@ export const quollHeadingRhythmTheme = EditorView.theme(headingRhythmThemeSpec);
 // span (Prec.high) nests INSIDE this mark and paints every text run with QUOTE_INK, so a
 // completed item there reads at quote-ink level and its AA contrast is QUOTE_INK's job, not
 // this token's. Pinned by cm-task-completed-content-panel-nesting.test.ts.
+// Exported for tests.
 export const taskCompletedContentThemeSpec = {
   ".quoll-task-completed-content": {
     color: "var(--quoll-completed-ink, var(--vscode-descriptionForeground, inherit))",
@@ -914,6 +920,7 @@ const fencedControlHoverOutline = {
   outlineOffset: "-1px",
 };
 
+// Exported for tests.
 export const copyButtonThemeSpec = {
   // The open fence line is the panel's top row; making it the positioning
   // context lets the absolutely-positioned button pin to the panel top-right.
@@ -1084,6 +1091,7 @@ const concealedGapAnchor = (control: string): string =>
 // keys below make TS infer a UNION of per-key value shapes, each padding the other
 // keys' properties with `?: undefined`, which no longer satisfies StyleSpec's index
 // signature. The annotation states the shape the spec has always had.
+// Exported for tests.
 export const fencedHeaderBarThemeSpec: Record<string, Record<string, string>> = {
   ".cm-line.quoll-fenced-code-open.quoll-fenced-code-has-language": {
     // Self-sufficient positioning context (do NOT rely on copyButtonThemeSpec's).
@@ -1293,6 +1301,7 @@ const collapseBarSeamUnround = {
   borderBottom: "0",
 };
 
+// Exported for tests.
 export const collapseToggleThemeSpec = {
   ".quoll-fenced-collapse-bar": collapseBar,
   // Blockquote bar: the shared bar plus the divider's top spacing. The spacing is
@@ -1400,7 +1409,7 @@ export const quollCollapseToggleTheme = EditorView.theme(collapseToggleThemeSpec
 // baseTheme in CM's cascade, so this reliably retints the panel to the VS Code
 // look while keeping every colour a --vscode-* passthrough (no hard-coded
 // palette). Selectors target the search panel's stable CM class names.
-export const searchPanelThemeSpec = {
+const searchPanelThemeSpec = {
   ".cm-panel.cm-search": {
     padding: "6px 8px",
     backgroundColor: "var(--vscode-editorWidget-background, var(--vscode-editor-background))",

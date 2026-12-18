@@ -104,6 +104,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
  *  via createElementNS per the project's supply-chain default-deny (we don't add
  *  the `lucide` package for one static icon; createElementNS avoids innerHTML, so
  *  no CSP/inline-style concern). Exported so the fold test can assert the path. */
+// Exported for tests.
 export const CHEVRON_DOWN_PATH = "m6 9 6 6 6-6";
 
 /** The chevron marker. The fold gutter is a MOUSE affordance: CodeMirror marks
@@ -113,6 +114,7 @@ export const CHEVRON_DOWN_PATH = "m6 9 6 6 6-6";
  *  quollFoldKeymap (Ctrl-Shift-[ / ]), the real a11y path. CM wires the click→toggle
  *  handler on the gutter element itself, so markerDOM only supplies the glyph.
  *  Exported for the DOM-contract unit test. */
+// Exported for tests.
 export function markerDOM(open: boolean): HTMLElement {
   const el = document.createElement("span");
   el.className = open ? "quoll-fold-marker" : "quoll-fold-marker quoll-fold-marker--folded";
@@ -143,6 +145,7 @@ export function markerDOM(open: boolean): HTMLElement {
  *  `currentColor`. Inlined via createElementNS for the same supply-chain /
  *  CSP reasons as CHEVRON_DOWN_PATH (no `lucide` package for one static icon, no
  *  innerHTML). Exported so the fold-placeholder test can assert the dot geometry. */
+// Exported for tests.
 export const ELLIPSIS_DOT_CX = [5, 12, 19] as const;
 
 /** The INLINE fold placeholder — the marker CM shows IN PLACE of a collapsed
@@ -165,6 +168,7 @@ export const ELLIPSIS_DOT_CX = [5, 12, 19] as const;
  *  as every other widget render, so it needs the same fallback — by hand, and
  *  with its own test, because no structural guard can notice if this wrapper
  *  is ever dropped. */
+// Exported for tests.
 export function foldPlaceholderDOM(view: EditorView, onclick: (event: Event) => void): HTMLElement {
   return containWidgetRender("foldPlaceholder", () => {
     const el = document.createElement("span");
@@ -453,6 +457,7 @@ function defineFoldGutterLineClass(spec: FoldGutterFieldSpec): StateField<RangeS
  *  background-parse publication arrives as a NON-docChanged transaction whose tree
  *  identity differs — re-tagging once the real heading nodes land. Eligibility walk:
  *  collectHeadingMarks. Exported for the heading-detection contract test. */
+// Exported for tests.
 export const headingFoldGutterLineClass = defineFoldGutterLineClass({
   zoneAware: false,
   collect: collectHeadingMarks,
@@ -573,6 +578,7 @@ function collectListMarks(
  *  every docChanged, so a reference check would defeat bounding on every keystroke.
  *  Lock-step / two-predicate paragraphs: see the collectListMarks eligibility gate.
  *  Exported for the marker-detection contract test. */
+// Exported for tests.
 export const listFoldGutterLineClass = defineFoldGutterLineClass({
   collect: collectListMarks,
   zoneAware: true,
@@ -674,6 +680,7 @@ function collectHeadingRhythmMarks(
  *  every docChanged, so a reference check would defeat bounding on every keystroke. The
  *  emitted set is selection- AND viewport-independent. Exported for the heading-detection
  *  contract test. */
+// Exported for tests.
 export const headingRhythmFoldGutterLineClass = defineFoldGutterLineClass({
   collect: collectHeadingRhythmMarks,
   zoneAware: true,
@@ -879,6 +886,7 @@ const quollFoldTheme = EditorView.theme({
  *  discoverability is a separate host-side follow-up). Display-only: each command
  *  mutates only foldState, never the document — byte-identical round-trip. Exported
  *  for the keymap-wiring unit tests. */
+// Exported for tests.
 export const quollFoldKeymap: readonly KeyBinding[] = [
   { key: "Ctrl-Shift-[", mac: "Cmd-Alt-[", run: foldCode },
   { key: "Ctrl-Shift-]", mac: "Cmd-Alt-]", run: unfoldCode },
@@ -889,6 +897,7 @@ export const quollFoldKeymap: readonly KeyBinding[] = [
 /** The mounted keymap extension. `quollFolding()` includes THIS exact value so a
  *  test can assert by reference that the keymap is actually wired (not merely that
  *  the table exists). */
+// Exported for tests.
 export const quollFoldKeymapExtension: Extension = keymap.of(quollFoldKeymap);
 
 // ATX (`# …`) or Setext (`…\n===`) heading node of ANY level 1–6 — the fold-

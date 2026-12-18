@@ -65,6 +65,7 @@ const PROBE_SPACES = 20; // average over many glyphs → robust sub-pixel advanc
  *  what to do with the CSS var. A non-finite or `<= 0` width means "unusable"
  *  (no layout engine / detached / a near-zero `scaleX` blowing the divide up to
  *  Infinity) — retract a stale value, else no-op. */
+// Exported for tests.
 export function nextProseSpacePublish(
   width: number,
   lastPublished: string | null

@@ -20,6 +20,7 @@ import { blockquoteCollapseTarget } from "./blockquote-collapse-state.js";
 import { BlockquoteCollapseToggleWidget } from "./blockquote-collapse-widget.js";
 import type { CalloutType } from "./callout.js";
 
+// Exported for tests.
 export const blockquoteCollapseSpec: LineCollapseSpec<CalloutType | null> = {
   ...blockquoteCollapseTarget,
   makeWidget: ({ key, expanded, hiddenCount, extra }) =>

@@ -177,47 +177,51 @@ type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
 /** Marker classes attached to each line of a fenced-code block. The theme
  *  selectors in cm/theme.ts (`.cm-line.quoll-fenced-code…`) are the
  *  consumers — renaming requires updating both in lockstep. */
-export const FENCED_CODE_CLASS = "quoll-fenced-code";
+const FENCED_CODE_CLASS = "quoll-fenced-code";
+// Exported for tests.
 export const FENCED_CODE_OPEN_CLASS = "quoll-fenced-code-open";
-export const FENCED_CODE_CLOSE_CLASS = "quoll-fenced-code-close";
+const FENCED_CODE_CLOSE_CLASS = "quoll-fenced-code-close";
 /** TRUE outer-boundary classes: the panel's outermost top / bottom edge, decided
  *  from the DOCUMENT MODEL (not rendered siblings), so the external gap can be
  *  styled UNCONDITIONALLY in cm/theme.ts without a viewport-dependent adjacency
  *  `:not(...)` gate. A fenced block only carries these when it is NOT inside a
  *  blockquote, NOT directly below another panel line, and (for `-outer-open`) NOT
  *  the second of two directly-adjacent fenced blocks (they collapse to ONE gap). */
-export const FENCED_CODE_OUTER_OPEN_CLASS = "quoll-fenced-code-outer-open";
-export const FENCED_CODE_OUTER_CLOSE_CLASS = "quoll-fenced-code-outer-close";
+const FENCED_CODE_OUTER_OPEN_CLASS = "quoll-fenced-code-outer-open";
+const FENCED_CODE_OUTER_CLOSE_CLASS = "quoll-fenced-code-outer-close";
 /** Class for a CONCEALED fence row (caret off it → fenced-code-reveal has
  *  replaced its ``` with empty DOM). The theme collapses it to zero height so
  *  no blank padded row remains; the panel edge moves to the adjacent body
  *  line. Consumed by cm/theme.ts `.cm-line.quoll-fenced-code-fence-hidden`. */
+// Exported for tests.
 export const FENCED_CODE_FENCE_HIDDEN_CLASS = "quoll-fenced-code-fence-hidden";
 /** Marks the VISIBLE open line of a WRITABLE fenced block carrying a non-empty
  *  plain language token. The header-bar theme (cm/theme.ts
  *  fencedHeaderBarThemeSpec) reserves top padding + paints the bar only on this
  *  class, so language-less / read-only blocks stay bare. Rides the same
  *  conceal-migrated open line the base -open edge does. */
+// Exported for tests.
 export const FENCED_CODE_HAS_LANGUAGE_CLASS = "quoll-fenced-code-has-language";
 /** Marks the single open fence line of a LANGUAGE-TAGGED BODYLESS block (an empty
  *  ```` ```lang ```` panel) in reading mode. The header-bar theme collapses it to a
  *  compact header-height bar (no reserved code strip); the separate close fence row
  *  collapses to zero — so an empty tagged block reads as just its header, not a tall
  *  empty panel. A bare bodyless block keeps the legacy placeholder panel. */
+// Exported for tests.
 export const FENCED_CODE_HEADER_ONLY_CLASS = "quoll-fenced-code-header-only";
 
 /** Marker classes attached to each line of a blockquote. */
-export const BLOCKQUOTE_CLASS = "quoll-blockquote";
-export const BLOCKQUOTE_OPEN_CLASS = "quoll-blockquote-open";
-export const BLOCKQUOTE_CLOSE_CLASS = "quoll-blockquote-close";
+const BLOCKQUOTE_CLASS = "quoll-blockquote";
+const BLOCKQUOTE_OPEN_CLASS = "quoll-blockquote-open";
+const BLOCKQUOTE_CLOSE_CLASS = "quoll-blockquote-close";
 /** TRUE outer-boundary classes (see the fenced pair above). A blockquote line
  *  carries these only when the node is the OUTERMOST quote (no Blockquote
  *  ancestor): a nested `> >` inner edge sits inside the parent panel and must NOT
  *  punch an external gap through it. Rides the SAME migrated open/close line the
  *  base `-open`/`-close` do (a concealed boundary fence / callout marker moves the
  *  edge inward). */
-export const BLOCKQUOTE_OUTER_OPEN_CLASS = "quoll-blockquote-outer-open";
-export const BLOCKQUOTE_OUTER_CLOSE_CLASS = "quoll-blockquote-outer-close";
+const BLOCKQUOTE_OUTER_OPEN_CLASS = "quoll-blockquote-outer-open";
+const BLOCKQUOTE_OUTER_CLOSE_CLASS = "quoll-blockquote-outer-close";
 
 /** Deepest nesting level that gets its own deeper-tint class. Level 1 (a single
  *  `>`) uses the base BLOCKQUOTE_CLASS fill; levels 2+ add
@@ -225,6 +229,7 @@ export const BLOCKQUOTE_OUTER_CLOSE_CLASS = "quoll-blockquote-outer-close";
  *  deeper fill. Capped here (deeper quotes reuse `-3`) so the CSS set stays
  *  finite and testable — the extra contrast plateaus and `> > > >` quotes are
  *  vanishingly rare. */
+// Exported for tests.
 export const BLOCKQUOTE_MAX_DEPTH = 3;
 
 /** Deeper-tint class for a line carrying `count` leading `>` marks, or `null`
@@ -233,6 +238,7 @@ export const BLOCKQUOTE_MAX_DEPTH = 3;
  *  — so a lazy-continuation line (0 marks, still painted as depth-1 quote) keeps
  *  the base tint, and a `> c` continuation of a deeper quote reads at its own
  *  literal `>` depth, matching what the author typed. */
+// Exported for tests.
 export function blockquoteDepthClass(count: number): string | null {
   if (count < 2) {
     return null;
@@ -277,6 +283,7 @@ type FencedLandmarks = {
  *  when that fence is REVEALED (caret on it) and on the adjacent BODY line when
  *  the fence is concealed; a concealed fence row gets the zero-height hidden
  *  class instead of the panel background, so no blank padded row remains. */
+// Exported for tests.
 export function fencedCodeLineClasses(n: number, L: FencedLandmarks): string[] {
   // Bodyless block (e.g. ```` ```\n``` ````): there is NO body line to host the
   // panel edges. DELIBERATE design decision (Codex #3): keep the legacy
@@ -629,6 +636,7 @@ function buildBlockquoteRuleWithBoundaryInfo(
  *  {@link buildBlockquoteRuleWithBoundaryInfo} for the direct-call consumers
  *  (editor.ts wiring test + block-style tests). See that function for the
  *  edge-migration + concealment-parity contract. */
+// Exported for tests.
 export function buildBlockquoteRule(
   ctx: BuildContext,
   zones: readonly { from: number; to: number }[] = []
@@ -673,6 +681,7 @@ function lineIntersectsBlockquote(ctx: BuildContext, line1based: number): boolea
  *  the SAME block-scoped `fencedCodeBlockRevealed` fenced-code-reveal uses (predicate
  *  parity is load-bearing — keep them identical), so `fencedCodePanel` KEEPS
  *  `selectionSet` in its rebuild triggers. */
+// Exported for tests.
 export function buildFencedCodePanel(
   ctx: BuildContext,
   zones: readonly { from: number; to: number }[] = []
@@ -754,6 +763,7 @@ export function buildFencedCodePanel(
  *  blockquote whose first/last line is a concealable fence re-walks on a caret
  *  move, to migrate its edge). Module-level const (stable identity) so
  *  `view.plugin(blockquoteRule)` resolves in tests. */
+// Exported for tests.
 export const blockquoteRule = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
@@ -800,6 +810,7 @@ export const blockquoteRule = ViewPlugin.fromClass(
  *  the caret). CodeMirror unions this plugin's Decoration.line classes with
  *  blockquoteRule's on a shared `> ```…` ` line, so a nested fence still gets
  *  both. Module-level const so `view.plugin(fencedCodePanel)` resolves in tests. */
+// Exported for tests.
 export const fencedCodePanel = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;

@@ -124,6 +124,7 @@ import { columnAt, isBulletItem, isTaskItem, resolveListItemHang } from "./list-
  *  Returns 0 when the line carries no wrapping `QuoteMark`. Selection-agnostic:
  *  the caller passes 0 when the caret reveals the mark, so hang + reveal stay in
  *  lock-step (the F7-style contract the task-marker fold already keeps). */
+// Exported for tests.
 export function blockquotePrefixCols(
   state: EditorState,
   tree: BuildContext["tree"],
@@ -157,6 +158,7 @@ export function blockquotePrefixCols(
  *  reveal rebuild. A per-doc "has a blockquoted list" pre-check would be
  *  premature (KISS): non-blockquote docs recompute an identical set, harmless
  *  at viewport scale. */
+// Exported for tests.
 export function listHangNeedsRebuild(u: ViewUpdate): boolean {
   return (
     u.docChanged ||
@@ -167,6 +169,7 @@ export function listHangNeedsRebuild(u: ViewUpdate): boolean {
   );
 }
 
+// Exported for tests.
 export function buildListHangIndent(
   ctx: BuildContext,
   zones: readonly { from: number; to: number }[] = []

@@ -78,7 +78,7 @@ export const MAX_LIST_NUMBER = 999_999_999; // @lezer/markdown caps a ListMark a
  *  corrupt Markdown; note `0.` itself is a VALID CommonMark ordered start, so
  *  the reject condition is strictly negative, not `< 1`) and `> MAX` (a
  *  10+-digit run stops being a ListMark). */
-export function orderedShape(number: number, delim: "." | ")"): ListMarkShape | null {
+function orderedShape(number: number, delim: "." | ")"): ListMarkShape | null {
   return number >= 0 && number <= MAX_LIST_NUMBER ? { kind: "ordered", number, delim } : null;
 }
 
@@ -94,6 +94,7 @@ export function parseListMark(text: string): ListMarkShape | null {
   return { kind: "ordered", number, delim: m[2] as "." | ")" };
 }
 
+// Exported for tests.
 export function formatMarker(shape: ListMarkShape): string {
   return shape.kind === "bullet" ? shape.glyph : `${shape.number}${shape.delim}`;
 }
@@ -104,6 +105,7 @@ export function formatMarker(shape: ListMarkShape): string {
  *  markerLen + 1` (the CommonMark implied single-space content indent — the
  *  same convention `list-geometry.ts`'s `ownMarkerWidth` uses for an empty
  *  item's hang). */
+// Exported for tests.
 export function contentColumnOf(state: EditorState, item: SyntaxNode): number {
   const mark = listMarkOf(item);
   if (mark === null) {

@@ -48,6 +48,7 @@ export type ViewStateRestorePlan = {
 const hashCache = new WeakMap<Text, string>();
 
 /** `fnv1aChunks` over the LF text. Memoised per `Text` (immutable). */
+// Exported for tests.
 export function hashDoc(doc: Text): string {
   let hash = hashCache.get(doc);
   if (hash === undefined) {

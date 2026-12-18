@@ -325,6 +325,7 @@ function parseDelimiterRow(line: LineRange): DelimiterRow | null {
  * (C6b) and call `parseTable` directly. Skips ranges where `parseTable`
  * returns `null` (malformed delimiter row, etc.).
  */
+// Exported for tests.
 export function parseAllTables(source: string): Table[] {
   const out: Table[] = [];
   for (const { from, to } of findTableRanges(source)) {

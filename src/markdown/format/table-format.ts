@@ -66,10 +66,7 @@ function formattedLength(table: Table, widths: readonly number[]): number {
   return length;
 }
 
-export function formatTableBlock(
-  table: Table,
-  widths: readonly number[] = columnWidths(table)
-): string {
+function formatTableBlock(table: Table, widths: readonly number[] = columnWidths(table)): string {
   const aligns = tableAlign(table);
   const renderRow = (cells: readonly { raw: string }[], indent: string, ending: string): string =>
     `${indent}| ${widths.map((w, c) => pad(cells[c]?.raw ?? "", w, aligns[c])).join(" | ")} |${ending}`;

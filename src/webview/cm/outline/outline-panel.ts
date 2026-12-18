@@ -96,6 +96,7 @@ const HOVER_OPEN_DELAY_MS = 120;
 
 /** Host classes CSS keys ALL open/pinned geometry off. Exported for tests. */
 export const OUTLINE_OPEN_CLASS = "quoll-outline-open";
+// Exported for tests.
 export const OUTLINE_PINNED_CLASS = "quoll-outline-pinned";
 
 class OutlinePanel implements PluginValue {

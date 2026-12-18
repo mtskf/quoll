@@ -17,12 +17,12 @@ import { PROTOCOL_VERSION, type WebviewToHost } from "../../src/shared/protocol.
 import { quollCodeRefKeymap } from "../../src/webview/cm/code-ref/code-ref-handlers.js";
 import {
   handleLinkMouseDown,
-  type LinkOpenHost,
   openLinkAtCaretCommand,
   quollLinkClickHandler,
   quollLinkKeymap,
   tryOpenLinkAt,
 } from "../../src/webview/cm/link-handlers.js";
+import type { PostMessageHost } from "../../src/webview/safe-post-message.js";
 import { settledState } from "./helpers/settled-state.js";
 import { settledMount } from "./helpers/settled-view.js";
 
@@ -149,7 +149,7 @@ describe("tryOpenLinkAt — safe URLs", () => {
 // false vacuously). `linkPos` lands on the inline link text so the click
 // resolves to the Link node. `host.posted` collects the messages.
 function setupLink(markup: string): {
-  host: LinkOpenHost & { posted: WebviewToHost[] };
+  host: PostMessageHost & { posted: WebviewToHost[] };
   state: EditorState;
   linkPos: number;
 } {
@@ -785,7 +785,7 @@ describe("tryOpenLinkAt — host.postMessage failure (review-cycle 1 C2)", () =>
   it("returns false and logs [quoll] when postMessage throws", () => {
     const doc = "see [t](https://example.com)";
     const state = stateOf(doc);
-    const host: LinkOpenHost = {
+    const host: PostMessageHost = {
       postMessage: () => {
         throw new Error("simulated transport detach");
       },
@@ -847,7 +847,7 @@ describe("handleLinkMouseDown — short-circuit branches", () => {
     const doc = "see [t](https://example.com)";
     const view = makeMockView(stateOf(doc), () => 5);
     const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const host: PostMessageHost = { postMessage: (m) => posted.push(m) };
 
     const event = makeMockEvent(button);
     expect(handleLinkMouseDown(event, view, host)).toBe(false);
@@ -869,7 +869,7 @@ describe("handleLinkMouseDown — short-circuit branches", () => {
     const event = makeMockEvent(/* button */ 0);
     const view = makeMockView(state, () => null);
     const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const host: PostMessageHost = { postMessage: (m) => posted.push(m) };
     expect(handleLinkMouseDown(event, view, host)).toBe(false);
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(posted).toEqual([]);
@@ -884,7 +884,7 @@ describe("handleLinkMouseDown — short-circuit branches", () => {
     // posAtCoords returns negative — out of range.
     const view = makeMockView(state, () => -1);
     const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const host: PostMessageHost = { postMessage: (m) => posted.push(m) };
     expect(handleLinkMouseDown(event, view, host)).toBe(false);
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(posted).toEqual([]);
@@ -918,7 +918,7 @@ describe("handleLinkMouseDown — short-circuit branches", () => {
     } as unknown as EditorView;
     const event = makeMockEvent(/* button */ 0);
     const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const host: PostMessageHost = { postMessage: (m) => posted.push(m) };
     // No Link resolves at pos === doc.length (Lezer right-exclusive),
     // so handleLinkMouseDown ends up returning false either way.
     handleLinkMouseDown(event, view, host);
@@ -941,7 +941,7 @@ describe("handleLinkMouseDown — success / failure paths", () => {
     // Map coords to a pos inside the link's inline text (offset 5 = "[t]"+1).
     const view = makeMockView(state, () => 5);
     const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const host: PostMessageHost = { postMessage: (m) => posted.push(m) };
     expect(handleLinkMouseDown(event, view, host)).toBe(true);
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(posted).toHaveLength(1);
@@ -954,7 +954,7 @@ describe("handleLinkMouseDown — success / failure paths", () => {
     const event = makeMockEvent(/* button */ 0);
     const view = makeMockView(state, () => 4);
     const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const host: PostMessageHost = { postMessage: (m) => posted.push(m) };
     expect(handleLinkMouseDown(event, view, host)).toBe(false);
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(posted).toEqual([]);
@@ -966,7 +966,7 @@ describe("handleLinkMouseDown — success / failure paths", () => {
     const event = makeMockEvent(/* button */ 0);
     const view = makeMockView(state, () => 5);
     const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const host: PostMessageHost = { postMessage: (m) => posted.push(m) };
     expect(handleLinkMouseDown(event, view, host)).toBe(false);
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(posted).toEqual([]);
@@ -1003,7 +1003,7 @@ describe("quollLinkClickHandler — smoke (extension shape is valid)", () => {
 });
 
 describe("tryOpenLinkAt — fragments", () => {
-  const noHost: LinkOpenHost = {
+  const noHost: PostMessageHost = {
     postMessage: () => {
       throw new Error("a fragment must not post to the host");
     },
@@ -1087,7 +1087,7 @@ describe("handleLinkMouseDown — fragment wiring", () => {
         prevented = true;
       },
     } as unknown as MouseEvent;
-    const host: LinkOpenHost = {
+    const host: PostMessageHost = {
       postMessage: () => {
         throw new Error("a fragment must not post to the host");
       },
@@ -1183,7 +1183,7 @@ describe("tryOpenLinkAt — a bare URL as the label", () => {
     ["> > [https://a.test](\n> > https://b.test)\n\nx", "https://a.test", "https://b.test"],
   ])("opens the destination, not the label's autolink: %j", (doc, label, href) => {
     const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const host: PostMessageHost = { postMessage: (m) => posted.push(m) };
     const state = stateOf(doc, { anchor: doc.length });
     expect(tryOpenLinkAt(state, posOf(doc, label) + 1, host, noScroll)).toBe(true);
     expect(posted).toEqual([{ protocol: PROTOCOL_VERSION, type: "open-external", href }]);
@@ -1192,7 +1192,7 @@ describe("tryOpenLinkAt — a bare URL as the label", () => {
   it("opens nothing for reference form, even though the label is a URL", () => {
     const doc = "[https://a.test][ref]\n\n[ref]: https://b.test\n\nx";
     const posted: WebviewToHost[] = [];
-    const host: LinkOpenHost = { postMessage: (m) => posted.push(m) };
+    const host: PostMessageHost = { postMessage: (m) => posted.push(m) };
     const state = stateOf(doc, { anchor: doc.length });
     expect(tryOpenLinkAt(state, posOf(doc, "https://a.test") + 1, host, noScroll)).toBe(false);
     expect(posted).toEqual([]);

@@ -31,6 +31,7 @@ import { proseLintEnabled } from "./extension.js";
  *  browser accelerator is out of scope (as for any webview keybinding). Unlike
  *  context-handoff — which always claims its chord — this command returns false
  *  when nothing is fixable, so Mod-. is a no-op (passes through) on a clean line. */
+// Exported for tests.
 export const LINT_FIX_KEY = "Mod-.";
 
 type Fix = { from: number; to: number; insert: string };
@@ -106,6 +107,7 @@ function collectFreshFixesForSelection(state: EditorState): Fix[] {
  *  on any throw, mirroring safeLint — lint is advisory, so a fix must
  *  never break the editor. Returns true when ≥1 fix applied (so the keymap
  *  claims the chord), false otherwise (so Mod-. passes through). */
+// Exported for tests.
 export const applyLintFixAtSelection: Command = (view) => {
   if (view.state.readOnly) {
     return false;

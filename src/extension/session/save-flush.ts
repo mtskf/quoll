@@ -9,6 +9,7 @@
 // WHY a side channel: nothing here enters the host-session reducer or the write
 // lock — the Edit still rides the normal `edit` arm; this only waits for it.
 
+// Exported for tests.
 export const SAVE_FLUSH_TIMEOUT_MS = 1000;
 
 export interface SaveFlush {

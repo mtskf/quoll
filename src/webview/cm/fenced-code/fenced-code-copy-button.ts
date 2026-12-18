@@ -162,6 +162,7 @@ function listMargins(doc: Text, chain: readonly SyntaxNode[]): number[] {
  *  The closing CodeMark bounds the rows so an oversized node.to cannot include a
  *  trailing line (quoll-lezer-table-to-overshoots-trailing-line); an unclosed
  *  fence runs to node.to, less the synthetic empty line after a final newline. */
+// Exported for tests.
 export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string {
   const doc = state.doc;
   const chain: SyntaxNode[] = [];
@@ -201,6 +202,7 @@ export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string
  *  above the block shifts it (DOM rebuilt). Scopes the walk to the single open
  *  line, matching {@link buildCopyButtons}'s own anchor rule
  *  (`doc.lineAt(node.from).from`) so a blockquote-/list-nested fence still resolves. */
+// Exported for tests.
 export function fencedCodeBodyAt(state: EditorState, openFrom: OpenLineOffset): string | null {
   const doc = state.doc;
   if (openFrom < 0 || openFrom > doc.length) {
@@ -232,6 +234,7 @@ export function fencedCodeBodyAt(state: EditorState, openFrom: OpenLineOffset): 
  *  hands-off surface). A nested fence's body carries a `> ` / list-indent
  *  continuation prefix, but {@link fencedCodeBody} strips it per row, so the
  *  copied payload is the code, not the structure. */
+// Exported for tests.
 export function buildCopyButtons(ctx: BuildContext): DecorationSet {
   if (ctx.state.readOnly) {
     return Decoration.none;

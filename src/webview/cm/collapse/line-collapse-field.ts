@@ -353,6 +353,7 @@ function computeBounded<X>(
 /** The collapsible block whose key is `key`, or null — recomputed FRESH at click time (no
  *  stale closure). Iterates `Document` children and matches `doc.lineAt(node.from).from`
  *  (an indented block's `node.from` is after its indent, so `resolveInner(key)` misses it). */
+// Exported for tests.
 export function findCollapseBlockAt<X>(
   target: CollapseTarget<X>,
   state: EditorState,

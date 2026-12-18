@@ -73,6 +73,7 @@ export const MAX_HREF_LENGTH = 8 * 1024;
  *  0x7fffffff (max 32-bit signed) far exceeds any real Markdown file's line
  *  count while bounding a forged/abusive value. Lines are clamped again
  *  host-side to the live document's line count (the authoritative bound). */
+// Exported for tests.
 export const MAX_LINE_NUMBER = 0x7fffffff;
 
 /** Hard cap on the 1-based line/column suffix of an `open-code-reference`
@@ -96,6 +97,7 @@ export const MAX_LINT_DIAGNOSTICS = 2000;
 export const MAX_LINT_MESSAGE_LENGTH = 1024;
 
 /** Hard cap on a single lint diagnostic's `code` (stable rule id) length. */
+// Exported for tests.
 export const MAX_LINT_CODE_LENGTH = 128;
 
 /** Upper cap on each 0-based line/character coordinate in a `lint-diagnostics`
@@ -126,6 +128,7 @@ const IMAGE_TRANSFER_CEILING_BYTES = MAX_IMAGE_BYTES + 4 * 1024 * 1024;
 export const MAX_IMAGE_DATA_LENGTH = Math.ceil(IMAGE_TRANSFER_CEILING_BYTES / 3) * 4 + 3;
 
 /** Hard cap on side-channel request IDs, which contain a nonce and a counter. */
+// Exported for tests.
 export const MAX_REQUEST_ID_LENGTH = 64;
 
 /** Bound the reply size and the work CodeMirror does to filter a listing. */
@@ -200,6 +203,7 @@ export function isPrefValue(key: string, value: unknown): boolean {
  *  distinct on the wire means a future per-HC-kind tune needs no protocol
  *  migration. Replaced the prior boolean dark/light flag, which could not
  *  distinguish HC from Light and forced HC onto the `.light-theme` palette. */
+// Exported for tests.
 export const THEME_KINDS = ["dark", "light", "hc-dark", "hc-light"] as const;
 export type ThemeKind = (typeof THEME_KINDS)[number];
 
@@ -208,14 +212,14 @@ const THEME_KIND_SET: ReadonlySet<string> = new Set(THEME_KINDS);
 /** True iff `value` is one of the four allowlisted ThemeKind literals. Boundary
  *  guard for the `document` / `theme` validators (mirrors `isPrefValue`'s
  *  `new Set` posture). */
-export function isThemeKind(value: unknown): value is ThemeKind {
+function isThemeKind(value: unknown): value is ThemeKind {
   return typeof value === "string" && THEME_KIND_SET.has(value);
 }
 
 /** The two line separators a VS Code `TextDocument` can have (`EndOfLine.LF` /
  *  `EndOfLine.CRLF`). A bare `"\r"` is not a document EOL — VS Code never
  *  produces a CR-only document. */
-export const DOCUMENT_EOLS = ["\n", "\r\n"] as const;
+const DOCUMENT_EOLS = ["\n", "\r\n"] as const;
 export type DocumentEol = (typeof DOCUMENT_EOLS)[number];
 
 const DOCUMENT_EOL_SET: ReadonlySet<string> = new Set(DOCUMENT_EOLS);
@@ -223,7 +227,7 @@ const DOCUMENT_EOL_SET: ReadonlySet<string> = new Set(DOCUMENT_EOLS);
 /** True iff `value` is one of the two allowlisted DocumentEol literals.
  *  Boundary guard for the `document` validator (same `new Set` posture as
  *  `isThemeKind`). */
-export function isDocumentEol(value: unknown): value is DocumentEol {
+function isDocumentEol(value: unknown): value is DocumentEol {
   return typeof value === "string" && DOCUMENT_EOL_SET.has(value);
 }
 

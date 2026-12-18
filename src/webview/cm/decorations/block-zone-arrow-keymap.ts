@@ -88,7 +88,9 @@ function moveAcrossZone(view: EditorView, dir: 1 | -1): boolean {
   return false;
 }
 
+// Exported for tests.
 export const blockZoneArrowDown: Command = (view) => moveAcrossZone(view, 1);
+// Exported for tests.
 export const blockZoneArrowUp: Command = (view) => moveAcrossZone(view, -1);
 
 /** Extension entry — registered AFTER any block-widget StateField that

@@ -15,6 +15,7 @@ type SyntaxNode = Parameters<typeof calloutTypeForOutermost>[1];
 
 /** Toggle a quote's expanded state. `key` is the first line's `line.from`; it is mapped
  *  through document changes so a held effect survives a same-tick edit. */
+// Exported for tests.
 export const setBlockquoteCollapseEffect = StateEffect.define<{ key: number; expanded: boolean }>({
   map: (value, changes) => ({ key: changes.mapPos(value.key, 1), expanded: value.expanded }),
 });
@@ -36,7 +37,7 @@ export interface BlockquoteBlockGeometry {
 /** Geometry for `node` iff it is a TOP-LEVEL Blockquote of more than COLLAPSE_THRESHOLD
  *  source lines outside the leading frontmatter; null otherwise. Every line of the node
  *  counts (nested `> >`, lazy continuation, a callout's marker row). */
-export function blockquoteBlockGeometry(
+function blockquoteBlockGeometry(
   state: EditorState,
   node: SyntaxNode
 ): BlockquoteBlockGeometry | null {

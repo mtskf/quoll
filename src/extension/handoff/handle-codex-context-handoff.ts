@@ -24,6 +24,7 @@ const { tryBool, tryShow } = makeHandoffGuards("codex-context-handoff");
 
 /** The Codex command that adds a whole file (by Uri) to the active Codex thread
  *  and reveals its sidebar. Isolated so an upstream rename is a one-line edit. */
+// Exported for tests.
 export const CODEX_ADD_FILE_COMMAND = "chatgpt.addFileToThread";
 
 /** U is the host's Uri type, kept generic so this module imports no vscode

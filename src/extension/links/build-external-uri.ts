@@ -18,6 +18,7 @@ export type ExternalUrlParts = {
 
 /** Split an http/https/mailto URL into still-percent-encoded Uri components.
  *  Returns null when the WHATWG parser rejects the input. Pure (no vscode). */
+// Exported for tests.
 export function splitExternalUrl(href: string): ExternalUrlParts | null {
   let url: URL;
   try {

@@ -27,6 +27,7 @@ import { thematicBreakReveal } from "./thematic-break-reveal.js";
  *  minimal (heading/blockquote/inline/link in C4, task-checkbox in C5,
  *  bullet-marker dot, fenced-code as block-style.ts's fence-mark companion,
  *  thematic-break last). */
+// Exported for tests.
 export const syntaxRevealProviders = [
   headingReveal,
   blockquoteReveal,

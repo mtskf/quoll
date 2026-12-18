@@ -27,6 +27,7 @@ import {
  *  (untitled / virtual / git: / vscode-userdata:) has no backing disk to diverge
  *  from, and createFileSystemWatcher needs a real path. Pure so the gate is a
  *  vscode-free unit seam. */
+// Exported for tests.
 export function shouldWatchDiskConflicts(scheme: string): boolean {
   return scheme === "file";
 }
@@ -34,7 +35,7 @@ export function shouldWatchDiskConflicts(scheme: string): boolean {
 /** Default window to wait for THIS panel to become the active editor after a
  *  reveal before giving up (and skipping the revert). Short so a miss degrades
  *  promptly to the manual-revert toast; the unit suite overrides it small. */
-export const CONFIRM_ACTIVE_TIMEOUT_MS = 500;
+const CONFIRM_ACTIVE_TIMEOUT_MS = 500;
 
 export interface ActiveGatedRevertDeps {
   /** True once the panel is disposed. Re-read in every async callback. */
@@ -62,6 +63,7 @@ export interface ActiveGatedRevertDeps {
  *  becomes active, skip — the watcher's still-dirty post-condition then surfaces
  *  the manual "File: Revert File" toast (no data loss). Vscode-free so the
  *  ordering-critical async/dispose logic is a unit seam. */
+// Exported for tests.
 export function buildActiveGatedRevert(deps: ActiveGatedRevertDeps): () => Promise<void> {
   const timeoutMs = deps.confirmTimeoutMs ?? CONFIRM_ACTIVE_TIMEOUT_MS;
   const confirmActive = (): Promise<boolean> =>

@@ -16,6 +16,7 @@ import type { LintDiagnosticWire } from "../../shared/protocol.js";
 
 /** `vscode.Diagnostic.source` shown in the Problems panel for every mirrored
  *  lint finding. The per-diagnostic `code` carries the stable rule id. */
+// Exported for tests.
 export const QUOLL_LINT_DIAGNOSTIC_SOURCE = "Quoll";
 
 export function toLintDiagnostics(wire: readonly LintDiagnosticWire[]): Diagnostic[] {

@@ -128,6 +128,7 @@ function scopeOf(dom: HTMLElement): AbortController {
 const tainted = new WeakSet<QuollWidget>();
 
 /** Test seam: clear the per-(hook, widget) log latches. Production never calls it. */
+// Exported for tests.
 export function resetWidgetThrowLatchForTest(): void {
   logged.clear();
 }

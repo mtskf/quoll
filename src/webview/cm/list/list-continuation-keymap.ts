@@ -147,6 +147,7 @@ function ownsParagraphBelow(after: EditorState, markFrom: number, paraTo: number
   );
 }
 
+// Exported for tests.
 export const continueListOnEnter: Command = (view) => {
   const { state } = view;
   if (state.readOnly) {

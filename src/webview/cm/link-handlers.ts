@@ -48,10 +48,6 @@ const FRAGMENT_PARSE_BUDGET_MS = 500;
 // for the drift contract against src/extension/links/handle-open-external.ts
 // (host arm).
 
-/** Alias of the safe-post-message host shape (not the full Host singleton),
- *  so tests can pass a thin spy without importing the full host module. */
-export type LinkOpenHost = PostMessageHost;
-
 /** Where the fragment arm sends its resolved heading offset. Injected for the
  *  same reason `host` is: it keeps the dispatcher a function of `state` alone, so
  *  the classification tests stay state-only instead of having to build an
@@ -71,7 +67,7 @@ export const quollTableLinkOpen = Facet.define<TableLinkOpener, TableLinkOpener>
 /** Post a webview→host message, swallowing a transport throw (panel dispose
  *  mid-click, structured-clone edge cases) under the [quoll] grep prefix and
  *  returning false so the click falls through to a caret move. */
-function postToHost(host: LinkOpenHost, message: WebviewToHost): boolean {
+function postToHost(host: PostMessageHost, message: WebviewToHost): boolean {
   return safePostMessage(host, message, "link-open");
 }
 
@@ -134,10 +130,11 @@ function selectionIntersects(state: EditorState, from: number, to: number): bool
  *  caret-in-link) are ordinary UI states, and the `no-action` arm is
  *  deliberately silent because `decorations/link-reveal.ts` withholds the
  *  pointer cursor for that class. */
+// Exported for tests.
 export function tryOpenLinkAt(
   state: EditorState,
   pos: number,
-  host: LinkOpenHost,
+  host: PostMessageHost,
   scrollTo: InDocumentScrollSink,
   opts?: { deferWhenSelectionIntersects?: boolean }
 ): boolean {
@@ -167,10 +164,10 @@ export function tryOpenLinkAt(
 }
 
 /** Activate a decoded destination. Returns true after posting or jumping to a heading. */
-export function openLinkTarget(
+function openLinkTarget(
   state: EditorState,
   decodedHref: string,
-  host: LinkOpenHost,
+  host: PostMessageHost,
   scrollTo: InDocumentScrollSink
 ): boolean {
   // Classify (pure), then answer the document question. The budget is spent
@@ -277,7 +274,7 @@ function scrollToDocumentPos(view: EditorView, pos: number): void {
   view.focus();
 }
 
-export function quollTableLinkOpener(host: LinkOpenHost): Extension {
+export function quollTableLinkOpener(host: PostMessageHost): Extension {
   return quollTableLinkOpen.of((view, href) =>
     openLinkTarget(view.state, href, host, (pos) => scrollToDocumentPos(view, pos))
   );
@@ -292,10 +289,11 @@ export function quollTableLinkOpener(host: LinkOpenHost): Extension {
  *  posAtCoords null, out-of-range pos, tryOpenLinkAt false) are testable
  *  without synthesising real coords-based mousedown events under
  *  happy-dom (which has no layout). */
+// Exported for tests.
 export function handleLinkMouseDown(
   event: MouseEvent,
   view: EditorView,
-  host: LinkOpenHost
+  host: PostMessageHost
 ): boolean {
   // Left-click only. Right / middle click stay as plain browser events
   // (context menu / paste).
@@ -331,7 +329,7 @@ export function handleLinkMouseDown(
  *  singleton from src/webview/host.ts in production, a spy in tests) so
  *  the extension is dep-injected and free of module-level singletons —
  *  matches the design of the other webview extension factories. */
-export function quollLinkClickHandler(host: LinkOpenHost) {
+export function quollLinkClickHandler(host: PostMessageHost) {
   return EditorView.domEventHandlers({
     mousedown(event, view) {
       return handleLinkMouseDown(event, view, host);
@@ -340,8 +338,9 @@ export function quollLinkClickHandler(host: LinkOpenHost) {
 }
 
 /** Activate the link at the main selection head, including a revealed link. */
+// Exported for tests.
 export function openLinkAtCaretCommand(
-  host: LinkOpenHost,
+  host: PostMessageHost,
   scrollTo: InDocumentScrollSink
 ): Command {
   return (view) =>
@@ -350,7 +349,7 @@ export function openLinkAtCaretCommand(
     });
 }
 
-export function quollLinkKeymap(host: LinkOpenHost): Extension {
+export function quollLinkKeymap(host: PostMessageHost): Extension {
   return Prec.high(
     keymap.of([
       {

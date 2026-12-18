@@ -74,6 +74,7 @@ function applyShift(
  *  resolution (from a tree that holds the run) and every no-op case (caret in
  *  code, non-list, first item, run not proven complete within budget), each a
  *  `{ kind: "noop" }` plan. */
+// Exported for tests.
 export const indentListItem: Command = (view) => {
   const { state } = view;
   if (state.readOnly) {
@@ -89,6 +90,7 @@ export const indentListItem: Command = (view) => {
  *  holds the destination run) and every no-op case (caret in code, non-list,
  *  top-level, run not proven complete within budget), each returning a
  *  `{ kind: "noop" }` plan. */
+// Exported for tests.
 export const outdentListItem: Command = (view) => {
   const { state } = view;
   if (state.readOnly) {

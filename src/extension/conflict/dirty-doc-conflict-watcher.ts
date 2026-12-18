@@ -20,6 +20,7 @@ import { sameDocumentText, shouldPromptDiskConflict } from "./disk-conflict.js";
 // Debounce for the dirty-doc on-disk conflict watcher. External tools often
 // write a file in several fs operations (truncate + write, or temp + rename);
 // coalesce the burst into one divergence check + at most one prompt.
+// Exported for tests.
 export const CONFLICT_DEBOUNCE_MS = 300;
 
 export interface DirtyDocConflictWatcherDeps {

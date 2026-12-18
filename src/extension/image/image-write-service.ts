@@ -7,7 +7,7 @@ import { MAX_IMAGE_DATA_LENGTH } from "../../shared/protocol.js";
 import { decideImageWrite, type ImageRejectReason } from "./image-ingest.js";
 import type { SessionVolumeBudget } from "./image-write-budget.js";
 
-export function imageRejectToast(reason: ImageRejectReason): string {
+function imageRejectToast(reason: ImageRejectReason): string {
   switch (reason) {
     case "readonly":
       return "Quoll: cannot insert an image into a read-only document.";

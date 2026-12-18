@@ -24,6 +24,7 @@ const TOO_LARGE_MESSAGE = "[quoll] Format Document aborted: result exceeds the c
  *  `EditorState.lineSeparator` is never provided (cm/seed.ts) — is a type error
  *  rather than something prose has to warn about. Pass
  *  `state.facet(quollDocumentEol)`. */
+// Exported for tests.
 export function outboundContentLength(text: string, eol: DocumentEol): number {
   if (eol.length <= 1) {
     return text.length;
