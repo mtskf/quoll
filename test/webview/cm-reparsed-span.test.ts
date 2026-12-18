@@ -192,10 +192,15 @@ function structuralReference(tr: Transaction, oldTops: readonly SerialisedBlock[
     }
   }
   const newStarts = new Set(newTops.map((b) => b.from));
+  const oldDoc = tr.startState.doc;
   for (const ob of oldTops) {
     if (!newStarts.has(ch.mapPos(ob.from, 1)) || ch.touchesRange(ob.from, ob.to)) {
+      // Line range, not raw `to`: a CommentBlock running to EOF includes the final newline,
+      // and the empty last line it reaches holds no block or record.
+      const endsWithNewline = ob.to > ob.from && oldDoc.sliceString(ob.to - 1, ob.to) === "\n";
+      const to = endsWithNewline ? Math.max(ob.from, ob.to - 1) : ob.to;
       lo = Math.min(lo, ch.mapPos(ob.from, -1));
-      hi = Math.max(hi, ch.mapPos(ob.to, 1));
+      hi = Math.max(hi, ch.mapPos(to, 1));
     }
   }
   return lineAligned(tr.state, lo, hi);

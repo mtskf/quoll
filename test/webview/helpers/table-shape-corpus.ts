@@ -116,6 +116,20 @@ export const SHAPE_CORPUS: readonly string[] = [
   "a\n\n\n# H\n\npara\n\n- x\n\n- y\n",
   "## h\npara text\n".repeat(30),
   "```\ncode\n```\npara\n- a\n- b\n> q\n# h\n| a | b |\n| - | - |\n| c | d |\n",
+  // The PR #101 counterexamples (PERF-01's regression corpus): each re-shapes structure
+  // outside its own line under one edit — `- a`→`-a`, `---`→`---x`, `<script`→`<scripx`,
+  // `--x>`→`-->`, `- x`→`- # x`, `x` deleted in `# a--x>b`, `1. a`→`1.  a`, and info
+  // appended to a fence closer.
+  "text\n- a\n\n  # inner\n\nafter\n",
+  "title\n---\n\npara\n",
+  "<script>\n\nalert\n\n</script>\n\n# h\n",
+  "<!-- c\n\n--x>\n\n# h\n",
+  "- x\nlazy\n\n  ## inner\n\n  - nested\n\ntail\n",
+  "<!-- open\n# a--x>b\n\n# after\n",
+  "1. a\n   cont\n\n   # inner\n\npara\n",
+  "```\ncode\n```\n\n# h\n\n```\nmore\n```\n\ntail\n",
+  // H1/H2/H3 + nested lists: every fold gutter kind in one doc.
+  "# H1\n\n## H2\n\n- a\n  - b\n    - c\n\n### H3\n\n- d\n",
 ];
 
 // Every character the guard's arms reason about, plus plain prose characters so the

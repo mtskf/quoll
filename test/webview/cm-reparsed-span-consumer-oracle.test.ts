@@ -1,0 +1,231 @@
+// @vitest-environment happy-dom
+//
+// Bounded ≡ full at the consumers, over every single-character edit of SHAPE_CORPUS
+// (PERF-01). Each edit is applied to a settled base state on the bounded path — the state is
+// NOT re-settled, so every field keeps what its bounded update produced — and each bounded
+// field's value is compared twice:
+//   1. with the same fields re-created over the SAME published tree (a Compartment
+//      reconfigure keeps the tree object; identity is asserted), which is what a full
+//      rebuild would have produced, and
+//   2. with a fresh settled state on the new doc, which is stricter: a difference there that
+//      (1) does not show is an incremental-vs-fresh parse divergence upstream, not a span bug.
+// The PR #101 counterexamples also get one named row each, so a failure names the case.
+//
+// cm-reparsed-span.test.ts proves the span against the tree; this proves that the span is
+// enough for every consumer's records.
+import { syntaxTree } from "@codemirror/language";
+import { type ChangeSpec, Compartment, EditorState, type Extension } from "@codemirror/state";
+import { describe, expect, it } from "vitest";
+import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/callout-marker-conceal.js";
+import { quollFolding } from "../../src/webview/cm/fold/index.js";
+import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
+import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
+import { boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
+import { tableBlockField } from "../../src/webview/cm/table/table-field.js";
+import { boundedFieldSnapshot } from "./helpers/bounded-field-snapshot.js";
+import { FROZEN, withParseClock } from "./helpers/parse-clock.js";
+import { settledState } from "./helpers/settled-state.js";
+import { forEachSingleCharEdit, SHAPE_CORPUS } from "./helpers/table-shape-corpus.js";
+
+// The five extensions cm-structural-guard-fuzz.test.ts mounts (the language plus four field
+// groups); `quollFolding()` already holds the three fold gutter fields.
+const FIELDS: Extension[] = [
+  quollFolding(),
+  imageBlockField,
+  tableBlockField,
+  calloutMarkerConcealField,
+];
+
+// cm-structural-guard-fuzz.test.ts's alphabet: the table-shape corpus alphabet without its
+// non-ASCII whitespace (a table-delimiter class the line guard needed, not the tree), plus
+// `\n`, so Enter is enumerated too.
+const ALPHABET = [
+  "|",
+  "-",
+  ":",
+  "=",
+  "#",
+  ">",
+  "`",
+  "_",
+  "*",
+  "+",
+  ".",
+  "!",
+  "[",
+  "]",
+  "(",
+  ")",
+  "\\",
+  " ",
+  "\t",
+  "x",
+  "0",
+  "\n",
+] as const;
+
+function base(doc: string, fields: Compartment): EditorState {
+  return withParseClock(FROZEN, () =>
+    settledState(
+      EditorState.create({ doc, extensions: [quollMarkdownLanguage(), fields.of(FIELDS)] })
+    )
+  );
+}
+
+function differences(got: Record<string, string>, want: Record<string, string>): string[] {
+  return Object.keys(want)
+    .filter((k) => got[k] !== want[k])
+    .map((k) => `${k}\n    got:  ${got[k]}\n    want: ${want[k]}`);
+}
+
+/** One edit on the bounded path, compared against both oracles. Returns the failures and
+ *  whether the plan was bounded. */
+function check(
+  start: EditorState,
+  fields: Compartment,
+  changes: ChangeSpec
+): { failures: string[]; bounded: boolean } {
+  return withParseClock(FROZEN, () => {
+    const tr = start.update({ changes });
+    const next = tr.state;
+    if (syntaxTree(next).length !== next.doc.length) {
+      return {
+        failures: ["the post-edit tree is incomplete under the frozen clock"],
+        bounded: false,
+      };
+    }
+    const bounded = boundedRebuildPlan(tr) !== "full";
+    const got = boundedFieldSnapshot(next);
+    const failures: string[] = [];
+    const sameTree = next
+      .update({ effects: fields.reconfigure([]) })
+      .state.update({ effects: fields.reconfigure(FIELDS) }).state;
+    if (syntaxTree(sameTree) !== syntaxTree(next)) {
+      failures.push("same-snapshot oracle re-parsed (tree identity changed)");
+    } else {
+      failures.push(
+        ...differences(got, boundedFieldSnapshot(sameTree)).map((d) => `same-snapshot ${d}`)
+      );
+    }
+    const fresh = settledState(
+      EditorState.create({
+        doc: next.doc,
+        selection: next.selection,
+        extensions: [quollMarkdownLanguage(), fields.of(FIELDS)],
+      })
+    );
+    failures.push(...differences(got, boundedFieldSnapshot(fresh)).map((d) => `fresh ${d}`));
+    return { failures, bounded };
+  });
+}
+
+/** Every single-character insert / delete / replace over `ALPHABET` at every offset. */
+function forEachEdit(doc: string, visit: (changes: ChangeSpec, label: string) => void): void {
+  forEachSingleCharEdit(doc, (e) => {
+    // The corpus alphabet's non-ASCII whitespace is not in this alphabet: skip those.
+    if (e.inserted !== "" && !(ALPHABET as readonly string[]).includes(e.inserted)) {
+      return;
+    }
+    visit(
+      { from: e.pos, to: e.pos + e.deleted.length, insert: e.inserted },
+      `${JSON.stringify(e.deleted)}->${JSON.stringify(e.inserted)}@${e.pos}`
+    );
+  });
+  // `\n` is not in the corpus enumerator's alphabet: add its inserts and replaces.
+  for (let pos = 0; pos <= doc.length; pos++) {
+    visit({ from: pos, insert: "\n" }, `""->"\\n"@${pos}`);
+    if (pos < doc.length && doc[pos] !== "\n") {
+      visit({ from: pos, to: pos + 1, insert: "\n" }, `${JSON.stringify(doc[pos])}->"\\n"@${pos}`);
+    }
+  }
+}
+
+describe("reparsed span — bounded ≡ full at every consumer", () => {
+  it("every single-char edit of SHAPE_CORPUS leaves each consumer's records equal to a full build", () => {
+    let checked = 0;
+    let bounded = 0;
+    const failures: string[] = [];
+    for (const doc of SHAPE_CORPUS) {
+      const fields = new Compartment();
+      const start = base(doc, fields);
+      forEachEdit(doc, (changes, label) => {
+        if (failures.length >= 5) {
+          return;
+        }
+        const r = check(start, fields, changes);
+        checked++;
+        if (r.bounded) {
+          bounded++;
+        }
+        if (r.failures.length > 0) {
+          failures.push(`doc=${JSON.stringify(doc)} edit=${label}\n  ${r.failures.join("\n  ")}`);
+        }
+      });
+    }
+    expect(failures).toEqual([]);
+    // Non-vacuity: on a complete tree every edit takes the bounded path, so a span that is
+    // too narrow cannot hide behind a full rebuild.
+    expect(checked).toBeGreaterThan(100_000);
+    expect(bounded).toBe(checked);
+  }, 1_200_000);
+
+  const COUNTEREXAMPLES: Array<{ name: string; doc: string; changes: (d: string) => ChangeSpec }> =
+    [
+      {
+        name: "- a → -a",
+        doc: "text\n- a\n\n  # inner\n\nafter\n",
+        changes: (d) => ({ from: d.indexOf("- a") + 1, to: d.indexOf("- a") + 2 }),
+      },
+      {
+        name: "--- → ---x",
+        doc: "title\n---\n\npara\n",
+        changes: (d) => ({ from: d.indexOf("---") + 3, insert: "x" }),
+      },
+      {
+        name: "<script → <scripx",
+        doc: "<script>\n\nalert\n\n</script>\n\n# h\n",
+        changes: (d) => ({
+          from: d.indexOf("<script") + 6,
+          to: d.indexOf("<script") + 7,
+          insert: "x",
+        }),
+      },
+      {
+        name: "--x> → -->",
+        doc: "<!-- c\n\n--x>\n\n# h\n",
+        changes: (d) => ({ from: d.indexOf("--x>") + 2, to: d.indexOf("--x>") + 3 }),
+      },
+      {
+        name: "- x → - # x",
+        doc: "- x\nlazy\n\n  ## inner\n\n  - nested\n\ntail",
+        changes: () => ({ from: 2, insert: "# " }),
+      },
+      {
+        name: "delete x in # a--x>b",
+        doc: "<!-- open\n# a--x>b\n\n# after\n",
+        changes: (d) => ({ from: d.indexOf("--x>") + 2, to: d.indexOf("--x>") + 3 }),
+      },
+      {
+        name: "1. a → 1.  a",
+        doc: "1. a\n   cont\n\n   # inner\n\npara\n",
+        changes: () => ({ from: 2, insert: " " }),
+      },
+      {
+        name: "info appended to a fence closer",
+        doc: "```\ncode\n```\n\n# h\n\n```\nmore\n```\n\ntail\n",
+        changes: () => ({ from: 12, insert: "x" }),
+      },
+      {
+        name: "fence-opener break (swallows to the next closer)",
+        doc: "# a\n\n```\ncode\n```\n\n## swallowed\n\n- item\n\n```js\nmore\n```\n\n# tail\n",
+        changes: (d) => ({ from: d.indexOf("```"), to: d.indexOf("```") + 1 }),
+      },
+    ];
+
+  it.each(COUNTEREXAMPLES)("PR #101 counterexample: $name", ({ doc, changes }) => {
+    const fields = new Compartment();
+    const r = check(base(doc, fields), fields, changes(doc));
+    expect(r.failures).toEqual([]);
+    expect(r.bounded).toBe(true);
+  });
+});
