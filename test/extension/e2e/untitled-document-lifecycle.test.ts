@@ -2,6 +2,7 @@ import * as assert from "node:assert";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { PROTOCOL_VERSION } from "./constants";
 import {
   cleanupBetweenTests,
   getHarness,
@@ -73,26 +74,49 @@ describe("untitled-document-lifecycle", function () {
       applyEditCalls += 1;
       return true;
     };
+    // A pending webview edit is the one path that reaches the write seam: on a
+    // read-only doc the host must answer it with a resync, never a write, so
+    // the save below sees only the text model's bytes.
+    const panel = harness.activePanel;
+    assert.ok(panel);
+    harness.clearEvents();
+    panel.simulateInbound({
+      protocol: PROTOCOL_VERSION,
+      type: "edit",
+      editId: 1,
+      content: "# webview bytes\n",
+      baseDocVersion: seed.message.docVersion,
+    });
+    await harness.waitForEvent(isDocumentEvent, 3000);
     const saved = await vscode.workspace.save(uri);
     assert.strictEqual(saved?.toString(), vscode.Uri.file(file).toString());
     assert.strictEqual(await fs.readFile(file, "utf8"), "# saved body\n");
-    assert.strictEqual(applyEditCalls, 0, "Quoll must not write during an untitled save");
+    assert.strictEqual(applyEditCalls, 0, "Quoll must not write to an untitled doc");
   });
 
   it("a bare Untitled-N markdown doc never reaches Quoll, even with a *.md association", async () => {
     const harness = await getHarness();
     const cfg = vscode.workspace.getConfiguration("workbench");
     const previous = cfg.inspect("editorAssociations")?.globalValue;
+    const filesCfg = vscode.workspace.getConfiguration("files");
+    const previousLanguage = filesCfg.inspect("defaultLanguage")?.globalValue;
     await cfg.update(
       "editorAssociations",
       { "*.md": VIEW_TYPE },
       vscode.ConfigurationTarget.Global
     );
+    // New File only yields a Markdown doc when markdown is the default language.
+    await filesCfg.update("defaultLanguage", "markdown", vscode.ConfigurationTarget.Global);
     try {
       const doc = await vscode.workspace.openTextDocument({ language: "markdown", content: "x" });
       assert.strictEqual(doc.uri.scheme, "untitled");
       await vscode.commands.executeCommand("vscode.open", doc.uri);
       await vscode.commands.executeCommand("workbench.action.files.newUntitledFile");
+      const created = vscode.window.activeTextEditor?.document;
+      assert.ok(created, "New File did not open a text editor");
+      assert.strictEqual(created.uri.scheme, "untitled");
+      assert.notStrictEqual(created.uri.toString(), doc.uri.toString());
+      assert.strictEqual(created.languageId, "markdown");
       // Negative wait: give a would-be resolve time to post its seed.
       await tick(1500);
       assert.strictEqual(
@@ -114,6 +138,7 @@ describe("untitled-document-lifecycle", function () {
       );
     } finally {
       await cfg.update("editorAssociations", previous, vscode.ConfigurationTarget.Global);
+      await filesCfg.update("defaultLanguage", previousLanguage, vscode.ConfigurationTarget.Global);
     }
   });
 });
