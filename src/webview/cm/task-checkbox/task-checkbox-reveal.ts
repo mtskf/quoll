@@ -25,6 +25,7 @@ import {
 import { CheckboxWidget } from "./task-checkbox-widget.js";
 
 // Re-exported so the marker-resolution unit test keeps its import site.
+// Exported for tests.
 export { findTaskMarker };
 
 // Immutable content-mute decoration for a COMPLETED task's content span. A module

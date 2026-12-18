@@ -39,6 +39,7 @@ function isFormatAction(value: unknown): value is FormatAction {
   return typeof value === "string" && (FORMAT_ACTIONS as readonly string[]).includes(value);
 }
 
+// Exported for tests.
 export function normalizeFormatAction(arg: unknown): FormatAction | null {
   return isFormatAction(arg) ? arg : null;
 }
@@ -47,6 +48,7 @@ export function normalizeFormatAction(arg: unknown): FormatAction | null {
  *  a live host). Both failure arms used to fall off the end of the handler with
  *  no post, no log and no toast, which is indistinguishable from "the chord
  *  never reached the extension" — every silent exit now says what to do. */
+// Exported for tests.
 export function runFormatCommand(arg: unknown): void {
   const action = normalizeFormatAction(arg);
   if (action === null) {

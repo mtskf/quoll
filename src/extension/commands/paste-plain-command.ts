@@ -11,6 +11,7 @@ import { buildPastePlainMessage } from "../../shared/protocol.js";
 import { showSafely } from "../surface/show-safely.js";
 import { getActivePanelPost } from "./active-panel.js";
 
+// Exported for tests.
 export async function runPastePlainCommand(
   readText: () => Thenable<string> = () => env.clipboard.readText()
 ) {

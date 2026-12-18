@@ -24,6 +24,7 @@ function isHigher(candidate: LintSeverity, current: LintSeverity): boolean {
  *  line-start offsets into `doc`; a diagnostic is attributed to the line of its
  *  `from` offset. Pure + exported so the grouping/precedence is unit-tested
  *  without a live EditorView. */
+// Exported for tests.
 export function lintGutterLineMarks(
   doc: Text,
   diagnostics: readonly LintDiagnostic[]
@@ -75,10 +76,8 @@ const MARKER_BY_SEVERITY: Record<LintSeverity, LintGutterMarker> = {
   info: new LintGutterMarker("info"),
 };
 
-// Exported so a happy-dom fallback test can assert the RangeSet directly when
-// the gutter view-plugin's DOM rendering is flaky under the no-layout viewport
-// (Task 3 note / Codex review finding 4).
-export function buildGutterMarkers(view: EditorView): RangeSet<GutterMarker> {
+// Builds the gutter RangeSet from the lint field (one marker per line).
+function buildGutterMarkers(view: EditorView): RangeSet<GutterMarker> {
   const diagnostics = view.state.field(lintField, false);
   if (!diagnostics || diagnostics.length === 0) {
     return RangeSet.empty;

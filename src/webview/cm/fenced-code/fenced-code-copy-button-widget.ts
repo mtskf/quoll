@@ -46,7 +46,9 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // Lucide glyph path data (the parts that distinguish the two icons). `copy` also
 // has a rect; `check` is a single path. Exported so the widget test can assert
 // which glyph is currently shown.
+// Exported for tests.
 export const COPY_ICON_PATH = "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2";
+// Exported for tests.
 export const CHECK_ICON_PATH = "M20 6 9 17l-5-5";
 
 type IconChild = { tag: "rect" | "path"; attrs: Record<string, string> };

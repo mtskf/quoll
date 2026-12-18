@@ -69,6 +69,7 @@ export function claimSurface(uriKey: string): SurfaceClaim {
  *  open without changing memory, including when a stale swap's text-open event
  *  arrives after a deliberate Quoll open. A remembered `"text"` keeps a fresh
  *  text open in the text editor. */
+// Exported for tests.
 export function decideOpenReconcile(
   remembered: EditorSurface | undefined,
   shown: EditorSurface,
@@ -119,6 +120,7 @@ export function noteSurface(uriKey: string, surface: EditorSurface): void {
  *  Named with the `__…ForTest` convention because no production code reads
  *  memory directly — the watcher goes through `reconcileOpen`, the switch sites
  *  through `noteSurface` or `claimSurface`. */
+// Exported for tests.
 export function __getRememberedSurfaceForTest(uriKey: string): EditorSurface | undefined {
   return surfaces.get(uriKey);
 }

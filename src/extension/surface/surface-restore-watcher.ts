@@ -58,6 +58,7 @@ function isMarkdownUri(uri: { path: string }): boolean {
 /** Classify a tab input as a `.md` editor surface, or null. Pure over the input
  *  so the classification is unit-testable without a live tab model. A Quoll
  *  custom tab (matching viewType) → "quoll"; a markdown text tab → "text". */
+// Exported for tests.
 export function classifyOpenedTab(
   input: unknown,
   quollViewType: string
@@ -77,6 +78,7 @@ export type RestoreAction = "reopen-quoll" | "reopen-text" | "skip";
  *  to; `isDirty` is the shared doc's dirty flag; `canOpenQuoll` is whether Quoll
  *  may edit the doc (canEditWith). Skip on a dirty doc (passive restore never
  *  saves) or a non-editable Quoll target (readonly/non-file). */
+// Exported for tests.
 export function planRestore(
   target: EditorSurface,
   isDirty: boolean,
@@ -96,6 +98,7 @@ export function planRestore(
  *  fresh reopen. Pure over the tab-input list (the caller passes the live tab
  *  model) so it is unit-testable; reuses classifyOpenedTab so surface/uri
  *  matching stays in one place. */
+// Exported for tests.
 export function hasSiblingInOtherSurface(
   tabInputs: readonly unknown[],
   uriKey: string,
@@ -150,6 +153,7 @@ const REAL_RESTORE_DEPS: RestoreDeps = {
  *  source tab is closed. Closing first would leave a window with no editor for
  *  the doc, and a reopen failure would then have closed the only surface the
  *  user had. */
+// Exported for tests.
 export async function restoreSurface(
   target: EditorSurface,
   uri: Uri,

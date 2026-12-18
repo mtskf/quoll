@@ -42,6 +42,7 @@ export type DocClassification = {
   bulletLists: BulletList[];
 };
 
+// Exported for tests.
 export function rangesIntersect(ranges: readonly Range[], from: number, to: number): boolean {
   return ranges.some((r) => r.from < to && from < r.to);
 }

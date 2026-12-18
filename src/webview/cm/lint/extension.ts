@@ -52,6 +52,7 @@ export const proseLintEnabled = Facet.define<boolean, boolean>({
 
 // Publishes a freshly-computed diagnostic set. Dispatched by the debounced
 // compute plugin; carries NO document change, so applying it never mutates bytes.
+// Exported for tests.
 export const setLintDiagnostics = StateEffect.define<readonly LintDiagnostic[]>();
 
 // Holds the current diagnostics. Cheap on every transaction: it applies a fresh
@@ -223,6 +224,7 @@ const MARK_BY_SEVERITY: Record<LintSeverity, Decoration> = {
 // Whole-line findings surface instead via the Problems mirror, the opt-in gutter dot,
 // and the hover tooltip — none of which read this decoration set. `Decoration.set`'s
 // `true` sorts the marks, so the caller need not pre-sort. Exported for unit tests.
+// Exported for tests.
 export function buildLintDecorations(diagnostics: readonly LintDiagnostic[]): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   for (const d of diagnostics) {
@@ -239,6 +241,7 @@ export function buildLintDecorations(diagnostics: readonly LintDiagnostic[]): De
 // line, the whitespace run's end for a whitespace-only line), so a hover over the
 // blank line's whitespace still surfaces the tooltip. Pure + exported so the hover
 // hit-test is unit-testable.
+// Exported for tests.
 export function diagnosticsAt(
   diagnostics: readonly LintDiagnostic[],
   pos: number
@@ -305,6 +308,7 @@ function truncateMessage(message: string): string {
   return message.slice(0, cut) + ELLIPSIS;
 }
 
+// Exported for tests.
 export function toWireDiagnostics(
   doc: Text,
   diagnostics: readonly LintDiagnostic[]

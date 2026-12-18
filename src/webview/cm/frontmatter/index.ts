@@ -1,11 +1,7 @@
-export { detectLeadingFrontmatterInState, leadingFrontmatterEnd } from "./detect.js";
 export { frontmatterBlockField } from "./frontmatter-field.js";
-export { frontmatterRevealKeymap, frontmatterRevealUp } from "./frontmatter-reveal-keymap.js";
-export { FrontmatterBlockWidget, parseFrontmatter } from "./frontmatter-widget.js";
-export {
-  initialRevealState,
-  nextRevealState,
-  type RevealState,
-  revealFrontmatterAt,
-  revealFrontmatterEffect,
-} from "./reveal-state.js";
+export { frontmatterRevealKeymap } from "./frontmatter-reveal-keymap.js";
+// Exported for tests.
+export { FrontmatterBlockWidget } from "./frontmatter-widget.js";
+export type { RevealState } from "./reveal-state.js";
+// Exported for tests.
+export { revealFrontmatterAt } from "./reveal-state.js";

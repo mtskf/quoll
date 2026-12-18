@@ -43,6 +43,7 @@ export type ShellOptions = {
  *  `onPageHide` is registered before `flushPending`'s pagehide listener to
  *  preserve the original fire order (perf session report, then flush).
  */
+// Exported for tests.
 export function attachTeardownListeners(handlers: {
   onPageHide: (() => void) | null;
   flushPending: () => void;

@@ -85,13 +85,14 @@ const { tryBool, tryShow } = makeHandoffGuards("context-handoff");
  *  it to the visible Claude Code webview, else to the connected CLI `/ide`
  *  session (verified against claude-code 2.1.199, re-verified through 2.1.204).
  *  Rejection (command not found) drives the clipboard fallback tier. */
+// Exported for tests.
 export const CLAUDE_INSERT_AT_MENTIONED_COMMAND = "claude-code.insertAtMentioned";
 
 /** Claude Code commands tried, in order, to surface its input for a paste on
  *  the FALLBACK tier. Best-effort: each is executed independently and its
  *  rejection swallowed, so a missing Claude Code install never blocks the
  *  clipboard handoff. */
-export const HANDOFF_OPEN_COMMANDS = ["claude-vscode.editor.open", "claude-vscode.focus"] as const;
+const HANDOFF_OPEN_COMMANDS = ["claude-vscode.editor.open", "claude-vscode.focus"] as const;
 
 export type HandleContextHandoffPayload = {
   hasSelection: boolean;
@@ -210,6 +211,7 @@ function hasControlChar(path: string): boolean {
  *    multi-line range  → `@${rel}#L${start}-${end}`.
  *  The path is stripped of C0/DEL control characters first — see
  *  stripControlChars for the paste-injection rationale. */
+// Exported for tests.
 export function buildContextReference(
   relativePath: string,
   hasSelection: boolean,
@@ -235,6 +237,7 @@ function clampLine(line: number, lineCount: number): number {
  *  `lineCount` must come from the LIVE document, read AFTER any save — see
  *  deps.getLineCount for why. The floor of 1 covers an empty document: line 1
  *  always exists. */
+// Exported for tests.
 export function clampHandoffSelection(
   payload: HandleContextHandoffPayload,
   lineCount: number

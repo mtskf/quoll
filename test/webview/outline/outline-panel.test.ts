@@ -10,11 +10,12 @@ import {
   setEditorPrefsEffect,
 } from "../../../src/webview/cm/editor-prefs.js";
 import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
-import { outlinePlugin, quollOutline } from "../../../src/webview/cm/outline/index.js";
 import {
   DEFAULT_WIDTH_PX,
   OUTLINE_OPEN_CLASS,
   OUTLINE_PINNED_CLASS,
+  outlinePlugin,
+  quollOutline,
 } from "../../../src/webview/cm/outline/outline-panel.js";
 import { quollUpdateConfigSink } from "../../../src/webview/cm/outline/update-config-sink.js";
 import { patchPersistedState, readPersistedState } from "../../../src/webview/host.js";

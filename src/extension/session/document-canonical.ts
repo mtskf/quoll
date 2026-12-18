@@ -34,6 +34,7 @@ export function canonicalizeText(text: string, eol: EndOfLine): string {
 /** The single `EndOfLine` → wire separator mapping. `canonicalizeText` uses it
  *  too, so the separator the seed content is canonicalised to and the `eol`
  *  the Document carries on the wire cannot drift apart. */
+// Exported for tests.
 export function documentEolOf(eol: EndOfLine): DocumentEol {
   return eol === EndOfLine.CRLF ? "\r\n" : "\n";
 }

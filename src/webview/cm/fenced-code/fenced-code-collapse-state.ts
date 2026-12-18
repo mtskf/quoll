@@ -16,10 +16,12 @@ type Tree = ReturnType<typeof syntaxTree>;
 type SyntaxNode = Tree["topNode"];
 
 // Both moved to the shared collapse layer; re-exported so no importer changes.
+// Exported for tests.
 export { COLLAPSE_THRESHOLD, parkSelectionOutsideConceal };
 
 /** Toggle a block's expanded state. `key` is the open-fence line.from offset; it
  *  is mapped through document changes so a held effect survives a same-tick edit. */
+// Exported for tests.
 export const setFencedCollapseEffect = StateEffect.define<{ key: number; expanded: boolean }>({
   map: (value, changes) => ({ key: changes.mapPos(value.key, 1), expanded: value.expanded }),
 });
@@ -54,6 +56,7 @@ export interface FencedBlockGeometry {
 /** Geometry for `node` iff it is a TOP-LEVEL FencedCode outside the leading frontmatter
  *  whose body exceeds the threshold; `null` otherwise. Top-level gate matches
  *  fenced-code-copy-button.ts. */
+// Exported for tests.
 export function fencedBlockGeometry(
   state: EditorState,
   node: SyntaxNode
@@ -110,6 +113,7 @@ export function fencedBlockGeometry(
  *  it. Iterating and matching the same key the build uses makes indented and
  *  unindented fences behave identically. Click-time only (a user gesture), so a
  *  full iterate is cheap. */
+// Exported for tests.
 export function findCollapsibleFencedBlockAt(
   state: EditorState,
   key: number

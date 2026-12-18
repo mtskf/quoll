@@ -69,6 +69,7 @@ export function fencedCodeFenceLandmarks(doc: Text, node: SyntaxNode): FencedCod
  *  when the block has no body. Thin projection of {@link fencedCodeFenceLandmarks}
  *  so the body-only consumers (copy button, collapse threshold) share its single
  *  CodeMark walk. */
+// Exported for tests.
 export function fencedCodeBodyLineSpan(
   doc: Text,
   node: SyntaxNode

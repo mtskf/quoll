@@ -94,6 +94,7 @@ interface CaretApiHost {
  *  with no resolver the widget keeps its plain collapsed-caret behaviour
  *  instead of guessing. `.bind(doc)` because both are Document methods that
  *  throw "illegal invocation" when called with a detached receiver. */
+// Exported for tests.
 export const defaultCaretResolver: CaretResolver = (x, y, doc) => {
   const api: CaretApiHost = doc;
   const fromPoint = api.caretPositionFromPoint?.bind(doc);

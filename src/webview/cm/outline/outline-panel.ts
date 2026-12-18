@@ -48,6 +48,7 @@ import { quollUpdateConfigSink } from "./update-config-sink.js";
 // The runtime-resizable sidebar-width constant is owned by resize-handle.ts (the
 // module that reads/writes it). Re-exported here to keep the public import path
 // stable for the styles.css parity contract test, which imports it from this file.
+// Exported for tests.
 export { DEFAULT_WIDTH_PX };
 
 /** Toggle chord. CM-scoped (fires only while the editor has focus), so it never
@@ -96,6 +97,7 @@ const HOVER_OPEN_DELAY_MS = 120;
 
 /** Host classes CSS keys ALL open/pinned geometry off. Exported for tests. */
 export const OUTLINE_OPEN_CLASS = "quoll-outline-open";
+// Exported for tests.
 export const OUTLINE_PINNED_CLASS = "quoll-outline-pinned";
 
 class OutlinePanel implements PluginValue {
@@ -1061,6 +1063,7 @@ class OutlinePanel implements PluginValue {
 }
 
 /** Exported so the keymap and tests reach the instance via `view.plugin(...)`. */
+// Exported for tests.
 export const outlinePlugin = ViewPlugin.fromClass(OutlinePanel);
 
 const outlineKeymap = keymap.of([

@@ -316,6 +316,7 @@ function toggleCode(state: EditorState): FormatSpec {
  *  across lines is left as it is, as the URL paste does: a later line that
  *  starts a block (a blank line, `>`, a list marker, a fence) ends the
  *  paragraph, and the label would no longer close as one link. */
+// Exported for tests.
 export function computeLinkWrap(state: EditorState): FormatSpec {
   const { from, to } = state.selection.main;
   if (from === to) {
@@ -334,6 +335,7 @@ export function computeLinkWrap(state: EditorState): FormatSpec {
   };
 }
 
+// Exported for tests.
 export function computeInlineFormat(state: EditorState, action: FormatAction): FormatSpec {
   if (action === "link") {
     return computeLinkWrap(state);

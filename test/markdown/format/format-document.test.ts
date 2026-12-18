@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyEdits } from "../../../src/markdown/format/edit.js";
-import {
-  FormatTooLargeError,
-  formatDocument,
-  formatDocumentEdits,
-} from "../../../src/markdown/format/index.js";
+import { formatDocument } from "../../../src/markdown/format/format-document.js";
+import { FormatTooLargeError, formatDocumentEdits } from "../../../src/markdown/format/index.js";
 
 describe("formatDocument", () => {
   it("applies table, renumber, blank, and trim rules together", () => {

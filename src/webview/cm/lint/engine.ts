@@ -21,6 +21,7 @@ export type LintOptions = { readonly prose?: boolean };
 // rules never throw on valid input, so this changes nothing for them).
 // Exported for the isolation unit test (a throwing rule yields [] without taking
 // down the others); not part of the engine's public entry-point surface.
+// Exported for tests.
 export function runRuleSafely(rule: LintRule, ctx: LintContext): LintDiagnostic[] {
   try {
     return rule(ctx);
@@ -127,6 +128,7 @@ export function lintMarkdown(raw: string, options: LintOptions = {}): LintDiagno
 // superset of the real edit — enough for `TreeFragment.applyChanges` to know
 // which fragments to drop; a slightly-wide range only reduces reuse, never
 // correctness. Identical strings yield an empty range (full reuse).
+// Exported for tests.
 export function diffRange(a: string, b: string): ChangedRange {
   const max = Math.min(a.length, b.length);
   let prefix = 0;

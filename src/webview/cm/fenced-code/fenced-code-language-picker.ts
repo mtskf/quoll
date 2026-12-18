@@ -21,6 +21,7 @@ import { fenceLanguageTarget } from "./fenced-code-language.js";
 import { LanguagePickerWidget } from "./fenced-code-language-picker-widget.js";
 import { buildVisibleFencedCodeWidgets } from "./fenced-code-open-widgets.js";
 
+// Exported for tests.
 export function buildLanguagePickers(ctx: BuildContext): DecorationSet {
   if (ctx.state.readOnly) {
     return Decoration.none;

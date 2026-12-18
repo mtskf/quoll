@@ -81,6 +81,7 @@ const CALLOUT_MARKER_RE = /^\[!(note|tip|important|warning|caution)\](?:[-+])?(?
  *  BETWEEN markers (`  >\t> [!NOTE]`) still opens a nested callout — each verified
  *  against Lezer across a broad prefix battery. Pure — the sole input is the
  *  first line's text. */
+// Exported for tests.
 export function calloutTypeForLine(lineText: string): CalloutType | null {
   return matchCalloutMarker(lineText)?.type ?? null;
 }
@@ -171,11 +172,7 @@ export function calloutTypeForOutermost(doc: Text, node: SyntaxNode): CalloutTyp
  *  CONTENT line even if a future Lezer overshoots node.to onto a trailing line
  *  (quoll-lezer-table-to-overshoots-trailing-line); boundary-inclusive via
  *  intersectsAnySelection. */
-export function calloutBlockRevealed(
-  doc: Text,
-  selection: EditorSelection,
-  node: SyntaxNode
-): boolean {
+function calloutBlockRevealed(doc: Text, selection: EditorSelection, node: SyntaxNode): boolean {
   return intersectsAnySelection(selection, doc.lineAt(node.from).from, doc.lineAt(node.to - 1).to);
 }
 

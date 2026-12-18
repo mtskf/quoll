@@ -70,7 +70,7 @@ const STRUCTURAL =
  *  whose only char is one of those is NOT a boundary, and stopping the walk there
  *  would drop the marker line of a Setext block that spans it → under-recompute.
  *  The common case is a truly-empty line (`""`). */
-export function isBlankLine(text: string): boolean {
+function isBlankLine(text: string): boolean {
   return /^[ \t]*$/.test(text);
 }
 
@@ -154,6 +154,7 @@ const TABLE_DELIMITER_LINE = /^[>\s]*(?:\|\s*)?:?-+:?\s*\|(?:\s*:?-+:?\s*\|)*(?:
  *  rewrite that matches the same short lines passes the corpus, so at each bump re-read
  *  upstream's regex and re-derive how each call site reads the line, rather than assuming
  *  one read. */
+// Exported for tests.
 export function isTableDelimiterShaped(text: string): boolean {
   return TABLE_DELIMITER_LINE.test(text);
 }
@@ -269,6 +270,7 @@ export function tableRowShapeChanged(oldText: string, newText: string): boolean 
  *  Memoised per Transaction so every consumer shares one dual-slice scan per
  *  dispatch (one scan per dispatch under CM 6.6.x). */
 const structuralMemo = new WeakMap<Transaction, boolean>();
+// Exported for tests.
 export function touchesStructuralReparse(tr: Transaction): boolean {
   const cached = structuralMemo.get(tr);
   if (cached !== undefined) {

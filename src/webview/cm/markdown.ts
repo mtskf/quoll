@@ -149,7 +149,7 @@ const foldOverrides: Record<string, FoldFn> = {
   ListItem: listItemFold,
 };
 
-export const nonFoldableBlocks: MarkdownExtension = {
+const nonFoldableBlocks: MarkdownExtension = {
   props: [
     // Function-form source: Lezer hands it the PRE-extension type, so
     // `type.prop(foldNodeProp)` is upstream's fold for EVERY Block type (HTMLBlock,

@@ -13,8 +13,10 @@ export interface PendingPasteOperation {
   readonly selectionMoved: boolean;
 }
 
+// Exported for tests.
 export const completingPasteOperation = Annotation.define<string>();
 
+// Exported for tests.
 export const registerPasteOperation = StateEffect.define<PendingPasteOperation>();
 const removePasteOperation = StateEffect.define<string>();
 
@@ -28,6 +30,7 @@ function rangesConflict(a: { from: number; to: number }, b: { from: number; to: 
   return a.from < b.to && b.from < a.to;
 }
 
+// Exported for tests.
 export const pendingPasteOperations = StateField.define<readonly PendingPasteOperation[]>({
   create: () => [],
   update(value, tr) {
@@ -329,6 +332,7 @@ export function createPasteOperationCoordinator(options: {
 }
 
 /** Normalize before computing separators or offsets. The decision already owns indentation. */
+// Exported for tests.
 export function composePasteReplacement(
   state: EditorState,
   decision: PasteDecision,

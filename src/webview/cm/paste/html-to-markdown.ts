@@ -254,6 +254,7 @@ function styleCancelsEmphasis(el: Element, prop: keyof typeof EMPHASIS_CANCELLED
  *  later, in the serializer; it at most doubles the text, and the final output
  *  length check stays authoritative). Emphasis tags only change the style mask:
  *  markers, their placement and the visually-empty case are the serializer's job. */
+// Exported for tests.
 export function collectInline(
   node: Node,
   depth: number,

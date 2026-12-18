@@ -64,6 +64,7 @@ function continuationPrefix(lead: string): string {
 /** Enter: on an UNCLOSED ```-fence opener line, insert an empty body line + a
  *  matching closing fence and land the caret on the body line. Returns false in
  *  every other case so the default Enter (newline) still runs. */
+// Exported for tests.
 export const autoCloseFenceOnEnter: Command = (view) => {
   const { state } = view;
   if (state.readOnly) {

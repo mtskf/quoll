@@ -35,6 +35,7 @@ export type SwitchTarget = "to-text" | "to-quoll" | "none";
 /** Pure direction decision. Forward (Quoll active) takes priority over reverse.
  *  `activeMarkdownUriKey` is the active text editor's `Uri.toString()` when it is
  *  a markdown document, else null. */
+// Exported for tests.
 export function decideSwitchTarget(ctx: {
   onQuollTab: boolean;
   activeMarkdownUriKey: string | null;

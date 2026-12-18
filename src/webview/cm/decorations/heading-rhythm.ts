@@ -57,7 +57,7 @@ type NodeRef = Parameters<NonNullable<Parameters<Tree["iterate"]>[0]["enter"]>>[
  *  level, not just the H1-3 that inflate the gutter row. quollHighlightSpec
  *  styles Setext headings too (via the heading1/2 tags), and Setext only reaches
  *  level 2, so the `[3-6]` alternatives are ATX-only in practice. */
-export const HEADING_NODE = /^(?:ATXHeading|SetextHeading)([1-6])$/;
+const HEADING_NODE = /^(?:ATXHeading|SetextHeading)([1-6])$/;
 
 /** The shared eligibility predicate: returns the heading's level (1-6) for a
  *  rhythm-eligible heading, else `null`. Used by BOTH the content ViewPlugin
@@ -127,6 +127,7 @@ export function headingRhythmLevel(
  *  parsed-tree / exclusion-zone-facet change ONLY — deliberately NO
  *  `selectionSet` (the rhythm space is the same whether or not the caret is on
  *  the heading; adding `u.selectionSet ||` reds the revert-check). */
+// Exported for tests.
 export function headingRhythmNeedsRebuild(u: ViewUpdate): boolean {
   return (
     u.docChanged ||
@@ -136,6 +137,7 @@ export function headingRhythmNeedsRebuild(u: ViewUpdate): boolean {
   );
 }
 
+// Exported for tests.
 export function buildHeadingRhythm(
   ctx: BuildContext,
   zones: readonly { from: number; to: number }[] = []

@@ -14,6 +14,7 @@ import { decideRichPaste } from "./rich-html-paste.js";
 import { decideUrlPaste } from "./url-link-paste.js";
 
 // Capture each clipboard flavour and File once, before the DOM event returns.
+// Exported for tests.
 export function snapshotClipboard(data: DataTransfer | null) {
   const types = Array.from(data?.types ?? []);
   const flavour = (type: string) => ({
@@ -29,7 +30,7 @@ export function snapshotClipboard(data: DataTransfer | null) {
 }
 
 /** First applicable representation owns its complete replacement range. */
-export function decideClipboardPaste(
+function decideClipboardPaste(
   snapshot: ReturnType<typeof snapshotClipboard>,
   state: EditorState
 ): PasteDecision | null {

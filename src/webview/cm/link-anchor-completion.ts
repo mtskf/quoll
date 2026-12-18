@@ -108,6 +108,7 @@ function applyHeadingCompletion(
   });
 }
 
+// Exported for tests.
 export const linkAnchorCompletionSource: CompletionSource = (context) => {
   const { state, pos } = context;
   if (state.readOnly) {

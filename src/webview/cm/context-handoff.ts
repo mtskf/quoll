@@ -22,8 +22,6 @@ import { type Command, type EditorView, keymap } from "@codemirror/view";
 import { PROTOCOL_VERSION, type WebviewToHost } from "../../shared/protocol.js";
 import { type PostMessageHost, safePostMessage } from "../safe-post-message.js";
 
-export type HandoffHost = PostMessageHost;
-
 /** Run `post` once the host holds the text the user is looking at. edit-sync
  *  debounces outbound Edits and single-flights them, so a handoff posted
  *  straight away would point Claude / Codex at host content that lacks what the
@@ -57,6 +55,7 @@ async function afterSettled(
 
 /** The chord string. Single source of truth — used by the keymap and pinned
  *  by a unit test. Mod = Cmd (mac) / Ctrl (win+linux); Alt = Option (mac). */
+// Exported for tests.
 export const CONTEXT_HANDOFF_KEY = "Mod-Alt-k";
 
 /** The Codex chord string. Single source of truth — used by the keymap and
@@ -67,6 +66,7 @@ export const CONTEXT_HANDOFF_KEY = "Mod-Alt-k";
  *  returns true), so the panel toggle should not fire — verified in the manual
  *  smoke. Fallback ladder if it collides: add `stopPropagation: true` to the
  *  binding below, else change this to "Mod-Alt-j". */
+// Exported for tests.
 export const CODEX_CONTEXT_HANDOFF_KEY = "Mod-j";
 
 /** Map the MAIN selection range to 1-based inclusive line numbers. Pure doc
@@ -75,6 +75,7 @@ export const CODEX_CONTEXT_HANDOFF_KEY = "Mod-j";
  *  at-mention). An empty range (caret) reports hasSelection=false but still
  *  carries the caret line so the wire shape is uniform; the host emits a
  *  whole-file reference in that case. */
+// Exported for tests.
 export function selectionToHandoff(state: EditorState): {
   hasSelection: boolean;
   startLine: number;
@@ -97,7 +98,11 @@ export function selectionToHandoff(state: EditorState): {
 /** The handoff Command. Exported so the keymap test can invoke it directly on
  *  a real EditorView (black-box) rather than introspecting the Extension graph
  *  or firing a platform-dependent synthetic key event. */
-export function contextHandoffCommand(host: HandoffHost, settle: () => Promise<boolean>): Command {
+// Exported for tests.
+export function contextHandoffCommand(
+  host: PostMessageHost,
+  settle: () => Promise<boolean>
+): Command {
   return (view) => {
     const pressed = view.state;
     void afterSettled(view, settle, () => {
@@ -127,8 +132,9 @@ export function contextHandoffCommand(host: HandoffHost, settle: () => Promise<b
 /** The Codex handoff Command. Posts an envelope-only `codex-context-handoff`
  *  (Codex adds the WHOLE file via addFileToThread — no selection geometry).
  *  Exported so the keymap test can invoke it directly on a real EditorView. */
+// Exported for tests.
 export function codexContextHandoffCommand(
-  host: HandoffHost,
+  host: PostMessageHost,
   settle: () => Promise<boolean>
 ): Command {
   return (view) => {
@@ -149,7 +155,7 @@ export function codexContextHandoffCommand(
  *  defaultKeymap and (for Mod-j) claim the chord before it could reach the
  *  workbench togglePanel binding. */
 export function quollContextHandoffKeymap(
-  host: HandoffHost,
+  host: PostMessageHost,
   settle: () => Promise<boolean>
 ): Extension {
   return Prec.high(

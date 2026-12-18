@@ -54,6 +54,7 @@ export function formatDocumentEdits(
   );
 }
 
+// Exported for tests.
 export function formatDocument(source: string): string {
   return applyEdits(source, formatDocumentEdits(source));
 }

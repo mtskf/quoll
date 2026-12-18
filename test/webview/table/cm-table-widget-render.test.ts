@@ -14,7 +14,6 @@ import {
   type WebviewToHost,
 } from "../../../src/shared/protocol.js";
 import {
-  type LinkOpenHost,
   quollTableLinkOpen,
   quollTableLinkOpener,
   tryOpenLinkAt,
@@ -22,6 +21,7 @@ import {
 import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
 import { tableBlockField } from "../../../src/webview/cm/table/table-field.js";
 import { TableBlockWidget } from "../../../src/webview/cm/table/table-widget.js";
+import type { PostMessageHost } from "../../../src/webview/safe-post-message.js";
 import { settledState } from "../helpers/settled-state.js";
 import { settledMount } from "../helpers/settled-view.js";
 import { makeWidget, mockView, SRC, stubView } from "./helpers/widget-fixtures.js";
@@ -433,7 +433,7 @@ describe("table link activation in EditorView", () => {
     ["HTTPS", "https://example.com", "open-external"],
     ["mailto", "mailto:a@b.test", "open-external"],
   ] as const)("%s modifier-click posts exactly one message for %s", (_kind, href, type) => {
-    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const postMessage = vi.fn<PostMessageHost["postMessage"]>();
     const { view } = mountLink(href, quollTableLinkOpener({ postMessage }));
     try {
       const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
@@ -455,7 +455,7 @@ describe("table link activation in EditorView", () => {
 
   it("opens an entity-space-prefixed https URL externally, trimmed, like prose", () => {
     const href = "&#32;https://example.com";
-    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const postMessage = vi.fn<PostMessageHost["postMessage"]>();
     const { view } = mountLink(href, quollTableLinkOpener({ postMessage }), "site");
     try {
       const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
@@ -473,7 +473,7 @@ describe("table link activation in EditorView", () => {
 
   it("opens an at-cap https URL behind an entity space with one trimmed post", () => {
     const atCap = `https://example.com/${"a".repeat(MAX_HREF_LENGTH - "https://example.com/".length)}`;
-    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const postMessage = vi.fn<PostMessageHost["postMessage"]>();
     const { view } = mountLink(`&#32;${atCap}`, quollTableLinkOpener({ postMessage }), "site");
     try {
       const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
@@ -491,7 +491,7 @@ describe("table link activation in EditorView", () => {
 
   it("posts the same decoded destination with leading space as prose", () => {
     const href = "&#32;notes.md";
-    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const postMessage = vi.fn<PostMessageHost["postMessage"]>();
     const { view } = mountLink(href, quollTableLinkOpener({ postMessage }), "note");
     try {
       const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
@@ -506,7 +506,7 @@ describe("table link activation in EditorView", () => {
       const prose = settledState(
         EditorState.create({ doc: `See [note](${href})`, extensions: [quollMarkdownLanguage()] })
       );
-      const prosePost = vi.fn<LinkOpenHost["postMessage"]>();
+      const prosePost = vi.fn<PostMessageHost["postMessage"]>();
       expect(tryOpenLinkAt(prose, 6, { postMessage: prosePost }, () => {})).toBe(true);
       expect(prosePost.mock.calls).toEqual(postMessage.mock.calls);
     } finally {
@@ -527,7 +527,7 @@ describe("table link activation in EditorView", () => {
   });
 
   it("matching fragment moves the caret to the heading, requests scrolling, and focuses the editor", () => {
-    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const postMessage = vi.fn<PostMessageHost["postMessage"]>();
     const transactions: Transaction[] = [];
     const { view, headingFrom } = mountLink("#heading", [
       quollTableLinkOpener({ postMessage }),
@@ -555,7 +555,7 @@ describe("table link activation in EditorView", () => {
     ["missing fragment", "#missing", { ctrlKey: true }],
     ["plain click", "https://example.com", {}],
   ] as const)("%s places the caret without posting", (_kind, href, keys) => {
-    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const postMessage = vi.fn<PostMessageHost["postMessage"]>();
     const { view, cellFrom } = mountLink(href, quollTableLinkOpener({ postMessage }));
     try {
       const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;
@@ -620,7 +620,7 @@ describe("table link activation in EditorView", () => {
   );
 
   it("opens the original destination after the DOM href is tampered with", () => {
-    const postMessage = vi.fn<LinkOpenHost["postMessage"]>();
+    const postMessage = vi.fn<PostMessageHost["postMessage"]>();
     const { view } = mountLink("https://example.com", quollTableLinkOpener({ postMessage }));
     try {
       const anchor = view.contentDOM.querySelector(".quoll-table-block a") as HTMLAnchorElement;

@@ -494,6 +494,7 @@ let loggedRenderThrow = false;
  *  `vi.resetModules()` would re-arm them too, but it forks cell-source-map.ts's
  *  registry as well, so the fresh renderer would register maps that the test's
  *  own `getCellSourceMap` cannot see.) */
+// Exported for tests.
 export function resetCellRenderLogLatchesForTest(): void {
   loggedUntiledMap = false;
   loggedRenderThrow = false;
@@ -617,6 +618,7 @@ function renderCellSafely(
  *  root owns these nodes' lifetime, so there is no lifecycle-scoped
  *  `AbortSignal` to thread in from a caller — this mints its own, matching the
  *  pre-containment behaviour (no scoping at all) for this signature. */
+// Exported for tests.
 export function renderCellInline(raw: string, resourceBase = ""): Node[] {
   return renderCellSafely(raw, resourceBase, new AbortController().signal).nodes;
 }

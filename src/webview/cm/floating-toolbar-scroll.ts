@@ -40,6 +40,7 @@ export type ToolbarScrollState = { visibility: ToolbarVisibility; anchor: number
 /** The single class the observer stamps on the `.quoll-editor` host. CSS
  *  (styles.css) slides both floating toggles off the top edge when present.
  *  The outline SIDEBAR is deliberately NOT chrome (see CHROME_SELECTOR). */
+// Exported for tests.
 export const CHROME_HIDDEN_CLASS = "quoll-chrome-hidden";
 
 /** The floating chrome the observer removes from the focus / a11y tree while
@@ -56,6 +57,7 @@ export const CHROME_HIDDEN_CLASS = "quoll-chrome-hidden";
  *  overlay must not be inert-hidden here. Pinned, it is a structural column
  *  that must survive scrolling. Queried at each transition (never cached) so
  *  plugin construction order is handled uniformly. */
+// Exported for tests.
 export const CHROME_SELECTOR = ".quoll-outline-toggle, .quoll-switch-editor-toggle";
 
 /** Default jitter dead-zone (px). Movement within this of the anchor does NOT
@@ -74,6 +76,7 @@ const DEFAULT_TOP_THRESHOLD_PX = 8;
  *   - inside the dead-zone → keep `prev` UNCHANGED (state AND anchor), so a slow
  *     sub-threshold drift accumulates instead of resetting each tick.
  *  Pinned by unit tests; the ViewPlugin is a thin adapter over this. */
+// Exported for tests.
 export function nextToolbarScrollState(
   prev: ToolbarScrollState,
   scrollTop: number,

@@ -60,6 +60,7 @@ const GUARD_PARSE_BUDGET_MS = 50;
  * (defer) when the tree can't be produced within the budget, so an unclassified
  * selection is never wrapped.
  */
+// Exported for tests.
 export function selectionIsPlainText(state: EditorState, from: number, to: number): boolean {
   if (!markdownLanguage.isActiveAt(state, from, 1)) {
     return false;

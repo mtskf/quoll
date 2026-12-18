@@ -97,6 +97,7 @@ export function perfReport(label: string): PerfSummary | null {
 }
 
 /** Clear all accumulators (test isolation; unused in production). */
+// Exported for tests.
 export function perfReset(): void {
   stats.clear();
 }

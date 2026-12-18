@@ -34,6 +34,7 @@ import { FencedCollapseToggleWidget } from "./fenced-code-collapse-widget.js";
 
 /** Public helper kept for the existing unit tests — a thin projection of the full
  *  state (decorations + a fresh copy of the reconciled live expanded-key set). */
+// Exported for tests.
 export function buildFencedCollapse(
   state: EditorState,
   expanded: ReadonlySet<number>
@@ -240,6 +241,7 @@ export const fencedCodeCollapseField = defineLineCollapseField(fencedCollapseSpe
 // Test-only oracle — identical reducer, always full-recompute on docChanged, NO
 // `provide` (never wired into editor.ts). Used by cm-fenced-collapse-bounded.test.ts
 // as the bounded≡full oracle; it carries the same sticky expanded state.
+// Exported for tests.
 export const fencedCodeCollapseFieldFullRecompute = defineLineCollapseField(
   fencedCollapseSpec,
   "full"

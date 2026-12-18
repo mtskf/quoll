@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDocument } from "../../../src/markdown/format/index.js";
+import { formatDocument } from "../../../src/markdown/format/format-document.js";
 
 // Byte-preservation pins for each protected block node. Each source packs trailing
 // whitespace INSIDE the block, so if its node name were dropped from PROTECTED_NODES

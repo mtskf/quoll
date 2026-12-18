@@ -31,6 +31,7 @@ const EOL_CRLF: EndOfLineValue = 2;
  *  `Position` convention); the status bar shows it 1-based. A non-empty
  *  primary selection appends ` (N selected)`, matching VS Code's native
  *  format; `selectedChars <= 0` (collapsed) renders position-only. */
+// Exported for tests.
 export function formatCaretPosition(caret: Caret, selectedChars = 0): string {
   const position = `Ln ${caret.line + 1}, Col ${caret.character + 1}`;
   return selectedChars > 0 ? `${position} (${selectedChars} selected)` : position;
@@ -39,6 +40,7 @@ export function formatCaretPosition(caret: Caret, selectedChars = 0): string {
 /** `LF` / `CRLF` from a `vscode.EndOfLine` value (1 = LF, 2 = CRLF). The input
  *  is the `1 | 2` union only; the runtime `else` (→ LF) is defensive, not a
  *  third case — the type keeps callers from ever passing anything else. */
+// Exported for tests.
 export function formatEol(eol: EndOfLineValue): string {
   return eol === EOL_CRLF ? "CRLF" : "LF";
 }
@@ -139,6 +141,7 @@ function stripNonProse(text: string): string {
  *  alphanumeric test keeps bare Markdown punctuation (`#`, `-`, `>`, `|`) from
  *  counting as words. Known limitation: scripts without inter-word spaces (e.g.
  *  CJK) count a run as one word — accepted for a v1 status-bar estimate. */
+// Exported for tests.
 export function countWords(text: string): number {
   let count = 0;
   for (const token of stripNonProse(text).split(/\s+/)) {
@@ -151,12 +154,14 @@ export function countWords(text: string): number {
 
 /** Raw character count — the document's total length (UTF-16 code units,
  *  matching VS Code's native readout). NOT frontmatter/code-filtered. */
+// Exported for tests.
 export function countCharacters(text: string): number {
   return text.length;
 }
 
 /** Whole-minute reading-time estimate: prose words ÷ READING_WPM, rounded up.
  *  0 words → 0 min (no special-casing); 1–200 words → 1 min. */
+// Exported for tests.
 export function estimateReadingMinutes(words: number): number {
   return Math.ceil(words / READING_WPM);
 }
@@ -171,6 +176,7 @@ function groupThousands(n: number): string {
  *  numbers grouped with thousands separators, singular nouns for a count of 1
  *  (`min read` stays fixed). Pure function of the document text — the single
  *  place the counting rule is rendered. */
+// Exported for tests.
 export function formatDocumentStats(text: string): string {
   const words = countWords(text);
   const chars = countCharacters(text);

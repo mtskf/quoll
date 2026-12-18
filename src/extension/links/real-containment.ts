@@ -5,6 +5,7 @@ import { dirname, resolve, sep } from "node:path";
  *  Both paths have already been resolved by the caller. A separator-terminated
  *  prefix compare is used because win32 `path.relative` ignores case, which
  *  would treat a per-directory case-sensitive sibling (NTFS) as inside. */
+// Exported for tests.
 export function isRealPathWithinRoot(realTarget: string, realRoot: string): boolean {
   const root = resolve(realRoot);
   const target = resolve(realTarget);

@@ -19,6 +19,7 @@ export interface ImageDimensions {
   height: number;
 }
 
+// Exported for tests.
 export class ImageDimensionCache {
   readonly #map = new Map<string, ImageDimensions>();
 

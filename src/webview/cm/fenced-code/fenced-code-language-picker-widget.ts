@@ -39,20 +39,25 @@ import { setFenceLanguage } from "./fenced-code-language-command.js";
 import { LANGUAGE_OPTIONS } from "./fenced-code-languages.js";
 import type { OpenLineOffset } from "./fenced-code-node.js";
 
+// Exported for tests.
 export const PICKER_CLASS = "quoll-language-picker";
 /** Wrapper span class (ALWAYS present). `is-labeled` is added when a language is
  *  set — the header-bar theme shows it as the left label ONLY in reading mode (the
  *  block's fence concealed); a bare (`is-labeled`-absent) wrapper and an editing/
  *  revealed labelled wrapper are both hidden. */
+// Exported for tests.
 export const PICKER_LABEL_CLASS = "quoll-language-picker-label";
+// Exported for tests.
 export const PICKER_LABELED_CLASS = "is-labeled";
 const PICKER_LABEL = "Code block language";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Class on the leading `square-code` icon SVG (left of the language name). */
+// Exported for tests.
 export const PICKER_ICON_CLASS = "quoll-language-picker-icon";
 /** Class on the trailing chevron SVG (the dropdown-affordance caret, right side). */
+// Exported for tests.
 export const PICKER_CARET_CLASS = "quoll-language-picker-caret";
 
 // Lucide (https://lucide.dev, MIT) glyphs, INLINED as static SVG built via
@@ -64,8 +69,10 @@ export const PICKER_CARET_CLASS = "quoll-language-picker-caret";
 // label — including the icon or the caret — still opens the native dropdown.
 //   - `square-code` (leading): a rounded square framing a `< >` chevron.
 //   - `chevron-down` (trailing): the caret that signals the language IS a dropdown.
+// Exported for tests.
 export const SQUARE_CODE_PATH_LEFT = "m10 9-3 3 3 3";
-export const SQUARE_CODE_PATH_RIGHT = "m14 15 3-3-3-3";
+const SQUARE_CODE_PATH_RIGHT = "m14 15 3-3-3-3";
+// Exported for tests.
 export const CHEVRON_DOWN_PATH = "m6 9 6 6 6-6";
 
 type IconChild = { tag: "rect" | "path"; attrs: Record<string, string> };

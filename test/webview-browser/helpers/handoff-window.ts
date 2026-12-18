@@ -10,7 +10,7 @@ import { frames, raf } from "./frames.js";
 import "../../../src/webview/styles.css";
 import { quollFloatingToolbarScroll } from "../../../src/webview/cm/floating-toolbar-scroll.js";
 import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
-import { outlinePlugin, quollOutline } from "../../../src/webview/cm/outline/index.js";
+import { outlinePlugin, quollOutline } from "../../../src/webview/cm/outline/outline-panel.js";
 import { quollTheme } from "../../../src/webview/cm/theme.js";
 
 /** ~450 lines with headings so the outline populates and the doc scrolls far. */

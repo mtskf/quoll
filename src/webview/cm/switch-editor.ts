@@ -60,6 +60,7 @@ export const switchLock = StateField.define<boolean>({
  *  accepted trade-off: it is identical to VS Code's reverse `ctrl+alt+e` binding,
  *  so it introduces no behaviour the reverse direction doesn't already have. Kept
  *  in sync with the `ctrl+alt+e` / `cmd+alt+e` reverse entry in package.json. */
+// Exported for tests.
 export function matchesSwitchEditorChord(event: KeyboardEvent): boolean {
   return (
     event.code === "KeyE" && event.altKey && (event.metaKey || event.ctrlKey) && !event.shiftKey

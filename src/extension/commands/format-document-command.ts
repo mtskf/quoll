@@ -10,6 +10,7 @@ import { getActivePanelPost } from "./active-panel.js";
 /** Command body, exported as the unit-test seam. Palette-only and unscoped, so
  *  it is reachable with no Quoll panel active; the optional call this replaces
  *  turned that case into a silent no-op. */
+// Exported for tests.
 export function runFormatDocumentCommand(): void {
   const post = getActivePanelPost();
   if (post === null) {

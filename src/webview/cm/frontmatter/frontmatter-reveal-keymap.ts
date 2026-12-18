@@ -17,6 +17,7 @@ import { type Command, type EditorView, keymap } from "@codemirror/view";
 import { frontmatterBlockField } from "./frontmatter-field.js";
 import { revealFrontmatterAt } from "./reveal-state.js";
 
+// Exported for tests.
 export const frontmatterRevealUp: Command = (view: EditorView): boolean => {
   const rs = view.state.field(frontmatterBlockField, false);
   if (rs?.kind !== "collapsed") {

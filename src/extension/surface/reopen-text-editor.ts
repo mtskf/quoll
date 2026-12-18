@@ -12,6 +12,7 @@ import { commands, type Uri } from "vscode";
  *  SEPARATE tab beside any existing editor of the resource — it does NOT replace
  *  a Quoll custom tab (E2E-probed 2026-07-10). The in-place swap closes the
  *  source tab separately (see surface-swap.ts). A stable VS Code contract. */
+// Exported for tests.
 export const DEFAULT_TEXT_EDITOR_VIEW_TYPE = "default";
 
 /** Reopen `uri` in the built-in text editor. `exec` is seamed for unit tests;
