@@ -15,13 +15,14 @@
 // Every row that measures spans or steps runs under a frozen parse clock, so a parse always
 // reaches the stop CodeMirror asks for, and first asserts that the tree it reads is complete.
 import { syntaxTree } from "@codemirror/language";
-import { EditorState, type Transaction } from "@codemirror/state";
+import { ChangeSet, type ChangeSpec, EditorState, type Transaction } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { describe, expect, it } from "vitest";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import {
   __reparsedSpanSteps,
   isLocalEdit,
+  mapPositionsInOrder,
   narrowedReparsedSpan,
   type ReparsedSpan,
   reparsedBlockSpan,
@@ -464,6 +465,45 @@ describe("reparsedBlockSpan", () => {
 });
 
 describe("isLocalEdit", () => {
+  it("maps own-block boundaries in one ordered pass exactly as ChangeDesc.mapPos", () => {
+    // Seeded LCG: random multi-range change sets (inserts, deletes, replaces, adjacent and
+    // same-position changes) and random queries, including every section boundary.
+    let seed = 12345;
+    const rand = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    let compared = 0;
+    for (let round = 0; round < 2000; round++) {
+      const len = 1 + rand(40);
+      const specs: ChangeSpec[] = [];
+      for (let pos = 0; pos <= len; ) {
+        const from = pos + rand(4);
+        if (from > len) {
+          break;
+        }
+        const to = Math.min(len, from + rand(3));
+        specs.push({ from, to, insert: "ab".slice(0, rand(3)) });
+        pos = to + rand(2);
+      }
+      const changes = ChangeSet.of(specs, len);
+      const queries: Array<[number, -1 | 1]> = [];
+      for (let q = 0; q < 12; q++) {
+        queries.push([rand(len + 1), rand(2) === 0 ? -1 : 1]);
+      }
+      changes.iterChangedRanges((fromA, toA) => {
+        for (const p of [fromA, toA]) {
+          queries.push([p, -1], [p, 1]);
+        }
+      }, true);
+      const got = mapPositionsInOrder(changes, queries);
+      const want = queries.map(([p, a]) => changes.mapPos(p, a));
+      expect(got, JSON.stringify({ specs, queries })).toEqual(want);
+      compared += queries.length;
+    }
+    expect(compared).toBeGreaterThan(30_000);
+  });
+
   it("prose keystroke → true", () => {
     const state = settled("# h\n\npara one\n\n- a\n");
     const tr = edit(state, { from: state.doc.toString().indexOf("one"), insert: "x" });

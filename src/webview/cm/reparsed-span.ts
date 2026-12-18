@@ -327,6 +327,18 @@ function collectOwnBlocks(
  *  the blocks after it keeps the span to itself, but its mapped old end no longer matches.
  *  Used only on partial snapshots (`boundedRebuildPlan`), after `frontierIncomplete`. */
 export function isLocalEdit(tr: Transaction): boolean {
+  let verdict = localMemo.get(tr);
+  if (verdict === undefined) {
+    verdict = computeIsLocalEdit(tr);
+    localMemo.set(tr, verdict);
+  }
+  return verdict;
+}
+
+// Memoised per Transaction like the spans: every bounded consumer shares one verdict.
+const localMemo = new WeakMap<Transaction, boolean>();
+
+function computeIsLocalEdit(tr: Transaction): boolean {
   const newTree = syntaxTree(tr.state);
   const oldTree = syntaxTree(tr.startState);
   const newOwn: OwnBlock[] = [];
@@ -353,12 +365,63 @@ export function isLocalEdit(tr: Transaction): boolean {
   if (newOwn.length !== oldOwn.length) {
     return false;
   }
+  const queries: Array<[number, -1 | 1]> = [];
+  for (const o of oldOwn) {
+    queries.push([o.from, -1], [o.to, 1]);
+  }
+  const mapped = mapPositionsInOrder(tr.changes, queries);
   return newOwn.every((n, i) => {
     const o = oldOwn[i] as OwnBlock;
-    return (
-      o.name === n.name &&
-      tr.changes.mapPos(o.from, -1) === n.from &&
-      tr.changes.mapPos(o.to, 1) === n.to
-    );
+    return o.name === n.name && mapped[2 * i] === n.from && mapped[2 * i + 1] === n.to;
   });
+}
+
+/** `changes.mapPos(pos, assoc)` (MapMode.Simple) for every query, in ONE ordered pass over
+ *  the changes: `mapPos` scans the change sections from the start on every call, so mapping
+ *  one boundary per edited block of an N-caret edit would cost O(N²). Results come back in
+ *  query order. The rule per changed section [fromA, toA) → [fromB, toB) is `mapPos`'s own:
+ *  a position before it maps through the gap; one it catches (inside, or at `fromA` of an
+ *  insertion with assoc < 0) maps to `fromB` at its start or with assoc < 0, else to `toB`.
+ *  Queries are visited by position, assoc −1 before +1, so a section skipped for one query
+ *  is skipped for every later one. Exported for its equivalence test. */
+export function mapPositionsInOrder(
+  changes: ChangeDesc,
+  queries: ReadonlyArray<readonly [number, -1 | 1]>
+): number[] {
+  const sections: number[] = [];
+  changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    sections.push(fromA, toA, fromB, toB);
+  }, true);
+  const order = queries.map((_, i) => i);
+  order.sort((x, y) => {
+    const [px, ax] = queries[x] as readonly [number, -1 | 1];
+    const [py, ay] = queries[y] as readonly [number, -1 | 1];
+    return px - py || ax - ay;
+  });
+  const out: number[] = new Array(queries.length);
+  let k = 0;
+  // Offset of the gap after the last section passed (new − old).
+  let delta = 0;
+  for (const qi of order) {
+    const [pos, assoc] = queries[qi] as readonly [number, -1 | 1];
+    let result: number | null = null;
+    while (k < sections.length) {
+      const fromA = sections[k] as number;
+      const toA = sections[k + 1] as number;
+      const fromB = sections[k + 2] as number;
+      const toB = sections[k + 3] as number;
+      if (pos < fromA) {
+        result = fromB - (fromA - pos);
+        break;
+      }
+      if (toA > pos || (toA === pos && assoc < 0 && fromA === toA)) {
+        result = pos === fromA || assoc < 0 ? fromB : toB;
+        break;
+      }
+      delta = toB - toA;
+      k += 4;
+    }
+    out[qi] = result ?? pos + delta;
+  }
+  return out;
 }

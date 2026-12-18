@@ -23,6 +23,8 @@
 // non-vacuity counters are stable under load.
 import { ensureSyntaxTree, syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 import {
+  ChangeDesc,
+  type ChangeSpec,
   Compartment,
   EditorSelection,
   EditorState,
@@ -47,7 +49,7 @@ import {
 import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import { isLocalEdit } from "../../src/webview/cm/reparsed-span.js";
-import { boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
+import { __blankRunSteps, boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
 import { tableBlockField } from "../../src/webview/cm/table/table-field.js";
 import {
   boundedFieldSnapshot,
@@ -968,4 +970,101 @@ describe("mapped-frontier admission — differential chains", () => {
     expect(counts.expansionSteps).toBeGreaterThan(26);
     expect(counts.settledCompared).toBe(CHAINS * 6);
   }, 300_000);
+});
+
+// Multi-range edits on a MAPPED PARTIAL snapshot: per-field work must stay O(N + published
+// run), with no per-caret rescans of the published prefix or of the earlier changes.
+describe("partial-snapshot admission — multi-range cost", () => {
+  /** Line-start offsets of every `## h` heading in `doc`. */
+  const headingLines = (doc: string): number[] => {
+    const out: number[] = [];
+    for (let i = doc.indexOf("## h\n"); i >= 0; i = doc.indexOf("## h\n", i + 1)) {
+      out.push(i);
+    }
+    return out;
+  };
+
+  it("N carets past a frontier inside a blank-free run walk the published run once per field", () => {
+    const stepsFor = (n: number): number => {
+      const fields = new Compartment();
+      const state = makeState(blankFreeHeadings(4000), fields);
+      const doc = state.doc.toString();
+      const frontier = syntaxTree(state).length;
+      const beyond = headingLines(doc).filter((p) => p > frontier + 50);
+      const changes: ChangeSpec[] = beyond
+        .slice(0, n * 3)
+        .filter((_, i) => i % 3 === 0)
+        .map((p) => ({ from: p + 4, insert: "x" }));
+      expect(changes).toHaveLength(n);
+      const before = __blankRunSteps;
+      const tr = under(FROZEN, () => state.update({ changes }));
+      const steps = __blankRunSteps - before;
+      const f = frontiers(tr);
+      expect(state.doc.lineAt(f.old).text).toBe("## h"); // the frontier is inside the run
+      expect(f.next).toBe(f.mapped);
+      expect(boundedRebuildPlan(tr)).not.toBe("full");
+      expect(compareWithRecreated(tr.state, fields)).toBeNull();
+      return steps;
+    };
+    const small = stepsFor(20);
+    const large = stepsFor(200);
+    expect(small).toBeGreaterThan(0); // the fields did walk the published run
+    expect(large).toBe(small);
+  });
+
+  it("N edited published headings before the frontier: boundary mapping stays linear", () => {
+    // Weighted mapping work: every ChangeDesc.mapPos call costs the number of changed
+    // ranges ending before its position (what CodeMirror scans from 0 on each call).
+    const workFor = (n: number): number => {
+      const doc = blankFreeHeadings(4000);
+      const bare = withParseClock(FROZEN, () =>
+        EditorState.create({ doc, extensions: [quollMarkdownLanguage()] })
+      );
+      const frontier = syntaxTree(bare).length;
+      const changes: ChangeSpec[] = headingLines(doc)
+        .filter((p) => p + 5 < frontier)
+        .slice(0, n)
+        .map((p) => ({ from: p + 4, insert: "x" }));
+      expect(changes).toHaveLength(n);
+      const tr = under(FROZEN, () => bare.update({ changes }));
+      expect(frontiers(tr).next).toBe(frontiers(tr).mapped);
+      const original = ChangeDesc.prototype.mapPos;
+      let work = 0;
+      const spy = vi.spyOn(ChangeDesc.prototype, "mapPos").mockImplementation(function (
+        this: ChangeDesc,
+        ...args: Parameters<ChangeDesc["mapPos"]>
+      ) {
+        const [pos] = args;
+        this.iterChangedRanges((fromA, toA) => {
+          if (toA < pos || (toA === pos && fromA < pos)) {
+            work++;
+          }
+        }, true);
+        return original.apply(this, args) as number;
+      });
+      let local: boolean;
+      try {
+        local = isLocalEdit(tr);
+        const firstWork = work;
+        // Memoised per transaction: the six consumers share one verdict.
+        expect(isLocalEdit(tr)).toBe(local);
+        expect(work).toBe(firstWork);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(local).toBe(true);
+      // Record equality on the same edit with the fields mounted.
+      const fields = new Compartment();
+      const state = makeState(doc, fields);
+      const withFields = under(FROZEN, () => state.update({ changes }));
+      expect(boundedRebuildPlan(withFields)).not.toBe("full");
+      expect(compareWithRecreated(withFields.state, fields)).toBeNull();
+      return work;
+    };
+    const small = workFor(20);
+    const large = workFor(200);
+    expect(small).toBeGreaterThan(0);
+    // Linear: 10× the carets may cost ~10× the work; per-block mapPos would cost ~100×.
+    expect(large).toBeLessThanOrEqual(small * 15);
+  });
 });

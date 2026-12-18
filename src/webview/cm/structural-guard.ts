@@ -339,21 +339,40 @@ export function expandToEnclosingBlock(
 }
 
 /** Each changed range of `tr`, expanded by `expandToEnclosingBlock` (capped at `scanTo`),
- *  for the fold and callout fields. Changed ranges arrive in ascending order and an
- *  expansion's `to` grows with the range's, so a range that ends inside the last expansion
- *  lies inside a union of whole blank-delimited runs that already holds its own run: its
- *  expansion would add nothing and is skipped. Each run is then walked once per field
- *  instead of once per caret (N carets in one blank-free run would cost O(N²) line visits).
- *  The union of the result is the same as expanding every range. */
+ *  for the fold and callout fields, in O(changed ranges + lines walked once). Two shortcuts,
+ *  both giving the same union as expanding every range:
+ *   - Changed ranges arrive in ascending order and an expansion's `to` grows with the
+ *     range's, so a range inside the last expansion lies inside a union of whole
+ *     blank-delimited runs that already holds its own run: it is skipped. N carets in one
+ *     blank-free run would otherwise walk it N times (O(N²) line visits).
+ *   - A range starting at or past `scanTo` expands to the run above the line holding
+ *     `scanTo` (the up-walk starts there for every such range) and to its own end's line
+ *     (the down-walk stops at `scanTo`). That top is walked once and reused, so N carets past
+ *     a mapped partial frontier do not re-walk the published run each. */
 export function expandChangedBlocks(tr: Transaction, scanTo: number): Interval[] {
   const state = tr.state;
+  const doc = state.doc;
   const out: Interval[] = [];
   let last: Interval | null = null;
+  let cappedTop: number | null = null;
   tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
     if (last !== null && fromB >= last.from && toB <= last.to) {
       return;
     }
+    if (fromB >= scanTo && cappedTop !== null) {
+      const iv = { from: cappedTop, to: doc.lineAt(Math.min(toB, doc.length)).to };
+      if (last !== null && last.from === cappedTop) {
+        out[out.length - 1] = iv;
+      } else {
+        out.push(iv);
+      }
+      last = iv;
+      return;
+    }
     last = expandToEnclosingBlock(state, fromB, toB, scanTo);
+    if (fromB >= scanTo) {
+      cappedTop = last.from;
+    }
     out.push(last);
   });
   return out;
