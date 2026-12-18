@@ -123,10 +123,11 @@ function censusExports(root: string, entryFiles: ReadonlySet<string>): Map<strin
       const isAlias = (exported.flags & ts.SymbolFlags.Alias) !== 0;
       const target = isAlias ? checker.getAliasedSymbol(exported) : exported;
       const decl = exported.declarations?.[0];
-      // A non-alias declared in another file arrives through `export *`,
-      // which is reported as unsupported above.
+      // An export whose declaration (alias or not) sits in another file
+      // arrives through `export *`, and `export * as ns` declares a namespace
+      // export: both are reported as unsupported above.
       const forwardedByStar =
-        (!isAlias && decl?.getSourceFile() !== sf) || (decl && ts.isNamespaceExport(decl));
+        decl !== undefined && (decl.getSourceFile() !== sf || ts.isNamespaceExport(decl));
       if (
         !decl ||
         forwardedByStar ||
@@ -258,8 +259,11 @@ describe("export-surface census (fixture)", () => {
       // although a test passes `(lib, "dead")` to a call that is not spyOn.
       // Star re-exports are rejected, with their forwarded names left uncensused.
       'src/star.ts:4: export type * as libTypes from "./lib.js";': "unsupported",
-      'src/star.ts:5: export * from "./upstream.js";': "unsupported",
-      'src/star.ts:6: export * as upstreamNamespace from "./upstream.js";': "unsupported",
+      // Forwards lib.ts's `inlineSibling`, an alias declared in lib.ts: no
+      // `src/star.ts::inlineSibling` entry may appear.
+      'src/star.ts:5: export * from "./lib.js";': "unsupported",
+      'src/star.ts:6: export * from "./upstream.js";': "unsupported",
+      'src/star.ts:7: export * as upstreamNamespace from "./upstream.js";': "unsupported",
     });
   });
 });
