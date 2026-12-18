@@ -338,9 +338,11 @@ type FoldGutterFieldSpec =
 
 /** The three gutter line-class fields (`headingFoldGutterLineClass`,
  *  `listFoldGutterLineClass`, `headingRhythmFoldGutterLineClass`) share one shape:
- *  a `RangeSet<GutterMarker>` built by a full walk, bounded-recomputed on the
- *  keystroke path, and rebuilt on structural reparse, frontier rejection by
- *  `frontierIncomplete`, or async background parse. They differ ONLY in (a) the
+ *  a `RangeSet<GutterMarker>` built by a full walk, bounded-recomputed on docChanged with
+ *  the plan's reparsed span added to the window (the blank-run expansion is skipped when
+ *  the plan `descended`), and fully rebuilt on a facet flip, a `boundedRebuildPlan` verdict
+ *  of "full" (the frontier moved, or a non-local edit on a partial snapshot), or an async
+ *  parse publication. They differ ONLY in (a) the
  *  per-field eligibility walk (`collect`) and (b) whether they read the `quollSyntaxExclusionZones` facet
  *  (`zoneAware`): the H1–H3 row-scale field is NOT zone-aware (its eligibility never
  *  depends on frontmatter/callout zones), while the list + rhythm fields are (a zone

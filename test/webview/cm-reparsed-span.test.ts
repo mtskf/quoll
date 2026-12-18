@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 //
 // `reparsedBlockSpan` derives, per transaction, the span of top-level blocks in the new tree
-// that were NOT reused at their mapped position, by walking outward from each changed range
-// until a STRUCTURAL witness stops it on each side (src/webview/cm/reparsed-span.ts).
+// that were NOT reused at their mapped position, by walking outward from the outermost
+// changed positions (backward from the lowest, forward from the highest) until a STRUCTURAL
+// witness stops it on each side (src/webview/cm/reparsed-span.ts).
 // `isLocalEdit` is the partial-snapshot locality test built on it.
 //
 // The exactness row is the evidence for the walk's contiguity argument: on every single-char
