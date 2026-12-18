@@ -50,39 +50,83 @@ export let __reparsedSpanSteps = 0;
 
 /** Soundness point 1 of the plan: `node` (a child of a new-tree parent whose old counterpart
  *  is `oldParent` — the Document at the top level) is a block the edit provably left alone. */
-function isWitness(
-  tr: Transaction,
-  inverse: ChangeDesc,
-  oldParent: SyntaxNode,
-  node: TreeCursor
-): boolean {
+function isWitness(tr: Transaction, m: Mapper, oldParent: SyntaxNode, node: TreeCursor): boolean {
   __reparsedSpanSteps++;
-  const changes = tr.changes;
-  const o = inverse.mapPos(node.from, -1);
-  if (changes.mapPos(o, -1) !== node.from || changes.mapPos(o, 1) !== node.from) {
+  const o = m.inv(node.from, -1);
+  if (m.fwd(o, -1) !== node.from || m.fwd(o, 1) !== node.from) {
     return false;
   }
   const old = oldParent.cursor();
   if (!old.childAfter(o) || old.from !== o || old.type !== node.type) {
     return false;
   }
-  if (changes.touchesRange(tr.startState.doc.lineAt(old.from).from, old.to)) {
+  if (m.touches(tr.startState.doc.lineAt(old.from).from, old.to)) {
     return false;
   }
-  return changes.mapPos(old.to, -1) === node.to && changes.mapPos(old.to, 1) === node.to;
+  return m.fwd(old.to, -1) === node.to && m.fwd(old.to, 1) === node.to;
 }
 
-const inverseMemo = new WeakMap<Transaction, ChangeDesc>();
+/** Position mapping for the witness walks, built once per transaction. `ChangeDesc.mapPos`
+ *  and `touchesRange` scan the change sections from the start on every call, so a walk that
+ *  checks M siblings after the last of N changes would cost O(N × M). Outside the changes
+ *  the answer is known: a position strictly before the first changed range maps to itself,
+ *  one strictly after the last maps by the total length delta (`mapPos` passes every
+ *  section and returns through the final gap), and a range wholly outside touches nothing.
+ *  At or inside the changed bounds, where the assoc matters, the real call is made. */
+export interface Mapper {
+  /** New-doc bounds of the changes: lowest changed `fromB`, highest `toB`. */
+  readonly first: number;
+  readonly last: number;
+  /** `tr.changes.mapPos(pos, assoc)`. */
+  fwd(pos: number, assoc: -1 | 1): number;
+  /** `tr.changes.invertedDesc.mapPos(pos, assoc)`. */
+  inv(pos: number, assoc: -1 | 1): number;
+  /** `tr.changes.touchesRange(from, to) !== false`. */
+  touches(from: number, to: number): boolean;
+}
 
-/** `tr.changes.invertedDesc` builds a new ChangeDesc on every read: build it once per
- *  transaction for the top-level and narrowed walks. */
-function inverseOf(tr: Transaction): ChangeDesc {
-  let inverse = inverseMemo.get(tr);
-  if (inverse === undefined) {
-    inverse = tr.changes.invertedDesc;
-    inverseMemo.set(tr, inverse);
+const mapperMemo = new WeakMap<Transaction, Mapper>();
+
+/** Exported for its equivalence test. */
+export function mapperOf(tr: Transaction): Mapper {
+  const cached = mapperMemo.get(tr);
+  if (cached !== undefined) {
+    return cached;
   }
-  return inverse;
+  const changes = tr.changes;
+  let firstA = Number.POSITIVE_INFINITY;
+  let lastA = Number.NEGATIVE_INFINITY;
+  let first = Number.POSITIVE_INFINITY;
+  let last = Number.NEGATIVE_INFINITY;
+  changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    firstA = Math.min(firstA, fromA);
+    lastA = Math.max(lastA, toA);
+    first = Math.min(first, fromB);
+    last = Math.max(last, toB);
+  });
+  const delta = changes.newLength - changes.length;
+  // `invertedDesc` builds a new ChangeDesc on every read: build it at most once.
+  let inverse: ChangeDesc | null = null;
+  const m: Mapper = {
+    first,
+    last,
+    fwd: (pos, assoc) =>
+      pos < firstA ? pos : pos > lastA ? pos + delta : changes.mapPos(pos, assoc),
+    inv: (pos, assoc) => {
+      if (pos < first) {
+        return pos;
+      }
+      if (pos > last) {
+        return pos - delta;
+      }
+      inverse ??= changes.invertedDesc;
+      return inverse.mapPos(pos, assoc);
+    },
+    touches: (from, to) =>
+      to < firstA || from > lastA ? false : changes.touchesRange(from, to) !== false,
+  };
+  mapperMemo.set(tr, m);
+  return m;
 }
 
 const spanMemo = new WeakMap<Transaction, ReparsedSpan>();
@@ -97,28 +141,18 @@ export function reparsedBlockSpan(tr: Transaction): ReparsedSpan {
     return cached;
   }
   __reparsedSpanSteps = 0;
-  const { first, last } = changedBounds(tr);
+  const m = mapperOf(tr);
   const w = walkChildren(
     tr,
-    inverseOf(tr),
+    m,
     syntaxTree(tr.state).topNode,
     syntaxTree(tr.startState).topNode,
-    first,
-    last
+    m.first,
+    m.last
   );
   const span = lineAlign(tr, w.lo, w.hi);
   spanMemo.set(tr, span);
   return span;
-}
-
-function changedBounds(tr: Transaction): { first: number; last: number } {
-  let first = Number.POSITIVE_INFINITY;
-  let last = Number.NEGATIVE_INFINITY;
-  tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
-    first = Math.min(first, fromB);
-    last = Math.max(last, toB);
-  });
-  return { first, last };
 }
 
 interface ChildWalk {
@@ -137,7 +171,7 @@ interface ChildWalk {
  *  children again and stop at the same witness. */
 function walkChildren(
   tr: Transaction,
-  inverse: ChangeDesc,
+  m: Mapper,
   newParent: SyntaxNode,
   oldParent: SyntaxNode,
   first: number,
@@ -157,7 +191,7 @@ function walkChildren(
   const back = newParent.cursor();
   if (back.childBefore(first)) {
     do {
-      if (isWitness(tr, inverse, oldParent, back)) {
+      if (isWitness(tr, m, oldParent, back)) {
         break;
       }
       add(back);
@@ -166,7 +200,7 @@ function walkChildren(
   const fwd = newParent.cursor();
   if (fwd.childAfter(last)) {
     do {
-      if (isWitness(tr, inverse, oldParent, fwd)) {
+      if (isWitness(tr, m, oldParent, fwd)) {
         break;
       }
       add(fwd);
@@ -182,28 +216,28 @@ const CONTAINERS = new Set(["BulletList", "OrderedList", "ListItem", "Blockquote
  *  typing at a container's last position still descends), and no change touches `o`'s first
  *  line — the line that fixes the children's context (list marker and content column, quote
  *  prefix, callout header). */
-function admitsDescent(tr: Transaction, n: SyntaxNode, o: SyntaxNode | null): o is SyntaxNode {
+function admitsDescent(
+  tr: Transaction,
+  m: Mapper,
+  n: SyntaxNode,
+  o: SyntaxNode | null
+): o is SyntaxNode {
   if (o === null || !CONTAINERS.has(n.name) || o.type !== n.type) {
     return false;
   }
-  const changes = tr.changes;
-  if (changes.mapPos(o.from, -1) !== n.from || changes.mapPos(o.from, 1) !== n.from) {
+  if (m.fwd(o.from, -1) !== n.from || m.fwd(o.from, 1) !== n.from) {
     return false;
   }
-  if (changes.mapPos(o.to, 1) !== n.to) {
+  if (m.fwd(o.to, 1) !== n.to) {
     return false;
   }
   const line = tr.startState.doc.lineAt(o.from);
-  return !changes.touchesRange(line.from, line.to);
+  return !m.touches(line.from, line.to);
 }
 
 /** The old child of `oldParent` starting at `n`'s inverse-mapped start, or null. */
-function oldCounterpart(
-  inverse: ChangeDesc,
-  n: SyntaxNode,
-  oldParent: SyntaxNode
-): SyntaxNode | null {
-  const o = inverse.mapPos(n.from, -1);
+function oldCounterpart(m: Mapper, n: SyntaxNode, oldParent: SyntaxNode): SyntaxNode | null {
+  const o = m.inv(n.from, -1);
   const c = oldParent.cursor();
   return c.childAfter(o) && c.from === o ? c.node : null;
 }
@@ -237,24 +271,24 @@ export function narrowedReparsedSpan(tr: Transaction): NarrowedSpan {
   }
   const top = reparsedBlockSpan(tr);
   let result: NarrowedSpan = { ...top, depth: 0 };
-  const { first, last } = changedBounds(tr);
-  const inverse = inverseOf(tr);
+  const m = mapperOf(tr);
+  const { first, last } = m;
   const c = syntaxTree(tr.state).topNode.cursor();
   if (c.childBefore(first) && c.to >= last) {
     const own = lineAlign(tr, c.from, c.to);
     if (own.from === top.from && own.to === top.to) {
       let n: SyntaxNode = c.node;
-      let o = oldCounterpart(inverse, n, syntaxTree(tr.startState).topNode);
+      let o = oldCounterpart(m, n, syntaxTree(tr.startState).topNode);
       let depth = 0;
-      while (admitsDescent(tr, n, o)) {
+      while (admitsDescent(tr, m, n, o)) {
         depth++;
-        const w = walkChildren(tr, inverse, n, o, first, last);
+        const w = walkChildren(tr, m, n, o, first, last);
         result = { ...lineAlign(tr, w.lo, w.hi), depth };
         const only = w.only;
         if (w.count !== 1 || only === null || w.lo !== only.from || w.hi !== only.to) {
           break;
         }
-        const next = oldCounterpart(inverse, only, o);
+        const next = oldCounterpart(m, only, o);
         n = only;
         o = next;
       }

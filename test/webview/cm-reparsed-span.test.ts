@@ -23,6 +23,7 @@ import {
   __reparsedSpanSteps,
   isLocalEdit,
   mapPositionsInOrder,
+  mapperOf,
   narrowedReparsedSpan,
   type ReparsedSpan,
   reparsedBlockSpan,
@@ -266,6 +267,49 @@ function benchDoc(targetBytes: number): string {
 // ---------------------------------------------------------------------------------------
 
 describe("reparsedBlockSpan", () => {
+  it("the witness mapper answers exactly as mapPos, invertedDesc.mapPos and touchesRange", () => {
+    // Seeded LCG over random multi-range edits; every position and both assocs, plus every
+    // [from, to] pair, so the before / after / at-boundary branches are all compared.
+    let seed = 777;
+    const rand = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    let compared = 0;
+    for (let round = 0; round < 600; round++) {
+      const len = 1 + rand(30);
+      const doc = "abcdefghij".repeat(3).slice(0, len);
+      const specs: ChangeSpec[] = [];
+      for (let pos = rand(4); pos <= len; ) {
+        const to = Math.min(len, pos + rand(3));
+        specs.push({ from: pos, to, insert: "xy".slice(0, rand(3)) });
+        pos = to + 1 + rand(5);
+      }
+      const tr = EditorState.create({ doc }).update({ changes: specs });
+      const m = mapperOf(tr);
+      const inverse = tr.changes.invertedDesc;
+      for (let p = 0; p <= len; p++) {
+        for (const a of [-1, 1] as const) {
+          expect(m.fwd(p, a), `fwd ${p} ${a} ${JSON.stringify(specs)}`).toBe(
+            tr.changes.mapPos(p, a)
+          );
+          compared++;
+        }
+        for (let q = p; q <= len; q++) {
+          expect(m.touches(p, q)).toBe(tr.changes.touchesRange(p, q) !== false);
+          compared++;
+        }
+      }
+      for (let p = 0; p <= tr.changes.newLength; p++) {
+        for (const a of [-1, 1] as const) {
+          expect(m.inv(p, a), `inv ${p} ${a} ${JSON.stringify(specs)}`).toBe(inverse.mapPos(p, a));
+          compared++;
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(100_000);
+  });
+
   it("prose keystroke → span is the edited paragraph only", () => {
     const state = settled("# h\n\nfirst para\nsecond line\n\n- a\n- b\n");
     const para = topBlock(state, "Paragraph");

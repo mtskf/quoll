@@ -1049,6 +1049,10 @@ describe("partial-snapshot admission — multi-range cost", () => {
         // Memoised per transaction: the six consumers share one verdict.
         expect(isLocalEdit(tr)).toBe(local);
         expect(work).toBe(firstWork);
+        // The spy is live: a mapPos past every change weighs all n sections.
+        tr.changes.mapPos(tr.changes.length);
+        expect(work - firstWork).toBe(n);
+        work = firstWork;
       } finally {
         spy.mockRestore();
       }
@@ -1061,10 +1065,10 @@ describe("partial-snapshot admission — multi-range cost", () => {
       expect(compareWithRecreated(withFields.state, fields)).toBeNull();
       return work;
     };
-    const small = workFor(20);
-    const large = workFor(200);
-    expect(small).toBeGreaterThan(0);
-    // Linear: 10× the carets may cost ~10× the work; per-block mapPos would cost ~100×.
-    expect(large).toBeLessThanOrEqual(small * 15);
+    // Linear: at most a constant number of section visits per caret (per-block mapPos cost
+    // 40,800 at n = 200 before the ordered pass). Since the witness mapper (cycle 4) maps
+    // outside the changes by offset, the work may be 0.
+    expect(workFor(20)).toBeLessThanOrEqual(20 * 20);
+    expect(workFor(200)).toBeLessThanOrEqual(20 * 200);
   });
 });

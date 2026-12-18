@@ -14,9 +14,15 @@
 // cm-reparsed-span.test.ts proves the span against the tree; this proves that the span is
 // enough for every consumer's records.
 import { syntaxTree } from "@codemirror/language";
-import { type ChangeSpec, Compartment, EditorState, type Extension } from "@codemirror/state";
+import {
+  ChangeDesc,
+  type ChangeSpec,
+  Compartment,
+  EditorState,
+  type Extension,
+} from "@codemirror/state";
 import type { Tree } from "@lezer/common";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/callout-marker-conceal.js";
 import { quollFolding } from "../../src/webview/cm/fold/index.js";
 import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
@@ -370,5 +376,80 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
     // and each of the four expanding fields visits each line a bounded number of times.
     expect(large.blankRun).toBeLessThanOrEqual(small.blankRun * 12);
     expect(large.blankRun).toBeLessThanOrEqual(4 * 3 * (200 + 4));
+  });
+
+  it("N heading edits plus a fence-opener break exposing M headings: mapping work stays linear", () => {
+    // The break exposes M new top-level headings with no old counterpart, so the forward
+    // walk checks each one. Mapping their boundaries with ChangeDesc.mapPos / touchesRange
+    // would rescan all N earlier change sections per heading (O(N × M)). Work is weighted
+    // like CodeMirror's own scan: each call costs the change sections ending before it.
+    const run = (n: number): number => {
+      const doc =
+        `intro\n\n${Array.from({ length: n }, (_, i) => `## heading ${i} body\n\n`).join("")}` +
+        `\`\`\`\n${"## h\n".repeat(n)}\`\`\`\n\ntail\n`;
+      const changes: ChangeSpec[] = [];
+      for (let i = doc.indexOf(" body"); i >= 0; i = doc.indexOf(" body", i + 1)) {
+        changes.push({ from: i, insert: "x" });
+      }
+      const fence = doc.indexOf("```");
+      changes.push({ from: fence, to: fence + 1 });
+      expect(changes).toHaveLength(n + 1);
+      // The plan alone, on a state without the fields (whose own RangeSet mapping is
+      // CodeMirror's cost, not the span's).
+      const bare = withParseClock(FROZEN, () =>
+        settledState(EditorState.create({ doc, extensions: [quollMarkdownLanguage()] }))
+      );
+      const tr = withParseClock(FROZEN, () => {
+        const t = bare.update({ changes });
+        void t.state;
+        return t;
+      });
+      expect(syntaxTree(tr.state).length).toBe(tr.state.doc.length);
+      let work = 0;
+      const weigh = (desc: ChangeDesc, pos: number): void => {
+        desc.iterChangedRanges((fromA, toA) => {
+          if (toA < pos || (toA === pos && fromA < pos)) {
+            work++;
+          }
+        }, true);
+      };
+      const mapPos = ChangeDesc.prototype.mapPos;
+      const touchesRange = ChangeDesc.prototype.touchesRange;
+      const spies = [
+        vi.spyOn(ChangeDesc.prototype, "mapPos").mockImplementation(function (
+          this: ChangeDesc,
+          ...args: Parameters<ChangeDesc["mapPos"]>
+        ) {
+          weigh(this, args[0]);
+          return mapPos.apply(this, args) as number;
+        }),
+        vi.spyOn(ChangeDesc.prototype, "touchesRange").mockImplementation(function (
+          this: ChangeDesc,
+          ...args: Parameters<ChangeDesc["touchesRange"]>
+        ) {
+          weigh(this, args[0]);
+          return touchesRange.apply(this, args);
+        }),
+      ];
+      let plan: ReturnType<typeof boundedRebuildPlan>;
+      try {
+        plan = boundedRebuildPlan(tr);
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+      expect(plan).not.toBe("full");
+      // Records equal a full build, same-snapshot and fresh.
+      const fields = new Compartment();
+      const r = check(base(doc, fields), fields, changes);
+      expect(r.failures).toEqual([]);
+      expect(r.bounded).toBe(true);
+      return work;
+    };
+    const small = run(20);
+    const large = run(200);
+    expect(small).toBeGreaterThan(0);
+    expect(large).toBeLessThanOrEqual(small * 15);
   });
 });
