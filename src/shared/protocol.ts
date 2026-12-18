@@ -88,7 +88,11 @@ export const MAX_CODE_REFERENCE_LINE = 10_000_000;
  *  message. The webview computes advisory lint over the raw Markdown; a
  *  pathological document (e.g. hundreds of trailing-space lines) stays well
  *  under this, while the cap bounds a forged/abusive payload from a
- *  compromised webview. Symmetric with the other webview→host bounds. */
+ *  compromised webview. Symmetric with the other webview→host bounds.
+ *  Must stay above 1000, VS Code's per-file Problems limit: at or below it
+ *  VS Code's own "Not showing N further…" marker never appears and the
+ *  Problems mirror becomes silently partial. See the MARK_BY_SEVERITY comment
+ *  in webview/cm/lint/extension.ts; pinned in test/shared/protocol.test.ts. */
 export const MAX_LINT_DIAGNOSTICS = 2000;
 
 /** Hard cap on a single lint diagnostic's `message` length, in UTF-16 code

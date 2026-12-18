@@ -206,10 +206,20 @@ const lintComputePlugin = ViewPlugin.fromClass(
 // this comment does not overclaim unconditional completeness: (1) it is
 // user-disableable — turning quoll.lint.problems.enabled OFF suppresses the Problems
 // entries while the visual underlines remain, a deliberate opt-out (per the setting's
-// own markdownDescription) that also drops the AT surface; (2) above
-// MAX_LINT_DIAGNOSTICS the wire is capped (capForWire below keeps every warning but
-// can drop surplus info), so a pathological >2000-finding document is a partial
-// mirror. Neither weakens the default path.
+// own markdownDescription) that also drops the AT surface; (2) the mirror is
+// bounded per file. The DiagnosticCollection keeps the full set (collection.get
+// returns all of it), but VS Code forwards at most 1000 entries per file to the
+// Problems surface (most severe first) and appends its own Info marker
+// "Not showing N further errors and warnings.", so an overflow is never silent.
+// That 1000 limit and marker are VS Code internals (extHostDiagnostics), not an
+// API contract; they were read in the bundles of 1.94.0 (the engines.vscode
+// floor) and 1.151.0. Quoll's own wire
+// cap (MAX_LINT_DIAGNOSTICS = 2000, capForWire below) sits above it and only
+// changes the N that marker reports (undercounted past 2000). Do NOT lower the
+// cap to 1000 or below: VS Code would then never overflow, so no native marker
+// would appear and the mirror would become silently partial. Quoll adds no
+// overflow marker of its own (it would duplicate VS Code's). Neither bound
+// weakens the default path.
 const MARK_BY_SEVERITY: Record<LintSeverity, Decoration> = {
   warning: Decoration.mark({ class: "quoll-lint-mark-warning" }),
   info: Decoration.mark({ class: "quoll-lint-mark-info" }),
@@ -270,8 +280,11 @@ export function diagnosticsAt(
 // invariant the per-rule isolation gives the in-editor layer). Warnings are far
 // under 2000 in practice; the trailing `.slice` is a defensive backstop for the
 // pathological warning-only overflow. A partial mirror beats a rejected/blank
-// one. The in-editor underlines read the uncapped lintField, so nothing is
-// hidden in the editor — only the host Problems mirror is bounded to the wire cap.
+// one. The in-editor layer reads the uncapped lintField, so the cap never drops a
+// finding there (a `wholeLine` finding has no underline by design — see
+// buildLintDecorations — and surfaces via hover and the opt-in gutter); only the
+// host Problems mirror is bounded. Why there is no Quoll-side overflow marker,
+// and why the cap must stay above 1000: see the MARK_BY_SEVERITY comment above.
 function capForWire(diagnostics: readonly LintDiagnostic[]): readonly LintDiagnostic[] {
   if (diagnostics.length <= MAX_LINT_DIAGNOSTICS) {
     return diagnostics;
