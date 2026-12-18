@@ -109,13 +109,20 @@ type CheckResult = {
   freshFailures: string[];
   bounded: boolean;
   descended: boolean;
-  /** Fresh differences exist and the incremental tree differs from a fresh parse. */
+  /** The incremental tree differs from a fresh parse of the same text (`treesDiverge`),
+   *  whatever the records say. */
   upstream: boolean;
 };
 
+/** The upstream census: lezer's incremental tree differs from a fresh parse of the same
+ *  text. Computed for every edit on its own, not only when the records differ, so a stale
+ *  subtree the consumers happen not to read still counts. */
+function treesDiverge(incremental: Tree, fresh: Tree): boolean {
+  return serialiseTree(incremental) !== serialiseTree(fresh);
+}
+
 /** One edit on the bounded path, compared against both oracles. Returns every difference
- *  unconditionally; `upstream` only labels a fresh difference whose incremental tree also
- *  differs from a fresh parse. */
+ *  unconditionally, and `upstream` for the tree census. */
 function check(start: EditorState, fields: Compartment, changes: ChangeSpec): CheckResult {
   return withParseClock(FROZEN, () => {
     const tr = start.update({ changes });
@@ -153,12 +160,10 @@ function check(start: EditorState, fields: Compartment, changes: ChangeSpec): Ch
     );
     const freshFailures = differences(got, boundedFieldSnapshot(fresh)).map((d) => `fresh ${d}`);
     failures.push(...freshFailures);
-    // A fresh-only difference is a span bug only if the incremental tree equals a fresh
-    // parse; where lezer's own incremental parse differs from a fresh one, no window over
-    // the published tree could match. Flagged for the corpus census, never excused.
-    const upstream =
-      freshFailures.length > 0 &&
-      serialiseTree(syntaxTree(next)) !== serialiseTree(syntaxTree(fresh));
+    // Where lezer's own incremental parse differs from a fresh one, no window over the
+    // published tree could match a fresh build. Never excused: the corpus asserts the census
+    // is empty.
+    const upstream = treesDiverge(syntaxTree(next), syntaxTree(fresh));
     return { failures, freshFailures, bounded, descended, upstream };
   });
 }
@@ -219,11 +224,12 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
         }
       });
     }
-    expect(failures).toEqual([]);
-    // No edit leaves lezer's incremental tree different from a fresh parse. The one case on
-    // stock 1.8.3 (a whitespace deletion at offset 0, `" > -\titem…"`) is fixed by the
-    // FragmentCursor hunk of patches/@lezer__markdown@1.8.3.patch.
+    // No edit leaves lezer's incremental tree different from a fresh parse, records or not.
+    // The one case on stock 1.8.3 (a whitespace deletion at offset 0, `" > -\titem…"`) is
+    // fixed by the FragmentCursor hunk of patches/@lezer__markdown@1.8.3.patch. Asserted
+    // first, so a divergence reports as one even when records also differ.
     expect(upstream).toEqual([]);
+    expect(failures).toEqual([]);
     // Non-vacuity: on a complete tree every edit takes the bounded path, so a span that is
     // too narrow cannot hide behind a full rebuild.
     expect(checked).toBeGreaterThan(100_000);
@@ -232,6 +238,15 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
       expect(n, `descending edits on ${JSON.stringify(doc.slice(0, 30))}`).toBeGreaterThan(0);
     }
   }, 1_200_000);
+
+  it("the tree census counts differing trees even when every consumer's records agree", () => {
+    // Same length, no block structure any consumer reads: Emphasis against InlineCode.
+    const a = base("para *b*\n", new Compartment());
+    const b = base("para `b`\n", new Compartment());
+    expect(differences(boundedFieldSnapshot(a), boundedFieldSnapshot(b))).toEqual([]);
+    expect(treesDiverge(syntaxTree(a), syntaxTree(b))).toBe(true);
+    expect(treesDiverge(syntaxTree(a), syntaxTree(a))).toBe(false);
+  });
 
   it.each(["## tail", "plain tail"])(
     "a doc-start whitespace deletion leaves no stale subtree for the next edit (%s)",
