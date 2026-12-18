@@ -281,4 +281,14 @@ describe("marker-line body keystrokes stay bounded", () => {
     const tr = keystroke(MARKED, MARKED.indexOf("Title") + 2);
     expect(boundedRebuildPlan(tr)).not.toBe("full");
   });
+  it("a lazy-line keystroke in a blockquote descends: reparsed is that paragraph", () => {
+    const doc = "intro\n\n> a 0\nlazy 0\n>\n> a 1\nlazy 1\n>\n> a 2\nlazy 2\n\ntail\n";
+    const tr = keystroke(doc, doc.indexOf("lazy 1") + 2);
+    const head = tr.state.doc.toString().indexOf("> a 1");
+    const lazyEnd = tr.state.doc.lineAt(doc.indexOf("lazy 1") + 2).to;
+    expect(boundedRebuildPlan(tr)).toEqual({
+      reparsed: { from: head, to: lazyEnd },
+      descended: true,
+    });
+  });
 });

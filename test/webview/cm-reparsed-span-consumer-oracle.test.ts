@@ -27,7 +27,13 @@ import { tableBlockField } from "../../src/webview/cm/table/table-field.js";
 import { boundedFieldSnapshot } from "./helpers/bounded-field-snapshot.js";
 import { FROZEN, withParseClock } from "./helpers/parse-clock.js";
 import { settledState } from "./helpers/settled-state.js";
-import { forEachSingleCharEdit, SHAPE_CORPUS } from "./helpers/table-shape-corpus.js";
+import {
+  forEachSingleCharEdit,
+  lazyQuoteShape,
+  looseListShape,
+  nestedListShape,
+  SHAPE_CORPUS,
+} from "./helpers/table-shape-corpus.js";
 
 // The five extensions cm-structural-guard-fuzz.test.ts mounts (the language plus four field
 // groups); `quollFolding()` already holds the three fold gutter fields.
@@ -96,7 +102,7 @@ function check(
   start: EditorState,
   fields: Compartment,
   changes: ChangeSpec
-): { failures: string[]; bounded: boolean; upstream: boolean } {
+): { failures: string[]; bounded: boolean; descended: boolean; upstream: boolean } {
   return withParseClock(FROZEN, () => {
     const tr = start.update({ changes });
     const next = tr.state;
@@ -104,10 +110,13 @@ function check(
       return {
         failures: ["the post-edit tree is incomplete under the frozen clock"],
         bounded: false,
+        descended: false,
         upstream: false,
       };
     }
-    const bounded = boundedRebuildPlan(tr) !== "full";
+    const plan = boundedRebuildPlan(tr);
+    const bounded = plan !== "full";
+    const descended = plan !== "full" && plan.descended;
     const got = boundedFieldSnapshot(next);
     const failures: string[] = [];
     const sameTree = next
@@ -136,7 +145,7 @@ function check(
     if (!upstream) {
       failures.push(...freshDiffs.map((d) => `fresh ${d}`));
     }
-    return { failures, bounded, upstream };
+    return { failures, bounded, descended, upstream };
   });
 }
 
@@ -175,6 +184,11 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
     let bounded = 0;
     const failures: string[] = [];
     const upstream: string[] = [];
+    // The container shapes the narrowed span descends into: each must descend at least once,
+    // so the run is not vacuous for them.
+    const shapes = new Map(
+      [looseListShape(10), lazyQuoteShape(10), nestedListShape(10)].map((d) => [d, 0])
+    );
     for (const doc of SHAPE_CORPUS) {
       const fields = new Compartment();
       const start = base(doc, fields);
@@ -186,6 +200,9 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
         checked++;
         if (r.bounded) {
           bounded++;
+        }
+        if (r.descended && shapes.has(doc)) {
+          shapes.set(doc, (shapes.get(doc) ?? 0) + 1);
         }
         if (r.upstream) {
           upstream.push(`${JSON.stringify(doc)} ${label}`);
@@ -201,6 +218,9 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
     // too narrow cannot hide behind a full rebuild.
     expect(checked).toBeGreaterThan(100_000);
     expect(bounded).toBe(checked);
+    for (const [doc, n] of shapes) {
+      expect(n, `descending edits on ${JSON.stringify(doc.slice(0, 30))}`).toBeGreaterThan(0);
+    }
   }, 1_200_000);
 
   const COUNTEREXAMPLES: Array<{ name: string; doc: string; changes: (d: string) => ChangeSpec }> =
@@ -255,6 +275,17 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
         changes: (d) => ({ from: d.indexOf("```"), to: d.indexOf("```") + 1 }),
       },
     ];
+
+  it("a fence opener typed inside a list item swallows the item's nested list and heading", () => {
+    // One char: the third backtick completes "``" into an opener inside the item. The fence
+    // runs to the item's end, so the nested list and heading after it vanish from the same
+    // container; the list itself keeps its extent, so the span descends into it.
+    const doc = "intro\n\n- item\n\n  ``\n\n  - nested\n\n  # heading\n\n- next\n\ntail\n";
+    const fields = new Compartment();
+    const r = check(base(doc, fields), fields, { from: doc.indexOf("``") + 2, insert: "`" });
+    expect(r.failures).toEqual([]);
+    expect(r.descended).toBe(true);
+  });
 
   it.each(COUNTEREXAMPLES)("PR #101 counterexample: $name", ({ doc, changes }) => {
     const fields = new Compartment();

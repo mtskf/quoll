@@ -23,7 +23,7 @@
 import { syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 import type { EditorState, Transaction } from "@codemirror/state";
 import type { Interval } from "./bounded-recompute.js";
-import { isLocalEdit, reparsedBlockSpan } from "./reparsed-span.js";
+import { isLocalEdit, narrowedReparsedSpan, reparsedBlockSpan } from "./reparsed-span.js";
 
 /** A Markdown blank line — the block separator the up/down walk stops at — is one
  *  containing ONLY ASCII spaces / tabs (CommonMark), the set the Lezer parser
@@ -180,26 +180,35 @@ export function tableRowShapeChanged(oldText: string, newText: string): boolean 
  *      Spelled on the published lengths, deliberately NOT `syntaxTreeAvailable`: that reads
  *      the parse CONTEXT, which can report EOF while the published tree — the one every
  *      field walked — is still short.
- *   3. Otherwise `{ reparsed }`: the reparsed top-level block span (line-aligned, new-doc
- *      positions). The field adds it to its own changed-range window; every top-level block
- *      outside it is a witness whose subtree equals the old one, so its records stay right.
+ *   3. Otherwise `{ reparsed, descended }`, line-aligned, new-doc positions. On a partial
+ *      snapshot `reparsed` is the reparsed top-level block span (`reparsedBlockSpan`) and
+ *      `descended` is false. On a complete snapshot it is `narrowedReparsedSpan`: inside a
+ *      top-level container whose type, mapped extent and first line are unchanged it narrows
+ *      to the re-parsed children, and `descended` says it did. The field adds it to its own
+ *      changed-range window; every block outside it is a witness whose subtree equals the old
+ *      one (or an ancestor container whose first line and extent are unchanged), so its
+ *      records stay right. A field that widens each change to its blank-line run may skip
+ *      that widening when `descended`: the narrowed span already holds every changed line.
  *  The verdict is never "bounded with no span": a field that only checks `"full"` and drops
  *  `reparsed` is a type-visible choice at its call site.
  *
  *  Only spelling: test/build/frontier-gate-needs-structural-guard.test.ts pins it. Callers
  *  may OR their own extra risks IN FRONT of this (fold/index.ts adds a facet flip, the block
  *  fields a frontmatter move); what they must not do is take either term away. */
-export function boundedRebuildPlan(tr: Transaction): "full" | { reparsed: Interval } {
+export function boundedRebuildPlan(
+  tr: Transaction
+): "full" | { reparsed: Interval; descended: boolean } {
   if (frontierIncomplete(tr)) {
     return "full";
   }
   const partialSnapshot =
     syntaxTree(tr.startState).length < tr.startState.doc.length ||
     syntaxTree(tr.state).length < tr.state.doc.length;
-  if (partialSnapshot && !isLocalEdit(tr)) {
-    return "full";
+  if (partialSnapshot) {
+    return isLocalEdit(tr) ? { reparsed: reparsedBlockSpan(tr), descended: false } : "full";
   }
-  return { reparsed: reparsedBlockSpan(tr) };
+  const narrowed = narrowedReparsedSpan(tr);
+  return { reparsed: { from: narrowed.from, to: narrowed.to }, descended: narrowed.depth > 0 };
 }
 
 /** The frontier half of `boundedRebuildPlan`: true when the records a bounded field

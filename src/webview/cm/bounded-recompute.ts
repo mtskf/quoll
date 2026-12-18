@@ -9,7 +9,8 @@
 // (fenced-code/fenced-code-collapse.ts) now reuse the interval helpers here
 // (fenced-code keeps its own narrower structural guard local — see
 // structural-guard.ts). The admission test (`boundedRebuildPlan`, which hands each
-// field the reparsed top-level block span from reparsed-span.ts) + its block-boundary
+// field the reparsed span from reparsed-span.ts — the re-parsed top-level blocks, narrowed
+// inside an unchanged container on a complete snapshot) + its block-boundary
 // helpers (`isBlankLine`, `expandToEnclosingBlock`) live in the sibling
 // structural-guard.ts, which imports `Interval` from here.
 

@@ -26,7 +26,8 @@
 // 2. Change range / tree identity / determinacy. On a doc change, the frontmatter check and
 //    `boundedRebuildPlan` (parse frontier, partial-snapshot locality) determine whether to
 //    rebuild in full. Otherwise, map the records and filter out those meeting the changed
-//    span (changed ranges ±1 line, plus the plan's reparsed top-level block span).
+//    span (changed ranges ±1 line, plus the plan's reparsed span: the re-parsed top-level
+//    blocks, or on a complete snapshot the re-parsed children of an unchanged container).
 //    Walk only that span, processing each matched node at most once. If a walked block
 //    overlaps another walked or kept block, rebuild in full to resolve the overlap in
 //    document order. A new tree without a doc change also triggers a full rebuild.
@@ -119,7 +120,7 @@ export function recordAt<B>(
  *  frontmatter-less doc to a full rebuild. A rigid shift inside the frontmatter body maps
  *  onto the new end and stays bounded (block ranges shift uniformly); a closer that appears,
  *  vanishes or moves changes the end, and this check sends that to full on its own — the
- *  reparsed span covers only top-level blocks, never the `fmEnd` gate. */
+ *  reparsed span covers only re-parsed blocks, never the `fmEnd` gate. */
 function frontmatterMoved(tr: Transaction, oldEnd: number, newEnd: number): boolean {
   return oldEnd === 0 || newEnd === 0 ? oldEnd !== newEnd : tr.changes.mapPos(oldEnd, 1) !== newEnd;
 }

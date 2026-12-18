@@ -140,7 +140,41 @@ export const SHAPE_CORPUS: readonly string[] = [
   // A tab stop measured from column 0: an insert before the quote shifts its nested
   // list's continuation indent without touching a byte of the quote.
   " > -\titem\n>\n>     # h",
+  // Container shapes the narrowed span descends into (PERF-01 Task 5): a loose list, a
+  // blockquote of lazy paragraphs split by `>` lines, and a nested list inside one item.
+  // About ten children each, so the exhaustive loops stay bounded; the document-sized
+  // versions are sampled in cm-reparsed-span.test.ts.
+  looseListShape(10),
+  lazyQuoteShape(10),
+  nestedListShape(10),
 ];
+
+/** One top-level LOOSE list: `- item N` with an indented continuation line, blank-separated. */
+export function looseListShape(items: number): string {
+  let out = "intro\n\n";
+  for (let i = 0; i < items; i++) {
+    out += `- item ${i}\n  continued line ${i}\n\n`;
+  }
+  return `${out}tail\n`;
+}
+
+/** One top-level blockquote of paragraphs whose second line is lazy, split by `>` lines. */
+export function lazyQuoteShape(paragraphs: number): string {
+  let out = "intro\n\n";
+  for (let i = 0; i < paragraphs; i++) {
+    out += `> a ${i}\nlazy ${i}\n>\n`;
+  }
+  return `${out}\ntail\n`;
+}
+
+/** One top-level list item holding a loose nested list whose items carry a continuation. */
+export function nestedListShape(items: number): string {
+  let out = "- a\n\n";
+  for (let i = 0; i < items; i++) {
+    out += `  - b ${i}\n    cont ${i}\n\n`;
+  }
+  return `${out}tail\n`;
+}
 
 // Every character that opens, closes or re-contexts a block (and the table facts the
 // TABLE-DELIM mirrors read), plus plain prose characters so the bounded path is genuinely
@@ -194,6 +228,30 @@ export interface SingleCharEdit {
   pos: number;
   inserted: string;
   deleted: string;
+}
+
+/** The same edit kinds as `forEachSingleCharEdit`, at the given offsets only (a sample of a
+ *  document too large to enumerate). */
+export function forEachSingleCharEditAt(
+  doc: string,
+  positions: readonly number[],
+  visit: (e: SingleCharEdit) => void
+): void {
+  for (const pos of positions) {
+    for (const ch of ALPHABET) {
+      visit({ after: doc.slice(0, pos) + ch + doc.slice(pos), pos, inserted: ch, deleted: "" });
+    }
+    if (pos >= doc.length) {
+      continue;
+    }
+    const deleted = doc[pos] as string;
+    visit({ after: doc.slice(0, pos) + doc.slice(pos + 1), pos, inserted: "", deleted });
+    for (const ch of ALPHABET) {
+      if (ch !== deleted) {
+        visit({ after: doc.slice(0, pos) + ch + doc.slice(pos + 1), pos, inserted: ch, deleted });
+      }
+    }
+  }
 }
 
 /** Every single-character insert / delete / replace at every offset of `doc`. */
