@@ -100,14 +100,14 @@ describe("untitled-document-lifecycle", function () {
     const previous = cfg.inspect("editorAssociations")?.globalValue;
     const filesCfg = vscode.workspace.getConfiguration("files");
     const previousLanguage = filesCfg.inspect("defaultLanguage")?.globalValue;
-    await cfg.update(
-      "editorAssociations",
-      { "*.md": VIEW_TYPE },
-      vscode.ConfigurationTarget.Global
-    );
-    // New File only yields a Markdown doc when markdown is the default language.
-    await filesCfg.update("defaultLanguage", "markdown", vscode.ConfigurationTarget.Global);
     try {
+      await cfg.update(
+        "editorAssociations",
+        { "*.md": VIEW_TYPE },
+        vscode.ConfigurationTarget.Global
+      );
+      // New File only yields a Markdown doc when markdown is the default language.
+      await filesCfg.update("defaultLanguage", "markdown", vscode.ConfigurationTarget.Global);
       const doc = await vscode.workspace.openTextDocument({ language: "markdown", content: "x" });
       assert.strictEqual(doc.uri.scheme, "untitled");
       await vscode.commands.executeCommand("vscode.open", doc.uri);
@@ -137,8 +137,14 @@ describe("untitled-document-lifecycle", function () {
         "Quoll seed for the real .md file"
       );
     } finally {
-      await cfg.update("editorAssociations", previous, vscode.ConfigurationTarget.Global);
-      await filesCfg.update("defaultLanguage", previousLanguage, vscode.ConfigurationTarget.Global);
+      // Restore both even when one update (setup or restore) rejects: a leaked
+      // association would reroute every later suite's .md opens.
+      const restored = await Promise.allSettled([
+        cfg.update("editorAssociations", previous, vscode.ConfigurationTarget.Global),
+        filesCfg.update("defaultLanguage", previousLanguage, vscode.ConfigurationTarget.Global),
+      ]);
+      const failed = restored.filter((r) => r.status === "rejected");
+      assert.strictEqual(failed.length, 0, `config restore failed: ${JSON.stringify(failed)}`);
     }
   });
 });
