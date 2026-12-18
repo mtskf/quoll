@@ -27,7 +27,7 @@
 // The active poster is set/cleared by the panel on its active edge (a custom
 // editor provider hands out no registry, so the active panel registers itself).
 
-import { commands, type Disposable, window } from "vscode";
+import { commands, window } from "vscode";
 import {
   buildFormatCommandMessage,
   buildFormatDocumentMessage,
@@ -106,9 +106,11 @@ export function runFormatDocumentCommand(): void {
   post(buildFormatDocumentMessage());
 }
 
-export function registerFormatCommands(): Disposable[] {
-  return [
-    commands.registerCommand("quoll.format", runFormatCommand),
-    commands.registerCommand("quoll.formatDocument", runFormatDocumentCommand),
-  ];
+/** Registers both commands into `subscriptions` (activate()'s
+ *  `context.subscriptions`). Each disposable is pushed as soon as its
+ *  registration succeeds, so a throw from the second still leaves the first
+ *  owned and disposed on deactivate. */
+export function registerFormatCommands(subscriptions: { dispose(): unknown }[]): void {
+  subscriptions.push(commands.registerCommand("quoll.format", runFormatCommand));
+  subscriptions.push(commands.registerCommand("quoll.formatDocument", runFormatDocumentCommand));
 }

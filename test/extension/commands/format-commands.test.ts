@@ -172,13 +172,30 @@ describe("command registration", () => {
     // palette-only, so its id is the single string standing between the
     // package.json contribution and the handler.
     const spy = vi.spyOn(commands, "registerCommand");
+    const subscriptions: { dispose(): unknown }[] = [];
 
-    const disposables = registerFormatCommands();
+    registerFormatCommands(subscriptions);
 
     expect(spy.mock.calls).toEqual([
       ["quoll.format", runFormatCommand],
       ["quoll.formatDocument", runFormatDocumentCommand],
     ]);
-    expect(disposables).toHaveLength(2);
+    expect(subscriptions).toEqual(spy.mock.results.map((r) => r.value));
+  });
+
+  it("hands each registration to the subscriptions as it lands, so a later throw leaks nothing", () => {
+    // Collecting the disposables and returning them would drop the first one if
+    // the second registerCommand threw (e.g. a duplicate id): activate() never
+    // receives the array, so nothing would dispose quoll.format.
+    const first = { dispose: vi.fn() };
+    vi.spyOn(commands, "registerCommand")
+      .mockReturnValueOnce(first as never)
+      .mockImplementationOnce(() => {
+        throw new Error("command 'quoll.formatDocument' already exists");
+      });
+    const subscriptions: { dispose(): unknown }[] = [];
+
+    expect(() => registerFormatCommands(subscriptions)).toThrow(/already exists/);
+    expect(subscriptions).toEqual([first]);
   });
 });

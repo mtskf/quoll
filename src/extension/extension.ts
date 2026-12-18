@@ -37,7 +37,7 @@ export async function activate(context: ExtensionContext) {
   context.subscriptions.push(
     commands.registerCommand("quoll.reopenInTextEditor", reopenActiveQuollTabAsText)
   );
-  context.subscriptions.push(...registerFormatCommands());
+  registerFormatCommands(context.subscriptions);
   context.subscriptions.push(registerPastePlainCommand());
   context.subscriptions.push(registerSurfaceRestoreWatcher(QuollEditorPanel.viewType));
   context.subscriptions.push(
