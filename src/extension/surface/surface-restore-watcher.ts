@@ -46,8 +46,7 @@ import {
 } from "vscode";
 import type { IsWritableFileSystem } from "../file-system.js";
 import { canEditWith } from "./can-edit-with.js";
-import { openInQuollEditor } from "./open-in-quoll.js";
-import { openInTextEditor } from "./reopen-text-editor.js";
+import { DEFAULT_TEXT_EDITOR_VIEW_TYPE, openWith } from "./open-with.js";
 import { type EditorSurface, noteTextLeftOpen, reconcileOpen } from "./surface-memory.js";
 import { closeSourceTabIfClean } from "./surface-swap.js";
 
@@ -138,8 +137,8 @@ export interface RestoreDeps {
 const REAL_RESTORE_DEPS: RestoreDeps = {
   openDoc: (uri) => workspace.openTextDocument(uri),
   isWritableFileSystem: (scheme) => workspace.fs.isWritableFileSystem(scheme),
-  openInQuoll: openInQuollEditor,
-  openInText: openInTextEditor,
+  openInQuoll: (uri, quollViewType) => openWith(uri, quollViewType),
+  openInText: (uri) => openWith(uri, DEFAULT_TEXT_EDITOR_VIEW_TYPE),
   closeSourceTab: closeSourceTabIfClean,
 };
 

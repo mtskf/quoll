@@ -84,7 +84,7 @@ export type HandleOpenLinkDeps = {
   workspaceFolderOf: (uri: Uri) => Uri | undefined;
   realContainment: (targetPath: string, rootPath: string) => Promise<RealContainment>;
   isDisposed: () => boolean;
-  /** Production: `(uri) => openInQuollEditor(uri, QuollEditorPanel.viewType)`.
+  /** Production: `(uri) => openWith(uri, QuollEditorPanel.viewType)`.
    *  The viewType is bound by the caller so this module never names it. */
   openWith: (uri: Uri) => Thenable<unknown>;
   /** Production: default-editor.ts isRegularFile (`workspace.fs.stat`, File

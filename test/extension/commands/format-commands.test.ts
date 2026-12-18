@@ -7,9 +7,10 @@ import {
 } from "../../../src/extension/commands/active-panel.js";
 import {
   normalizeFormatAction,
-  registerFormatCommand,
+  registerFormatCommands,
   runFormatCommand,
-} from "../../../src/extension/commands/format-command.js";
+  runFormatDocumentCommand,
+} from "../../../src/extension/commands/format-commands.js";
 import { FORMAT_ACTIONS, PROTOCOL_VERSION } from "../../../src/shared/protocol.js";
 
 /** Hand the module-singleton registry back empty, whatever the test left in it
@@ -125,18 +126,59 @@ describe("runFormatCommand — the arms that used to be silent", () => {
   });
 });
 
+describe("runFormatDocumentCommand — the arm that used to be silent", () => {
+  beforeEach(() => {
+    expect(getActivePanelPost()).toBeNull();
+  });
+
+  afterEach(() => {
+    releaseActivePoster();
+    vi.restoreAllMocks();
+  });
+
+  it("forwards to the active panel without a toast", () => {
+    const post = vi.fn();
+    setActivePanelPost(post);
+    const info = vi.spyOn(window, "showInformationMessage");
+
+    runFormatDocumentCommand();
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith({ protocol: PROTOCOL_VERSION, type: "format-document" });
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("explains itself when no Quoll panel is active", () => {
+    // Palette-only command: invoking it from a text editor (or with no editor
+    // at all) used to be `registry.get()?.()` — a silent no-op.
+    const info = vi.spyOn(window, "showInformationMessage");
+
+    runFormatDocumentCommand();
+
+    expect(info).toHaveBeenCalledTimes(1);
+    // This arm's own wording, so a swap with the inline-format toast fails.
+    expect(String(info.mock.calls[0]?.[0])).toMatch(/to format the document/);
+  });
+});
+
 describe("command registration", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("wires quoll.format to runFormatCommand", () => {
-    // The command id and the handler are the whole contract of the activation
-    // path; nothing else in the suite exercises them.
+  it("wires each command id to its own handler, and nothing else", () => {
+    // The command ids and handlers are the whole contract of the activation
+    // path; nothing else in the suite exercises them. quoll.formatDocument is
+    // palette-only, so its id is the single string standing between the
+    // package.json contribution and the handler.
     const spy = vi.spyOn(commands, "registerCommand");
 
-    registerFormatCommand();
+    const disposables = registerFormatCommands();
 
-    expect(spy).toHaveBeenCalledWith("quoll.format", runFormatCommand);
+    expect(spy.mock.calls).toEqual([
+      ["quoll.format", runFormatCommand],
+      ["quoll.formatDocument", runFormatDocumentCommand],
+    ]);
+    expect(disposables).toHaveLength(2);
   });
 });
