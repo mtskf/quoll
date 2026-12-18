@@ -1,0 +1,119 @@
+import * as assert from "node:assert";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import * as vscode from "vscode";
+import {
+  cleanupBetweenTests,
+  getHarness,
+  isDocumentEvent,
+  makeTempDir,
+  pollUntil,
+  tick,
+  VIEW_TYPE,
+} from "./harness";
+
+// Untitled-document verdict (LEARNING.md "Untitled documents"): an untitled doc
+// reaches Quoll only through an explicit `vscode.openWith`, where it is a
+// read-only mirror of the text model. Write-gate, roots and image-write arms
+// are pinned in readonly-uri-no-write / panel-webview-options /
+// image-write-readonly; this suite pins the rest of the lifecycle.
+describe("untitled-document-lifecycle", function () {
+  this.timeout(20000);
+
+  before(async () => {
+    await getHarness();
+  });
+
+  afterEach(async () => {
+    const harness = await getHarness();
+    await cleanupBetweenTests(harness);
+  });
+
+  it("mirrors an edit made to the untitled text model, still read-only", async () => {
+    const harness = await getHarness();
+    const uri = vscode.Uri.parse("untitled:untitled-lifecycle-mirror.md");
+    await vscode.workspace.openTextDocument(uri);
+    await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE);
+    const seed = await harness.waitForEvent(isDocumentEvent, 8000);
+    assert.strictEqual(seed.message.canWrite, false);
+
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(uri, new vscode.Position(0, 0), "# typed in the text editor\n");
+    assert.ok(await vscode.workspace.applyEdit(edit), "applyEdit on the untitled model failed");
+
+    const mirrored = await harness.waitForEvent(
+      (e) =>
+        isDocumentEvent(e) &&
+        e.uri === uri.toString() &&
+        e.message.content === "# typed in the text editor\n",
+      5000
+    );
+    assert.strictEqual(
+      (mirrored.message as { canWrite?: boolean }).canWrite,
+      false,
+      "the mirrored Document must stay canWrite=false"
+    );
+  });
+
+  it("saving an untitled doc with an associated path writes the text model's bytes", async () => {
+    const harness = await getHarness();
+    const dir = await makeTempDir("untitled-lifecycle-save");
+    const file = path.join(dir, "saved.md");
+    const uri = vscode.Uri.file(file).with({ scheme: "untitled" });
+    await vscode.workspace.openTextDocument(uri);
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(uri, new vscode.Position(0, 0), "# saved body\n");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE);
+    const seed = await harness.waitForEvent(isDocumentEvent, 8000);
+    assert.strictEqual(seed.message.canWrite, false);
+
+    let applyEditCalls = 0;
+    harness.applyEditOverride = async () => {
+      applyEditCalls += 1;
+      return true;
+    };
+    const saved = await vscode.workspace.save(uri);
+    assert.strictEqual(saved?.toString(), vscode.Uri.file(file).toString());
+    assert.strictEqual(await fs.readFile(file, "utf8"), "# saved body\n");
+    assert.strictEqual(applyEditCalls, 0, "Quoll must not write during an untitled save");
+  });
+
+  it("a bare Untitled-N markdown doc never reaches Quoll, even with a *.md association", async () => {
+    const harness = await getHarness();
+    const cfg = vscode.workspace.getConfiguration("workbench");
+    const previous = cfg.inspect("editorAssociations")?.globalValue;
+    await cfg.update(
+      "editorAssociations",
+      { "*.md": VIEW_TYPE },
+      vscode.ConfigurationTarget.Global
+    );
+    try {
+      const doc = await vscode.workspace.openTextDocument({ language: "markdown", content: "x" });
+      assert.strictEqual(doc.uri.scheme, "untitled");
+      await vscode.commands.executeCommand("vscode.open", doc.uri);
+      await vscode.commands.executeCommand("workbench.action.files.newUntitledFile");
+      // Negative wait: give a would-be resolve time to post its seed.
+      await tick(1500);
+      assert.strictEqual(
+        harness.events.filter(isDocumentEvent).length,
+        0,
+        "no Quoll panel may resolve for an Untitled-N doc"
+      );
+      const customTabs = vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .filter((t) => t.input instanceof vscode.TabInputCustom);
+      assert.strictEqual(customTabs.length, 0);
+      // Positive control: the same association does route a real .md file.
+      const real = path.join(await makeTempDir("untitled-lifecycle-assoc"), "real.md");
+      await fs.writeFile(real, "real\n");
+      await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(real));
+      await pollUntil(
+        () => harness.events.some(isDocumentEvent),
+        "Quoll seed for the real .md file"
+      );
+    } finally {
+      await cfg.update("editorAssociations", previous, vscode.ConfigurationTarget.Global);
+    }
+  });
+});
