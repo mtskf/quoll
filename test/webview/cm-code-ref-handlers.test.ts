@@ -2,7 +2,7 @@
 import { defaultKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState, Prec } from "@codemirror/state";
-import { EditorView, keymap, runScopeHandlers } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 import {
   CODE_REF_OPEN_KEY,
@@ -15,6 +15,7 @@ import {
 } from "../../src/webview/cm/code-ref/code-ref-handlers.js";
 import { codeRefReveal } from "../../src/webview/cm/code-ref/code-ref-reveal.js";
 import { fullTree } from "./helpers/full-tree.js";
+import { pressBothModVariants } from "./helpers/press-mod-chord.js";
 import { settledState } from "./helpers/settled-state.js";
 import { settledMount } from "./helpers/settled-view.js";
 
@@ -325,36 +326,12 @@ describe("quollCodeRefKeymap precedence", () => {
     });
   }
 
-  /** Press the chord under BOTH platform normalisations of `Mod-` (Meta on mac,
-   *  Ctrl elsewhere) and return how many presses were claimed. CM resolves `Mod-`
-   *  once, from a platform probe that happy-dom answers non-deterministically, so a
-   *  single-variant press is flaky (memory
-   *  `[[quoll-cm-keymap-test-runscopehandlers-platform-flaky]]`). Exactly one variant
-   *  matches on any platform — the count assertion in each case pins that, so the
-   *  pair can never silently degrade into "neither fired, nothing was tested". The
-   *  non-matching variant resolves to NOTHING rather than falling back to
-   *  defaultKeymap's plain `Enter`: CM's base-name fallback is gated on `isChar`,
-   *  and "Enter" is not a single code point (@codemirror/view runHandlers).
-   *  Sibling copy: `pressBothModVariants` in test/webview/lint/lint-apply-fix.test.ts
-   *  — keep the two in step until one is extracted into a shared helper. */
-  function pressBothModVariants(view: EditorView): number {
-    return [{ ctrlKey: true }, { metaKey: true }]
-      .map((mods) =>
-        runScopeHandlers(
-          view,
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...mods }),
-          "editor"
-        )
-      )
-      .filter(Boolean).length;
-  }
-
   it("opens the reference before defaultKeymap's Mod-Enter can insert a blank line", () => {
     const doc = "see `src/foo.ts:42` end";
     const host = { postMessage: vi.fn() };
     const view = precedenceView(doc, doc.indexOf("foo"), host);
     try {
-      expect(pressBothModVariants(view)).toBe(1);
+      expect(pressBothModVariants(view, "Enter")).toBe(1);
       expect(host.postMessage).toHaveBeenCalledTimes(1);
       expect(host.postMessage).toHaveBeenCalledWith(
         expect.objectContaining({ type: "open-code-reference", path: "src/foo.ts", line: 42 })
@@ -375,7 +352,7 @@ describe("quollCodeRefKeymap precedence", () => {
     const host = { postMessage: vi.fn() };
     const view = precedenceView(doc, 2, host);
     try {
-      expect(pressBothModVariants(view)).toBe(1);
+      expect(pressBothModVariants(view, "Enter")).toBe(1);
       expect(host.postMessage).not.toHaveBeenCalled();
       // Assert the MUTATION, not merely "nothing was posted": that is what separates
       // "fell through to the default" from "no binding ran at all". Line count rather
