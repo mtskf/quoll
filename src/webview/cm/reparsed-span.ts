@@ -87,7 +87,7 @@ export interface Mapper {
 
 const mapperMemo = new WeakMap<Transaction, Mapper>();
 
-/** Exported for its equivalence test. */
+/** Exported for tests: the Mapper equivalence property test. */
 export function mapperOf(tr: Transaction): Mapper {
   const cached = mapperMemo.get(tr);
   if (cached !== undefined) {
@@ -417,7 +417,7 @@ function computeIsLocalEdit(tr: Transaction): boolean {
  *  a position before it maps through the gap; one it catches (inside, or at `fromA` of an
  *  insertion with assoc < 0) maps to `fromB` at its start or with assoc < 0, else to `toB`.
  *  Queries are visited by position, assoc −1 before +1, so a section skipped for one query
- *  is skipped for every later one. Exported for its equivalence test. */
+ *  is skipped for every later one. Exported for tests: its equivalence property test. */
 export function mapPositionsInOrder(
   changes: ChangeDesc,
   queries: ReadonlyArray<readonly [number, -1 | 1]>
