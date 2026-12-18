@@ -44,6 +44,26 @@ function savesFor(harness: TestHarnessShape, text: string, since = 0): Save[] {
     .map((r) => r.state as Save);
 }
 
+/** Wait for the save of a range collapsed to `point`, then return the latest
+ *  save since `since`. A `caret-apply` collapses the range but its save trails
+ *  by the webview's save debounce (400 ms), and a fresh panel posts its restored
+ *  range at once, before the collapse; so a fixed wait after `caret-apply` races
+ *  the debounce under load and can read the restored range. Waiting on the
+ *  collapsed save itself does not: if the range is never collapsed, this times
+ *  out. */
+async function latestSaveAfterCollapse(
+  harness: TestHarnessShape,
+  text: string,
+  since: number,
+  point: number
+): Promise<Save | undefined> {
+  await pollUntil(
+    () => savesFor(harness, text, since).some((s) => s.anchor === point && s.head === point),
+    `save of the range collapsed to ${point}`
+  );
+  return savesFor(harness, text, since).at(-1);
+}
+
 const caretAppliesFor = (harness: TestHarnessShape, uri: string, since: number) =>
   harness.events.filter(
     (e: RecordedEventShape) =>
@@ -185,9 +205,8 @@ describe("caret handoff vs plain reveal", function () {
       (e) => e.message.type === "caret-apply" && e.uri === a.uri.toString() && e.timestamp >= since,
       8000
     );
-    await tick(800);
+    const latest = await latestSaveAfterCollapse(harness, TEXT_A, since, 14);
     assert.ok(!caretSlot(a.panel).includes("selected"), caretSlot(a.panel));
-    const latest = savesFor(harness, TEXT_A).at(-1);
     assert.deepStrictEqual(
       { anchor: latest?.anchor, head: latest?.head },
       { anchor: 14, head: 14 }
@@ -219,8 +238,7 @@ describe("caret handoff vs plain reveal", function () {
     );
     assert.deepStrictEqual({ line: apply.message.line, character: apply.message.character }, point);
     assert.notStrictEqual(harness.activePanel, a.panel, "the reverse toggle opened a fresh panel");
-    await tick(800);
-    const latest = savesFor(harness, TEXT_A, since).at(-1);
+    const latest = await latestSaveAfterCollapse(harness, TEXT_A, since, 14);
     assert.deepStrictEqual(
       { anchor: latest?.anchor, head: latest?.head },
       { anchor: 14, head: 14 }
@@ -244,8 +262,7 @@ describe("caret handoff vs plain reveal", function () {
       (e) => e.message.type === "caret-apply" && e.uri === a.uri.toString() && e.timestamp >= since,
       8000
     );
-    await tick(800);
-    const latest = savesFor(harness, TEXT_A, since).at(-1);
+    const latest = await latestSaveAfterCollapse(harness, TEXT_A, since, 14);
     assert.deepStrictEqual(
       { anchor: latest?.anchor, head: latest?.head },
       { anchor: 14, head: 14 }
