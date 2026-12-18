@@ -1,31 +1,29 @@
 // @vitest-environment happy-dom
 //
-// The PRIMARY soundness proof for `touchesStructuralReparse`. For every single-character
-// edit in the corpus that ALL of the guard's arms stay silent on, the block structure the
-// bounded consumers reuse must be UNCHANGED — otherwise a record outside the recompute
-// window is stranded.
+// The reparsed-span oracle at the level the bounded consumers key their records on. For every
+// single-character edit in the corpus, every WATCHED block — nested ones included — whose
+// identity changed must lie inside the plan's reparsed span (which already contains the
+// changed lines). A block outside it would be a record the field keeps mapped while the tree
+// says it changed: a stranded or missing chevron.
 //
-// Identity is taken by LINE INDEX, not raw offset. Line numbering is stable across every
-// edit this comparison actually reaches: a single-character edit CAN remove a newline (by
-// deleting or replacing one), but that class fires NEWLINE-DELTA, so it never reaches the
-// arms-silent branch below. An offset comparison
-// reports every in-cell keystroke as a structural change — the contradiction that broke
-// rev. 1 of the plan (Codex finding 1, Confidence 100). Line indices ask the question the
-// consumers actually care about: did a block APPEAR, VANISH, or move its start/end LINE.
+// Before PERF-01 this file proved the line-regex guard (`touchesStructuralReparse`) sound
+// over the edits all its arms stayed silent on. That guard is gone; the tree now says which
+// top-level blocks re-parsed (reparsed-span.ts), and this asks whether that is enough for
+// every block kind the consumers watch.
 //
-// The oracle runs on the PRODUCTION parser (`quollMarkdownLanguage()`), so a green here is
-// a claim about the parser Quoll ships, not about a hand-rolled test configuration.
+// Identity is a block's kind plus its first and last LINE. The old block is carried into the
+// new document by mapping its start (assoc +1) and its last character (assoc -1) through the
+// edit, so an inserted or deleted newline shifts line numbers without counting as a change.
+// The new side is a fresh settled parse of the edited doc on the PRODUCTION parser
+// (`quollMarkdownLanguage()`), so a green here is a claim about the parser Quoll ships.
 import { syntaxTree } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Text, type Transaction } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
-import { touchesStructuralReparse } from "../../src/webview/cm/structural-guard.js";
+import { boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
+import { FROZEN, withParseClock } from "./helpers/parse-clock.js";
 import { settledState } from "./helpers/settled-state.js";
-import {
-  forEachSingleCharEdit,
-  SHAPE_CORPUS,
-  type SingleCharEdit,
-} from "./helpers/table-shape-corpus.js";
+import { forEachSingleCharEdit, SHAPE_CORPUS } from "./helpers/table-shape-corpus.js";
 
 // The block node kinds the six bounded consumers key their reused records on.
 const WATCHED = new Set([
@@ -47,78 +45,103 @@ const WATCHED = new Set([
   "Paragraph",
 ]);
 
-function blockIdentity(doc: string): string {
-  const state = settledState(EditorState.create({ doc, extensions: [quollMarkdownLanguage()] }));
-  const starts = [0];
-  for (let i = 0; i < doc.length; i++) {
-    if (doc[i] === "\n") {
-      starts.push(i + 1);
-    }
-  }
-  const lineOf = (pos: number) => {
-    let lo = 0;
-    let hi = starts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if ((starts[mid] as number) <= pos) {
-        lo = mid;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    return lo;
-  };
-  const out: string[] = [];
+interface Watched {
+  readonly name: string;
+  readonly from: number;
+  /** Position of the block's last character (its `to - 1`, or `from` when empty). */
+  readonly last: number;
+}
+
+function watchedBlocks(state: EditorState): Watched[] {
+  const out: Watched[] = [];
   syntaxTree(state).iterate({
     enter: (n) => {
       if (WATCHED.has(n.name)) {
-        out.push(`${n.name}@L${lineOf(n.from)}-L${lineOf(Math.max(n.from, n.to - 1))}`);
+        out.push({ name: n.name, from: n.from, last: Math.max(n.from, n.to - 1) });
       }
     },
   });
-  return out.join(",");
+  return out;
 }
 
-/** Run the real guard over a real single-character transaction. The base state is built ONCE
- *  per corpus document by the caller: it depends only on `doc`, `EditorState` is immutable
- *  (`state.update()` does not mutate the base), and `touchesStructuralReparse` reads only
- *  `tr.changes` / `tr.startState.doc` / `tr.state.doc` — never the syntax tree — so
- *  re-settling it per edit bought nothing and cost one full parse per enumerated edit. */
-function armsFire(base: EditorState, e: SingleCharEdit): boolean {
-  const changes = { from: e.pos, to: e.pos + e.deleted.length, insert: e.inserted };
-  return touchesStructuralReparse(base.update({ changes }));
+function key(doc: Text, name: string, from: number, last: number): string {
+  return `${name}@L${doc.lineAt(from).number}-L${doc.lineAt(last).number}`;
 }
 
-describe("touchesStructuralReparse — bounded-exhaustive differential oracle", () => {
-  it("never stays silent on an edit that changes block identity", () => {
-    let checked = 0;
-    let silent = 0;
-    const residual: string[] = [];
-    for (const doc of SHAPE_CORPUS) {
-      const before = blockIdentity(doc);
-      const base = settledState(EditorState.create({ doc, extensions: [quollMarkdownLanguage()] }));
-      forEachSingleCharEdit(doc, (e) => {
-        const fired = armsFire(base, e);
-        checked++;
-        if (fired) {
-          return;
-        }
-        silent++;
-        const after = blockIdentity(e.after);
-        if (after !== before) {
-          residual.push(
-            `doc=${JSON.stringify(doc)} edit=${JSON.stringify(e.deleted)}->` +
-              `${JSON.stringify(e.inserted)}@${e.pos}\n  before: ${before}\n  after:  ${after}`
-          );
-        }
-      });
+/** The WATCHED blocks, as new-doc line ranges, that are not on both sides of the edit. */
+function changedWatched(
+  tr: Transaction,
+  before: readonly Watched[]
+): Array<[string, number, number]> {
+  const doc = tr.state.doc;
+  const after = watchedBlocks(
+    settledState(EditorState.create({ doc, extensions: [quollMarkdownLanguage()] }))
+  );
+  const mapped = before.map((b) => {
+    const from = tr.changes.mapPos(b.from, 1);
+    const last = Math.max(from, tr.changes.mapPos(b.last, -1));
+    return { name: b.name, from, last };
+  });
+  const oldKeys = new Set(mapped.map((b) => key(doc, b.name, b.from, b.last)));
+  const newKeys = new Set(after.map((b) => key(doc, b.name, b.from, b.last)));
+  const out: Array<[string, number, number]> = [];
+  for (const b of after) {
+    if (!oldKeys.has(key(doc, b.name, b.from, b.last))) {
+      out.push([b.name, b.from, b.last]);
     }
-    console.log(
-      `exhaustive oracle: checked=${checked} arms-silent=${silent} residuals=${residual.length}`
-    );
+  }
+  for (const b of mapped) {
+    if (!newKeys.has(key(doc, b.name, b.from, b.last))) {
+      out.push([b.name, b.from, b.last]);
+    }
+  }
+  return out;
+}
+
+describe("boundedRebuildPlan — bounded-exhaustive reparsed-span oracle", () => {
+  it("every WATCHED block whose identity changed lies inside the reparsed span", () => {
+    let checked = 0;
+    let changedEdits = 0;
+    const residual: string[] = [];
+    withParseClock(FROZEN, () => {
+      for (const doc of SHAPE_CORPUS) {
+        const base = settledState(
+          EditorState.create({ doc, extensions: [quollMarkdownLanguage()] })
+        );
+        const before = watchedBlocks(base);
+        forEachSingleCharEdit(doc, (e) => {
+          const tr = base.update({
+            changes: { from: e.pos, to: e.pos + e.deleted.length, insert: e.inserted },
+          });
+          checked++;
+          const plan = boundedRebuildPlan(tr);
+          if (plan === "full") {
+            residual.push(
+              `unexpected full on a complete tree: ${JSON.stringify(doc)} ${JSON.stringify(e)}`
+            );
+            return;
+          }
+          const changed = changedWatched(tr, before);
+          if (changed.length === 0) {
+            return;
+          }
+          changedEdits++;
+          const newDoc = tr.state.doc;
+          const span = plan.reparsed;
+          for (const [name, from, last] of changed) {
+            if (newDoc.lineAt(from).from < span.from || newDoc.lineAt(last).to > span.to) {
+              residual.push(
+                `doc=${JSON.stringify(doc)} edit=${JSON.stringify(e.deleted)}->` +
+                  `${JSON.stringify(e.inserted)}@${e.pos} ${name}@${from}-${last} ` +
+                  `outside span ${span.from}-${span.to}`
+              );
+            }
+          }
+        });
+      }
+    });
     expect(residual.slice(0, 5)).toEqual([]);
-    // Non-vacuity: if the guard fired on EVERYTHING the comparison would be empty and a
-    // broken bounded path would still be green.
-    expect(silent).toBeGreaterThan(checked / 10);
+    // Non-vacuity: a span oracle that never saw a changed block would pass on any span.
+    expect(changedEdits).toBeGreaterThan(checked / 10);
   }, 600_000);
 });

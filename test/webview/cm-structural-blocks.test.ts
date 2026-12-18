@@ -27,10 +27,7 @@ import {
   type StructuralRecordSet,
   structuralBlockWidgets,
 } from "../../src/webview/cm/structural-blocks.js";
-import {
-  requiresFullBoundedRebuild,
-  touchesStructuralReparse,
-} from "../../src/webview/cm/structural-guard.js";
+import { boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
 import type { TableBlock } from "../../src/webview/cm/table/table-field.js";
 import { QuollWidget } from "../../src/webview/cm/widget-base.js";
 import { settledState } from "./helpers/settled-state.js";
@@ -408,7 +405,7 @@ describe("structural blocks: frontmatter shift stays bounded (production fields)
         const tr = st0.update({ changes: change });
         const st1 = tr.state;
         requireUnstarvedFrontier(st1);
-        expect(requiresFullBoundedRebuild(tr)).toBe(false); // precondition: no full reason
+        expect(boundedRebuildPlan(tr)).not.toBe("full"); // precondition: no full reason
         expect(p.shape(st1)).toHaveLength(2);
         expect(seam.log).toEqual([]);
         values(st1).forEach((value, index) => {
@@ -567,12 +564,12 @@ describe("structural blocks beyond the initial parse frontier", () => {
 
         // A single letter inside the first plain paragraph line, far above both blocks.
         const tr = state.update({ changes: { from: 4, insert: "x" } });
-        // Preconditions: the post-edit snapshot is complete, and the structural half of the
-        // admission test (`touchesStructuralReparse`) does not fire, so only the frontier
-        // term's start-state snapshot clause can send this transaction to a full rebuild.
+        // Preconditions: the post-edit snapshot is complete, and the edit is a prose
+        // keystroke, so only the frontier term's start-state snapshot clause sends this
+        // transaction to a full rebuild.
         requireUnstarvedFrontier(tr.state);
         expect(syntaxTree(tr.state).length).toBe(tr.state.doc.length);
-        expect(touchesStructuralReparse(tr)).toBe(false);
+        expect(boundedRebuildPlan(tr)).toBe("full");
 
         const text = tr.state.doc.toString();
         expect(widgetSlots(tr.state, TableBlockWidget).map((s) => s.from)).toEqual([
@@ -611,7 +608,7 @@ function expectFrontierAdvancePublishes(
       const tr = state.update({ changes: { from: 4, insert: "x" } });
       requireUnstarvedFrontier(tr.state);
       expect(syntaxTree(tr.state).length).toBe(tr.state.doc.length);
-      expect(touchesStructuralReparse(tr)).toBe(false);
+      expect(boundedRebuildPlan(tr)).toBe("full"); // the frontier term, on a prose keystroke
       const oracle = read(
         settledState(
           EditorState.create({
@@ -880,7 +877,7 @@ describe("structural block contract (toy spec)", () => {
 
     // A rigid shift inside the frontmatter body maps the block range.
     const shiftTr = state.update({ changes: { from: doc.indexOf("x\n"), insert: "z" } });
-    expect(requiresFullBoundedRebuild(shiftTr)).toBe(false); // precondition
+    expect(boundedRebuildPlan(shiftTr)).not.toBe("full"); // precondition
     expect(ranges(shiftTr.state, t).map((r) => r[0])).toEqual([after + 1]);
     expect(t.calls.build).not.toContain(after + 1);
 
@@ -967,7 +964,7 @@ describe("structural block contract preconditions (toy spec)", () => {
 
     // An edit inside alpha's body: bounded, and the span re-walks (re-validates) alpha.
     const tr = state.update({ changes: { from: TOY_DOC.indexOf("alpha"), insert: "x" } });
-    expect(requiresFullBoundedRebuild(tr)).toBe(false); // precondition
+    expect(boundedRebuildPlan(tr)).not.toBe("full"); // precondition
     expect(t.calls.build).toContain(all[0][0]); // alpha was re-walked
     expect(ranges(tr.state, t)).toEqual(fencedRanges(tr.state).slice(1));
     expect(hookLogCount(spy)).toBe(1);
@@ -1002,7 +999,7 @@ describe("structural block contract updates (toy spec)", () => {
     const clearTr = state.update({
       changes: { from: state.doc.toString().indexOf("Tail paragraph.") + 4, insert: "x" },
     });
-    expect(requiresFullBoundedRebuild(clearTr)).toBe(false); // precondition: bounded path
+    expect(boundedRebuildPlan(clearTr)).not.toBe("full"); // precondition: bounded path
     expect(recordWidgetsOf(clearTr.state.field(t.field).records)).toEqual(
       recordWidgetsOf(beforeSet)
     );
@@ -1012,7 +1009,7 @@ describe("structural block contract updates (toy spec)", () => {
     const insideTr = state.update({
       changes: { from: state.doc.toString().indexOf("gamma") + 2, insert: "x" },
     });
-    expect(requiresFullBoundedRebuild(insideTr)).toBe(false); // precondition: bounded path
+    expect(boundedRebuildPlan(insideTr)).not.toBe("full"); // precondition: bounded path
     const insideSet = insideTr.state.field(t.field).records;
     const inside = recordsOf(insideSet);
     expect(t.calls.build).toEqual([gamma]);
@@ -1031,7 +1028,7 @@ describe("structural block contract updates (toy spec)", () => {
     const state = toyState(TOY_DOC, t);
     const before = state.field(t.field).records.iter();
     const tr = state.update({ changes: { from: 4, insert: "x" } });
-    expect(requiresFullBoundedRebuild(tr)).toBe(false);
+    expect(boundedRebuildPlan(tr)).not.toBe("full");
     const after = tr.state.field(t.field).records.iter();
     expect(before.value?.spec.widget).toBeInstanceOf(ToyWidget);
     while (before.value !== null) {
@@ -1054,7 +1051,7 @@ describe("structural block contract updates (toy spec)", () => {
     const records = state.field(t.field).records;
     expect(records.size).toBeGreaterThan(0);
     const tr = state.update({ changes: { from: doc.length, insert: "x" } });
-    expect(requiresFullBoundedRebuild(tr)).toBe(false);
+    expect(boundedRebuildPlan(tr)).not.toBe("full");
     expect(tr.state.field(t.field).records).toBe(records);
   });
 
@@ -1071,7 +1068,7 @@ describe("structural block contract updates (toy spec)", () => {
     expect(ranges(state, t)).toEqual(fencedRanges(state));
     expect(ranges(state, t)).toHaveLength(2);
     const tr = state.update({ changes: { from: doc.indexOf("alpha") + 5, insert: "x" } });
-    expect(requiresFullBoundedRebuild(tr)).toBe(false);
+    expect(boundedRebuildPlan(tr)).not.toBe("full");
     const updated = ranges(tr.state, t);
     expect(updated).toEqual([[doc.indexOf("```"), tr.state.doc.length]]);
     expect(spy).toHaveBeenCalledExactlyOnceWith(
@@ -1110,7 +1107,7 @@ describe("structural block contract updates (toy spec)", () => {
         { from: doc.indexOf("beta") + 4, insert: "x" },
       ],
     });
-    expect(requiresFullBoundedRebuild(tr)).toBe(false); // precondition: bounded path
+    expect(boundedRebuildPlan(tr)).not.toBe("full"); // precondition: bounded path
     const updated = ranges(tr.state, t);
     expect(updated).toHaveLength(1);
     expect(spy).toHaveBeenCalledExactlyOnceWith(
@@ -1134,7 +1131,7 @@ describe("structural block contract updates (toy spec)", () => {
         { from: text.indexOf("code line 9") + 2, insert: "y" },
       ],
     });
-    expect(requiresFullBoundedRebuild(tr)).toBe(false); // precondition: bounded path
+    expect(boundedRebuildPlan(tr)).not.toBe("full"); // precondition: bounded path
     expect(t.calls.build).toEqual([blockFrom]);
     expect(t.calls.widget).toHaveLength(1);
     expect(ranges(tr.state, t)).toEqual(fencedRanges(tr.state));

@@ -23,9 +23,10 @@
 //    `invalid-range` (the `Decoration.replace({ block: true })`, line-alignment and
 //    containment preconditions live at this one call site; reveal relies on alignment).
 //    fmEnd "moved" → full rebuild; see `frontmatterMoved`.
-// 2. Change range / tree identity / determinacy. On a doc change, the structural guard,
-//    parse frontier and frontmatter checks determine whether to rebuild in full. Otherwise,
-//    map the records and filter out those meeting the changed span (changed ranges ±1 line).
+// 2. Change range / tree identity / determinacy. On a doc change, the frontmatter check and
+//    `boundedRebuildPlan` (parse frontier, partial-snapshot locality) determine whether to
+//    rebuild in full. Otherwise, map the records and filter out those meeting the changed
+//    span (changed ranges ±1 line, plus the plan's reparsed top-level block span).
 //    Walk only that span, processing each matched node at most once. If a walked block
 //    overlaps another walked or kept block, rebuild in full to resolve the overlap in
 //    document order. A new tree without a doc change also triggers a full rebuild.
@@ -54,7 +55,7 @@ import {
 } from "./bounded-recompute.js";
 import { quollBlockReplaceZones } from "./decorations/orchestrator.js";
 import { leadingFrontmatterEnd } from "./frontmatter/detect.js";
-import { requiresFullBoundedRebuild } from "./structural-guard.js";
+import { boundedRebuildPlan } from "./structural-guard.js";
 import type { QuollWidget } from "./widget-base.js";
 
 /** One built block: its line-aligned document range plus the consumer's POSITION-FREE
@@ -117,7 +118,8 @@ export function recordAt<B>(
  *  position, so it is never mapped — mapping it would send every offset-0 insertion in a
  *  frontmatter-less doc to a full rebuild. A rigid shift inside the frontmatter body maps
  *  onto the new end and stays bounded (block ranges shift uniformly); a closer that appears,
- *  vanishes or moves edits a `---` line, which the structural guard sends to full anyway. */
+ *  vanishes or moves changes the end, and this check sends that to full on its own — the
+ *  reparsed span covers only top-level blocks, never the `fmEnd` gate. */
 function frontmatterMoved(tr: Transaction, oldEnd: number, newEnd: number): boolean {
   return oldEnd === 0 || newEnd === 0 ? oldEnd !== newEnd : tr.changes.mapPos(oldEnd, 1) !== newEnd;
 }
@@ -280,8 +282,13 @@ export function structuralBlockWidgets<B>(
     return sortedDisjoint(out);
   };
 
-  const bounded = (prev: DecorationSet, tr: Transaction, fmEnd: number): DecorationSet => {
-    const raw: Interval[] = [];
+  const bounded = (
+    prev: DecorationSet,
+    tr: Transaction,
+    fmEnd: number,
+    reparsed: Interval
+  ): DecorationSet => {
+    const raw: Interval[] = [reparsed];
     tr.changes.iterChangedRanges((_fa, _ta, fromB, toB) => {
       raw.push(lineExpandWithNeighbours(tr.state, fromB, toB));
     });
@@ -323,13 +330,14 @@ export function structuralBlockWidgets<B>(
   const nextRecords = (prev: DecorationSet, tr: Transaction): DecorationSet => {
     if (tr.docChanged) {
       const newEnd = leadingFrontmatterEnd(tr.state);
-      if (
-        frontmatterMoved(tr, leadingFrontmatterEnd(tr.startState), newEnd) ||
-        requiresFullBoundedRebuild(tr)
-      ) {
+      if (frontmatterMoved(tr, leadingFrontmatterEnd(tr.startState), newEnd)) {
         return full(tr.state);
       }
-      return bounded(prev, tr, newEnd);
+      const plan = boundedRebuildPlan(tr);
+      if (plan === "full") {
+        return full(tr.state);
+      }
+      return bounded(prev, tr, newEnd, plan.reparsed);
     }
     if (syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
       return full(tr.state); // the parser reached further: a block may have appeared

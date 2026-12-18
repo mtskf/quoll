@@ -1,7 +1,7 @@
 // Choke point: `syntaxTreeAvailable(<expr>.state, …)` — the transaction-reducer spelling
 // of the parse-frontier check a changed-range-bounded StateField consults before reusing
 // its records — may appear in exactly ONE place: the definition of `frontierIncomplete`
-// in structural-guard.ts, the frontier half that `requiresFullBoundedRebuild` composes.
+// in structural-guard.ts, the frontier term that `boundedRebuildPlan` evaluates first.
 // A call to `frontierIncomplete` itself is counted the same way, by NAME: it is the
 // frontier term alone, so a field that imported it as its whole admission test would be
 // exactly the hand-spelled frontier-only gate this guard exists to stop.
@@ -9,10 +9,13 @@
 // WHY: two bounded fields (the image and table block fields, now `imageBlockField` and
 // `tableBlockField` on the structural block contract) shipped with only this
 // frontier half of the admission test and no structural-reparse half, because the OR was
-// hand-spelled per field instead of named once. `requiresFullBoundedRebuild` (structural-
-// guard.ts) is the fix — a single function that pairs both terms so a caller cannot invoke
-// one without the other. This guard is what stops a NEW hand-spelled copy (or one that
-// gets a term wrong) from reappearing: if a new bounded field writes
+// hand-spelled per field instead of named once. The fix was a single named admission test
+// that pairs the terms so a caller cannot invoke one without the other; since PERF-01 that
+// is `boundedRebuildPlan` (structural-guard.ts), which returns "full" or the reparsed
+// top-level block span the field must add to its window — its structural half is now read
+// off the tree (reparsed-span.ts) rather than a line regex, and it stays the only admission
+// spelling. This guard is what stops a NEW hand-spelled copy (or one that gets a term
+// wrong) from reappearing: if a new bounded field writes
 // `!syntaxTreeAvailable(tr.state, tr.state.doc.length)` directly instead of importing the
 // helper, this test names the offending file.
 //
@@ -20,7 +23,7 @@
 // `touchesStructural*`?" — a file-level co-occurrence heuristic. Three independent design
 // reviews rejected it: a second bounded reducer added to an already-compliant file would
 // satisfy a file-level condition without ever consulting the guard. Naming the admission
-// test (`requiresFullBoundedRebuild`) removes the need for that heuristic — the rule below
+// test (`boundedRebuildPlan`) removes the need for that heuristic — the rule below
 // is decidable from the call site alone, with no inference about what else the file
 // contains.
 //
@@ -48,18 +51,18 @@
 // ALLOWLIST:
 //   - structural-guard.ts (2) — the `syntaxTreeAvailable(tr.state, …)` call inside
 //     `frontierIncomplete`, and the `frontierIncomplete(tr)` call inside
-//     `requiresFullBoundedRebuild`.
+//     `boundedRebuildPlan`. Its partial-snapshot test reads the PUBLISHED tree lengths, not
+//     `syntaxTreeAvailable`, so it adds no gate here.
 //   - fenced-code/fenced-code-collapse.ts (1) — documented, deliberate exception. Its
 //     frontier term is the `frontierIncomplete(tr)` call in its `docChangePlan` (the
 //     test-oracle `mode === "full"` switch lives in the shared collapse reducer, which holds
 //     no such call); its structural check (`touchesStructural` + `topLevelBoundaryRisk`) is
 //     narrower than the shared guard's and stays local, as the first terms of that same plan.
-//     It is not migrated to `requiresFullBoundedRebuild` — see the comment at its own call
-//     site and structural-guard.ts's header.
+//     It is not migrated to `boundedRebuildPlan` — see the comment at its own call site.
 //   - every other file — 0.
 //
 // Two further assertions close the gap a call-count alone cannot: (a) `structural-guard.ts`
-// must EXPORT a function declaration named `requiresFullBoundedRebuild` — without this, a
+// must EXPORT a function declaration named `boundedRebuildPlan` — without this, a
 // rename at the definition alone would leave every call site spelling the old name, and the
 // call-count assertion (b) would stay green while only `pnpm compile` reds, which is not
 // this guard doing its job; (b) the helper must be CALLED at least once outside its own
@@ -74,10 +77,10 @@
 //     syntaxTreeAvailable(st, …)`) is not the property-access shape and is not counted —
 //     it would neither be flagged as a violation NOR correctly recognised as the reducer
 //     spelling it actually is.
-//   - this guard says nothing about whether a consumer calls `requiresFullBoundedRebuild`
-//     on the RIGHT arm of its reducer, or at all — it only removes the hand-spelled gate as
-//     a way to get that pairing wrong. A field that never calls it at all (and so never
-//     full-rebuilds on a structural reparse) is invisible here.
+//   - this guard says nothing about whether a consumer calls `boundedRebuildPlan` on the
+//     RIGHT arm of its reducer, or at all, or whether it adds the returned span to its
+//     window — it only removes the hand-spelled gate as a way to get that pairing wrong. A
+//     field that never calls it at all is invisible here.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -120,7 +123,7 @@ function isReducerShapedCall(node: ts.Node): boolean {
     return false;
   }
   // Counted by NAME: a field reaches the frontier term only through
-  // requiresFullBoundedRebuild or the allowlisted fenced policy.
+  // boundedRebuildPlan or the allowlisted fenced policy.
   if (node.expression.text === "frontierIncomplete") {
     return true;
   }
@@ -138,10 +141,9 @@ function findReducerShapedGates(text: string, fileName: string): number[] {
   return matchingNodeLines(text, fileName, isReducerShapedCall);
 }
 
-/** True if `text` calls `requiresFullBoundedRebuild` at least once, as a bare
- *  identifier call (`requiresFullBoundedRebuild(tr)`), not merely mentions the name in a
- *  comment or string. */
-function callsRequiresFullBoundedRebuild(text: string, fileName: string): boolean {
+/** True if `text` calls `boundedRebuildPlan` at least once, as a bare identifier call
+ *  (`boundedRebuildPlan(tr)`), not merely mentions the name in a comment or string. */
+function callsBoundedRebuildPlan(text: string, fileName: string): boolean {
   return (
     matchingNodeLines(
       text,
@@ -149,7 +151,7 @@ function callsRequiresFullBoundedRebuild(text: string, fileName: string): boolea
       (node) =>
         ts.isCallExpression(node) &&
         ts.isIdentifier(node.expression) &&
-        node.expression.text === "requiresFullBoundedRebuild"
+        node.expression.text === "boundedRebuildPlan"
     ).length > 0
   );
 }
@@ -275,34 +277,30 @@ describe("the scanner itself is not vacuous", () => {
   it("finds the exported function declaration shape, and rejects an un-exported or differently-named one", () => {
     expect(
       exportsFunctionDeclaration(
-        "export function requiresFullBoundedRebuild(tr) { return true; }",
+        "export function boundedRebuildPlan(tr) { return true; }",
         "x.ts",
-        "requiresFullBoundedRebuild"
+        "boundedRebuildPlan"
       )
     ).toBe(true);
     expect(
       exportsFunctionDeclaration(
-        "function requiresFullBoundedRebuild(tr) { return true; }",
+        "function boundedRebuildPlan(tr) { return true; }",
         "x.ts",
-        "requiresFullBoundedRebuild"
+        "boundedRebuildPlan"
       )
     ).toBe(false);
     expect(
       exportsFunctionDeclaration(
         "export function otherName(tr) { return true; }",
         "x.ts",
-        "requiresFullBoundedRebuild"
+        "boundedRebuildPlan"
       )
     ).toBe(false);
   });
 
-  it("finds a call to requiresFullBoundedRebuild, and ignores a comment mention", () => {
-    expect(
-      callsRequiresFullBoundedRebuild("if (requiresFullBoundedRebuild(tr)) { go(); }", "x.ts")
-    ).toBe(true);
-    expect(
-      callsRequiresFullBoundedRebuild("// requiresFullBoundedRebuild(tr) is called here", "x.ts")
-    ).toBe(false);
+  it("finds a call to boundedRebuildPlan, and ignores a comment mention", () => {
+    expect(callsBoundedRebuildPlan("if (boundedRebuildPlan(tr)) { go(); }", "x.ts")).toBe(true);
+    expect(callsBoundedRebuildPlan("// boundedRebuildPlan(tr) is called here", "x.ts")).toBe(false);
   });
 
   it("compares census against allowance in both directions", () => {
@@ -357,17 +355,17 @@ describe("the frontier gate has exactly one reducer-shaped spelling", () => {
     }
   });
 
-  it("structural-guard.ts exports a function declaration named requiresFullBoundedRebuild", () => {
+  it("structural-guard.ts exports a function declaration named boundedRebuildPlan", () => {
     const path = join(CM_ROOT, "structural-guard.ts");
-    expect(
-      exportsFunctionDeclaration(readFileSync(path, "utf8"), path, "requiresFullBoundedRebuild")
-    ).toBe(true);
+    expect(exportsFunctionDeclaration(readFileSync(path, "utf8"), path, "boundedRebuildPlan")).toBe(
+      true
+    );
   });
 
-  it("requiresFullBoundedRebuild is called at least once outside structural-guard.ts", () => {
+  it("boundedRebuildPlan is called at least once outside structural-guard.ts", () => {
     const called = scannableFiles(CM_ROOT)
       .filter((abs) => cmRelative(abs) !== "structural-guard.ts")
-      .some((abs) => callsRequiresFullBoundedRebuild(readFileSync(abs, "utf8"), abs));
+      .some((abs) => callsBoundedRebuildPlan(readFileSync(abs, "utf8"), abs));
     expect(called).toBe(true);
   });
 });

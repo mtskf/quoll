@@ -33,7 +33,7 @@ import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 
 import { type Interval, intersects, mergeIntervals } from "../bounded-recompute.js";
 import { hostDocumentReseed } from "../host-reseed.js";
-import { expandToEnclosingBlock, requiresFullBoundedRebuild } from "../structural-guard.js";
+import { boundedRebuildPlan, expandToEnclosingBlock } from "../structural-guard.js";
 import { CALLOUT_MARKER_HIDDEN_CLASS, calloutConcealSpan } from "./callout.js";
 import { quollSyntaxExclusionZones } from "./orchestrator.js";
 import { intersectsAnySelection } from "./shared.js";
@@ -115,13 +115,14 @@ function buildFull(state: EditorState): CalloutRecord[] {
 }
 
 /** The changed regions, each expanded to its enclosing blank-line-delimited block
- *  (G1 — a ±1 window is unsound for blockquote lazy continuation), merged disjoint.
+ *  (G1 — a ±1 window is unsound for blockquote lazy continuation), plus the reparsed
+ *  top-level block span from `boundedRebuildPlan`, merged disjoint.
  *  Records are selection-INDEPENDENT, so — unlike imageBlockField — the span does NOT
  *  include selection ranges; a caret move never changes record membership. */
-function computeExtendedSpan(tr: Transaction): Interval[] {
+function computeExtendedSpan(tr: Transaction, reparsed: Interval): Interval[] {
   const state = tr.state;
   const publishedEnd = syntaxTree(state).length;
-  const raw: Interval[] = [];
+  const raw: Interval[] = [reparsed];
   tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
     raw.push(expandToEnclosingBlock(state, fromB, toB, publishedEnd));
   });
@@ -243,20 +244,25 @@ export const calloutMarkerConcealField = StateField.define<ConcealState>({
     }
     // Doc change: recompute records changed-range-bounded, NOT a whole-tree walk.
     if (tr.docChanged) {
-      // A STRUCTURAL reparse (touchesStructuralReparse — an unclosed fence / HTML block
-      // swallowing the callout below it, a `<!DOCTYPE …>` terminator, an un-list /
-      // heading-interrupt re-context, etc.) re-shapes block boundaries OUTSIDE the
-      // changed run, so a callout's Blockquote-ness can flip WITHOUT any edit inside its
-      // block — the changed-range bounded window would strand the stale record.
-      // When the legacy completeness check reports an incomplete frontier,
-      // `requiresFullBoundedRebuild` also rejects a published end that differs from
-      // the mapped old end. Either case walks the whole published tree. A later
-      // background-parse publication changes the tree identity on a non-docChanged
-      // transaction and triggers another walk to pick up newly parsed callouts.
-      if (requiresFullBoundedRebuild(tr)) {
+      // A STRUCTURAL reparse (an unclosed fence / HTML block swallowing the callout below
+      // it, a `<!DOCTYPE …>` terminator, an un-list / heading-interrupt re-context, etc.)
+      // re-shapes block boundaries OUTSIDE the changed run, so a callout's
+      // Blockquote-ness can flip WITHOUT any edit inside its block. `boundedRebuildPlan`
+      // hands back those re-shaped top-level blocks as the reparsed span, which joins the
+      // changed run in the window. It returns "full" for a published end that differs
+      // from the mapped old end, or a non-local edit on a partial snapshot; that walks the
+      // whole published tree. A later background-parse publication changes the tree
+      // identity on a non-docChanged transaction and triggers another walk to pick up
+      // newly parsed callouts.
+      const plan = boundedRebuildPlan(tr);
+      if (plan === "full") {
         return deriveState(buildFull(tr.state), tr.state);
       }
-      const records = computeBoundedRecords(prev.records, tr, computeExtendedSpan(tr));
+      const records = computeBoundedRecords(
+        prev.records,
+        tr,
+        computeExtendedSpan(tr, plan.reparsed)
+      );
       return deriveState(records, tr.state);
     }
     // Async background-parse publication (tree identity changed, no doc change):

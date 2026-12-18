@@ -2,6 +2,7 @@
 
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
+  ensureSyntaxTree,
   foldAll,
   foldable,
   foldCode,
@@ -12,11 +13,13 @@ import {
   unfoldEffect,
 } from "@codemirror/language";
 import {
+  type ChangeSpec,
   EditorSelection,
   EditorState,
   type RangeSet,
   StateEffect,
   StateField,
+  type Transaction,
 } from "@codemirror/state";
 import { EditorView, type GutterMarker } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -34,8 +37,8 @@ import {
 } from "../../../src/webview/cm/fold/index.js";
 import { frontmatterBlockField } from "../../../src/webview/cm/frontmatter/index.js";
 import {
+  boundedRebuildPlan,
   expandToEnclosingBlock,
-  touchesStructuralReparse,
 } from "../../../src/webview/cm/structural-guard.js";
 import { settledMount, settledView } from "../helpers/settled-view.js";
 
@@ -757,10 +760,10 @@ describe("listFoldGutterLineClass — gutter tag for the list-item vertical-gap 
 // The bounded keystroke recompute (expandToEnclosingBlock) assumes a block's
 // identity can only change from WITHIN its own blank-line-delimited run. Markdown
 // block boundaries are NOT stable under edits, so a STRUCTURAL reparse can strand /
-// miss a fold chevron. `touchesStructuralReparse` routes those edits to a FULL
-// rebuild. Each positive case below is bounded==oracle AND is RED against the
-// guard-less field (bounded strands a marker); the negative assertions call the
-// exported guard directly to pin the perf contract (plain typing stays bounded).
+// miss a fold chevron. `boundedRebuildPlan` adds the reparsed top-level block span —
+// every block the reparse re-shaped — to the window. Each positive case below is
+// bounded==oracle AND is RED against a field that drops the span (bounded strands a
+// marker); the direct calls further down pin the span contract.
 //
 // Serialize the WHOLE RangeSet as {from,to,cls}[] (Codex #5/#6 — a by-line Map hides
 // duplicate / same-line markers a bad recompute would introduce). The oracle is a
@@ -868,104 +871,53 @@ describe("listFoldGutterLineClass — bounded ≡ full-rebuild under structural 
   });
 });
 
-describe("touchesStructuralReparse — arm falsifiability + perf contract (direct calls)", () => {
-  // Construct a real Transaction via state.update({changes}) and call the exported
-  // guard directly. Each `=== true` pins one arm (remove that arm → the assertion
-  // flips); the `=== false` cases pin that plain typing stays on the bounded hot path
-  // (guarding the e5e65ed silent-no-op class).
-  function tx(doc: string, changes: { from: number; to?: number; insert?: string }) {
+describe("boundedRebuildPlan — reparsed span contract (direct calls)", () => {
+  // Construct a real Transaction via state.update({changes}) on a settled tree and call the
+  // exported plan directly. A structural edit stays bounded and its span covers the block
+  // it re-shaped; plain typing stays bounded with a span of its own paragraph (guarding the
+  // e5e65ed silent-no-op class). The arm-per-regex pins of the retired line guard are gone
+  // with it: the tree, not a regex, now says which blocks changed.
+  function tx(doc: string, changes: ChangeSpec) {
     const state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
-    return state.update({ changes });
+    ensureSyntaxTree(state, doc.length, 10_000);
+    return state.update({}).state.update({ changes });
   }
 
-  it("SHAPE (ATX alt): single-line x q → # q fires (no newline/blank/indent/gt)", () => {
-    // A bare in-place `x`→`#` — the ATX-heading alt is the ONLY arm that can catch it.
-    expect(touchesStructuralReparse(tx("x q\n", { from: 0, to: 1, insert: "#" }))).toBe(true);
+  function spanOf(tr: Transaction): { from: number; to: number } {
+    const plan = boundedRebuildPlan(tr);
+    if (plan === "full") {
+      throw new Error("expected a bounded plan");
+    }
+    return plan.reparsed;
+  }
+
+  it("a single-line x q → # q re-shapes the line: span covers the new heading", () => {
+    const tr = tx("para\nx q\n\ntail\n", { from: 5, to: 6, insert: "#" });
+    expect(spanOf(tr)).toEqual({ from: 0, to: 8 });
   });
 
-  it("SHAPE (underscore alt): typing ___ thematic break fires", () => {
-    expect(touchesStructuralReparse(tx("abc\n", { from: 0, to: 3, insert: "___" }))).toBe(true);
+  it("typing ``` at a line start: span runs to the end of the swallowed doc", () => {
+    const tr = tx("abc\n\n# h\n\npara\n", { from: 0, to: 3, insert: "```" });
+    expect(spanOf(tr)).toEqual({ from: 0, to: tr.state.doc.length });
   });
 
-  it("SHAPE (HTML alt): typing <div> at line start fires", () => {
-    expect(touchesStructuralReparse(tx("abc\n", { from: 0, to: 3, insert: "<div>" }))).toBe(true);
+  it("plain mid-line prose typing: span is the paragraph alone", () => {
+    const tr = tx("# h\n\nhello world\n\n- a\n", { from: 10, insert: "x" });
+    expect(spanOf(tr)).toEqual({ from: 5, to: 17 });
   });
 
-  it("SHAPE (fence alt): typing ``` at line start fires", () => {
-    expect(touchesStructuralReparse(tx("abc\n", { from: 0, to: 3, insert: "```" }))).toBe(true);
+  it("a same-line char edit inside a fenced-code body: span is the fence", () => {
+    const doc = "para\n\n```\ncodeline\n```\n\ntail\n";
+    const tr = tx(doc, { from: doc.indexOf("codeline") + 3, insert: "x" });
+    expect(spanOf(tr)).toEqual({ from: 6, to: 23 });
   });
 
-  it("GT-DELTA: typing a bare > on a plain line fires (type-4 terminator)", () => {
-    // No shape, no newline, no blank/indent flip — only the `>` delta catches it.
-    expect(touchesStructuralReparse(tx("foo\n", { from: 3, insert: ">" }))).toBe(true);
-  });
-
-  it("TABLE-DELIM: completing a table delimiter row (|--x| → |---|) fires", () => {
-    // Single-char in-place edit inside a pipe-delimited line — no newline, no `>`,
-    // no blank/indent flip, no SHAPE alt (no marker/heading/fence/HTML at line start).
-    const doc = "|h|\n|--x|\n";
-    const editAt = doc.indexOf("x");
-    expect(touchesStructuralReparse(tx(doc, { from: editAt, to: editAt + 1, insert: "-" }))).toBe(
-      true
-    );
-  });
-
-  it("=== false for a plain-prose single-char edit with no | (TABLE-DELIM guard, hot path)", () => {
-    expect(touchesStructuralReparse(tx("hello world\n", { from: 5, insert: "y" }))).toBe(false);
-  });
-
-  it("INDENT-DELTA: unindenting a plain line (  x → x) fires", () => {
-    expect(touchesStructuralReparse(tx("  x\n", { from: 0, to: 2, insert: "" }))).toBe(true);
-  });
-
-  it("BLANK-FLIP: typing into a blank line fires", () => {
-    expect(touchesStructuralReparse(tx("a\n\nb\n", { from: 2, insert: "z" }))).toBe(true);
-  });
-
-  it("NEWLINE-DELTA: pressing Enter inside a fenced-code body fires (no in-block exemption)", () => {
-    // Record-less fields have NO insideBlock gate: a newline inside a fence still
-    // full-rebuilds (an unclosed fence could re-group), unlike the fenced field.
-    const doc = "```\ncode\n```\n";
-    const codePos = doc.indexOf("code") + 2; // mid "code"
-    expect(touchesStructuralReparse(tx(doc, { from: codePos, insert: "\n" }))).toBe(true);
-  });
-
-  it("=== false for plain mid-line prose typing (stays bounded)", () => {
-    expect(touchesStructuralReparse(tx("hello world\n", { from: 5, insert: "x" }))).toBe(false);
-  });
-
-  it("=== false for a same-line non-structural char edit inside a fenced-code body", () => {
-    // Codex Conf 92: the "inside a fence" caveat holds ONLY for a same-line char edit
-    // (no newline, no `>`, no shape, no blank/indent flip) — NOT typing generally.
-    const doc = "```\ncodeline\n```\n";
-    const codePos = doc.indexOf("codeline") + 3;
-    expect(touchesStructuralReparse(tx(doc, { from: codePos, insert: "x" }))).toBe(false);
-  });
-
-  it("=== true when only ONE of two multi-cursor ranges trips the guard", () => {
-    // One range inserts a plain letter (inert); the other inserts `- ` (a list
-    // marker) — the guard must short-circuit true on ANY tripping range.
-    const state = EditorState.create({
-      doc: "alpha\nbravo\n",
-      extensions: [markdown({ base: markdownLanguage })],
-    });
-    const tr = state.update({
-      changes: [
-        { from: 2, insert: "x" }, // inside "alpha" — inert
-        { from: 6, insert: "- " }, // start of "bravo" — list marker
-      ],
-    });
-    expect(touchesStructuralReparse(tr)).toBe(true);
-  });
-
-  it("=== false on a non-docChanged (selection-only) transaction", () => {
-    const state = EditorState.create({
-      doc: "hello\n",
-      extensions: [markdown({ base: markdownLanguage })],
-    });
-    expect(touchesStructuralReparse(state.update({ selection: EditorSelection.cursor(1) }))).toBe(
-      false
-    );
+  it("two multi-cursor ranges: one span from the first to the last re-shaped block", () => {
+    const tr = tx("alpha\n\nmid\n\nbravo\n", [
+      { from: 2, insert: "x" },
+      { from: 13, insert: "- " },
+    ]);
+    expect(spanOf(tr)).toEqual({ from: 0, to: tr.state.doc.length - 1 });
   });
 });
 

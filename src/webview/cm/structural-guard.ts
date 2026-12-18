@@ -1,65 +1,29 @@
-// Shared Markdown "structural reparse" guard for the changed-range-bounded
-// StateFields — any field that recomputes only a WINDOW around the change and
-// reuses its records outside it, whether that window is a block's blank-line-
-// delimited run or the changed lines plus a neighbour. Every such field assumes a
-// block's identity can only change from WITHIN the window it recomputed. Markdown
-// block boundaries are NOT stable under edits, so `touchesStructuralReparse` is
-// the SOUND over-approximation that routes an edit which could re-shape a boundary
-// OUTSIDE that window to a FULL rebuild. Consumers import the PAIRED admission
-// test `requiresFullBoundedRebuild` (below) rather than either term on its own or
-// a hand-rolled predicate; `git grep requiresFullBoundedRebuild src/` is the live
-// consumer list, and no count is kept here because a count goes stale the next time
-// a field is added.
+// Shared admission test for the changed-range-bounded StateFields — any field that
+// recomputes only a WINDOW around the change and reuses its records outside it, whether
+// that window is a block's blank-line-delimited run or the changed lines plus a neighbour.
+// Every such field assumes a block's identity can only change from WITHIN the window it
+// recomputed. Markdown block boundaries are NOT stable under edits (an unclosed fence
+// swallows the blocks below it, un-listing re-contexts a nested `  # h`, …), so
+// `boundedRebuildPlan` (below) tells each field either to rebuild in full or to add the
+// REPARSED SPAN — the top-level blocks the parser did not reuse at their mapped position,
+// read off the tree by reparsed-span.ts — to its own window. The tree is the single source
+// of structural truth; no line regex guesses at it. Consumers call `boundedRebuildPlan`
+// rather than either of its terms or a hand-rolled predicate; `git grep boundedRebuildPlan
+// src/` is the live consumer list, and no count is kept here because a count goes stale
+// the next time a field is added.
 //
 // Fenced-code collapse composes the shared frontier predicate with its own structural
 // predicate; see `fencedCollapseSpec.docChangePlan`.
 //
-// The dual old/new line-slice scan is memoised per Transaction (a WeakMap keyed
-// on `tr`): in @codemirror/state 6.6.x CodeMirror hands the SAME Transaction to
-// every StateField.update() in one dispatch, so every consumer of this predicate
-// shares ONE scan. The WeakMap holds `tr` weakly (entries GC with the
-// transaction — no eviction, no leak). The sharing is an efficiency win, not a
-// correctness dependency: `touchesStructuralReparse` is a pure function of `tr`,
-// so if a future CM ever cloned the transaction per field, each field would just
-// recompute the same verdict — result unchanged, only the sharing lost.
+// The span is memoised per Transaction (reparsed-span.ts): in @codemirror/state 6.6.x
+// CodeMirror hands the SAME Transaction to every StateField.update() in one dispatch, so
+// every consumer shares ONE walk. It is a pure function of `tr`, so a future CM that cloned
+// the transaction per field would only lose the sharing, not change a verdict.
 
 import { syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 import type { EditorState, Transaction } from "@codemirror/state";
 import type { Interval } from "./bounded-recompute.js";
-import { linkReferenceRisk } from "./link-reference-risk.js";
-
-/** SHAPE over-approximation for a structural reparse — the fenced field's proven
- *  `STRUCTURAL` regex (`fenced-code-collapse.ts`, the #63 precedent: fence delimiters,
- *  list/blockquote container markers, HTML block openers + the unanchored type-1/2/3/5
- *  terminators) PLUS three alternations the fenced field deliberately omits because they
- *  cannot affect FENCE grouping but DO re-shape the block-window consumers' blocks:
- *   - ATX-heading alt `#{1,6}(?:[ \t]|$)`: an in-place single-line edit `x q`→`# q` makes
- *     a heading interrupt a lazy continuation, closing a list and flipping a far `  # h`
- *     from ListItem to Document (Fable parser-verified, Conf 95). NEWLINE-DELTA below does
- *     NOT cover this single-line case, so the alt is a soundness requirement here.
- *   - underscore thematic-break alt `(?:_[ \t]*){3,}`: `___` opens a thematic break that
- *     terminates a preceding paragraph/list run. The `-`/`*` thematic forms are already
- *     caught by the container-marker alt, so only `_` needs adding.
- *   - Setext-underline alt `=+[ \t]*(?:\n|$)`: typing into a `===` line flips a whole run
- *     between SetextHeading and Table/Paragraph, and no other arm sees it — the line has no
- *     pipe, no newline, no `>`, no blank flip, no indent change (bounded-exhaustive oracle
- *     finding, cm-structural-guard-exhaustive.test.ts). ⚠️ `STRUCTURAL` has NO `m` flag, so a
- *     line end MUST be spelled `(?:\n|$)` — writing `$` anchors to end-of-STRING and silently
- *     matches almost nothing.
- *  Link references need more than a changed-line SHAPE alt: labels/destinations/titles
- *  may reach later lines. The LINK-REFERENCE arm below scans their nonblank prefix.
- *  Every marker alternation's indent bound is `[ \t]*`, NOT CommonMark's top-level `{0,3}`:
- *  a line's legal marker indent is relative to its CONTAINER's content indent, and inside a
- *  nested list `    # h` IS a real heading — a line-in-isolation regex cannot see the
- *  container, so it must not assume the top-level bound (the container-marker alt already
- *  used `[ \t]*`; the fence / HTML-open / ATX / underscore alts now match it). Both this and
- *  the Setext alt were found by the same bounded-exhaustive oracle: it is a DELIBERATE
- *  conservative regression (a `#`/`` ``` ``/`<tag>`/`___` line indented 4+, or any `===`
- *  line, now full-rebuilds even inside a fenced or indented code block) accepted because no
- *  line-in-isolation regex can tell such a line apart from a real container-relative marker.
- *  Purely syntactic: a false match only costs a full rebuild (speed), never correctness. */
-const STRUCTURAL =
-  /(?:^|\n)[ \t]*(?:`{3,}|~{3,})|(?:^|\n)[ \t]*(?:[-*+]|\d{1,9}[.)]|>)|(?:^|\n)[ \t]*<[/!?A-Za-z]|<\/(?:script|pre|style|textarea)>|-->|\?>|\]\]>|(?:^|\n)[ \t]*#{1,6}(?:[ \t]|$)|(?:^|\n)[ \t]*(?:_[ \t]*){3,}|(?:^|\n)[ \t]*=+[ \t]*(?:\n|$)/i;
+import { isLocalEdit, reparsedBlockSpan } from "./reparsed-span.js";
 
 /** A Markdown blank line — the block separator the up/down walk stops at — is one
  *  containing ONLY ASCII spaces / tabs (CommonMark), the set the Lezer parser
@@ -75,7 +39,9 @@ function isBlankLine(text: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// TABLE-DELIM inputs — mirrors of @lezer/markdown's own table-formation tests
+// TABLE-DELIM inputs — mirrors of @lezer/markdown's own table-formation tests, used by the
+// fenced-code collapse guard's `topLevelBoundaryRisk` (the bounded block fields read table
+// structure off the tree through `boundedRebuildPlan` instead)
 // (`hasPipe`, `delimiterLine`, `parseRow`). A GFM `Table` exists in that parser iff a leaf
 // block's first line has an unescaped pipe, a following line is delimiter-shaped, and the
 // two lines' `parseRow` cell counts agree — via `TableParser.nextLine` for the ordinary
@@ -94,8 +60,8 @@ function isBlankLine(text: string): boolean {
 //     from the PRECEDING line's `basePos`. When the delimiter line is LESS indented than its
 //     header — a lazy continuation at indent 0 under a list item at `basePos` 2 — the bytes
 //     in `[0, basePos)` of that line are table CONTENT: not whitespace, so the offset
-//     equivalence argued below does not hold, and not a container marker, so SHAPE does not
-//     rescue it either. A one-character edit there deletes a whole `Table`.
+//     equivalence argued below does not hold, and not a container marker, so the caller's
+//     container-marker alternation does not rescue it either. A one-character edit there deletes a whole `Table`.
 // So `tableRowShapeChanged` RETREATS TO PRESENCE exactly there: a line that is
 // delimiter-shaped on EITHER side of the edit always fires, no comparison attempted. That is
 // affordable because the class this arm exists to keep bounded is table CELL BODY typing,
@@ -112,12 +78,12 @@ function isBlankLine(text: string): boolean {
 // starts them at `line.basePos` while these mirrors start at 0, which agrees exactly when
 // `[0, basePos)` is whitespace. For a line whose prefix is a CONTAINER MARKER it does NOT
 // agree (`> | b` counts 1 to the parser and 2 here, so `> | b` -> `> x | b` flips for the
-// parser and not for the mirror), and that is harmless solely because SHAPE's container
-// alternation `(?:^|\n)[ \t]*(?:[-*+]|\d{1,9}[.)]|>)` fires on every such line before this
-// arm is reached. ⚠️ Narrowing SHAPE's container alternation would make these mirrors unsound
-// without touching them; see the SHAPE follow-up entry in TODO.md. Drift in any of this is
-// caught by cm-lezer-table-internals-tripwire.test.ts; the arm's overall soundness is
-// measured by cm-structural-guard-exhaustive.test.ts.
+// parser and not for the mirror), and that is harmless solely because the fenced field's
+// `touchesStructural` container alternation `(?:^|\n)[ \t]*(?:[-*+]|\d{1,9}[.)]|>)`
+// (fenced-code/fenced-code-collapse.ts) fires on every such line before its
+// `topLevelBoundaryRisk` reaches this arm. ⚠️ Narrowing that alternation would make these
+// mirrors unsound without touching them. Drift in any of this is caught by
+// cm-lezer-table-internals-tripwire.test.ts.
 
 /** Mirror of `hasPipe`: an unescaped `|` anywhere; `\` escapes the next character. */
 function hasUnescapedPipe(text: string): boolean {
@@ -147,7 +113,8 @@ const TABLE_DELIMITER_LINE = /^[>\s]*(?:\|\s*)?:?-+:?\s*\|(?:\s*:?-+:?\s*\|)*(?:
  *  same for `endLeaf`'s raw `peekLine` and for `TableParser.nextLine`'s `line.pos`-onward
  *  text (`> |---|` is true either way). Only a LIST-MARKER prefix (`- |---|`) is false here
  *  while the parser, starting past the marker, sees `|---|` and says true; that value is
- *  carried by SHAPE's container alternation firing on such a line first, so the pairing is
+ *  carried by the caller's container alternation firing on such a line first (see the
+ *  mirrors' header), so the pairing is
  *  no more self-contained than the `hasPipe`/`parseRow` offsets above.
  *  ⚠️ cm-lezer-table-internals-tripwire.test.ts goes red on any version bump (its version
  *  pin) and whenever the installed regex answers differently on its short-line corpus. A
@@ -192,7 +159,7 @@ function tableRowCellCount(text: string): number {
 /** The narrowed TABLE-DELIM arm — a HYBRID, for the reason spelled out in the mirrors' header
  *  above: PRESENCE on a delimiter-shaped line (neither the `line.next` gate nor `endLeaf`'s
  *  borrowed `basePos` is a function of that line alone), a DELTA on every other line (where
- *  the only offset dependency left is the whitespace one SHAPE's container alternation
+ *  the only offset dependency left is the whitespace one the caller's container alternation
  *  covers). Exported so the shape test can pin it directly. */
 export function tableRowShapeChanged(oldText: string, newText: string): boolean {
   return (
@@ -203,160 +170,39 @@ export function tableRowShapeChanged(oldText: string, newText: string): boolean 
   );
 }
 
-/** SOUND syntactic over-approximation of "this edit could trigger a STRUCTURAL REPARSE
- *  that re-shapes a block boundary OUTSIDE the changed window". Some consumers bound their
- *  keystroke recompute to the changed blank-line-delimited run (`expandToEnclosingBlock`);
- *  others bound it to the changed lines plus a neighbour. Either way, the field assumes a
- *  block's identity can only change from WITHIN the window it recomputed. Markdown block
- *  boundaries are NOT stable under edits, so that assumption
- *  can strand/miss a fold chevron: an unclosed ``` fence swallows the blocks below it; a
- *  `<!DOCTYPE …>` type-4 HTML declaration swallows until its `>`; un-listing (`- a`→`a`)
- *  re-contexts a nested `  # h` to top-level; etc. When this fires, the field falls back to
- *  a FULL rebuild so a structural edit never leaves a stranded/missing chevron.
- *
- *  Mirrors the fenced field's guard (`touchesStructural` dual old/new line-expanded slice
- *  scan + `topLevelBoundaryRisk`'s newline/`>`/blank/indent/reference arms), with
- *  NO `insideBlock` gate: unlike the fenced field, this guard does not scope a trigger
- *  against a consumer's own reused per-block record, so ANY top-level structural trigger
- *  ⇒ full rebuild regardless of whether a given consumer holds reusable records at all.
- *  Fires when, for ANY changed range, ANY arm matches:
- *   - SHAPE — STRUCTURAL matches the OLD or NEW line-expanded slice.
- *   - NEWLINE-DELTA — the edit inserts or deletes a `\n`. A multi-line interior edit can
- *     promote/demote a FAR heading or terminate an enclosing list while its endpoints stay
- *     shapeless (endpoint-only SHAPE/blank/indent checks miss it). Cost is Enter/paste/
- *     line-delete only — single-char prose typing never trips it.
- *   - GT-DELTA — the edit adds or removes a `>`. A bare `>` terminates a type-4
- *     `<!DOCTYPE …>` declaration (a same-line, non-newline, non-shape edit that SHAPE and
- *     the other arms all miss); keying on the `>` being ADDED/REMOVED (not merely present)
- *     keeps it narrow (mirrors the fenced field's cycle-5 type-4 rationale).
- *   - LINK-REFERENCE — a possible container-relative `[` leaf start occurs at/before
- *     the changed line in its nonblank run on either side. Forming/dissolving a
- *     definition ends/extends a leaf, changing lazy list continuation and far block
- *     containment. Unlike a line-start SHAPE
- *     alt, this covers edits in multi-line labels, destinations and titles (see
- *     link-reference-risk.ts); NEWLINE-DELTA/BLANK-FLIP/INDENT cover boundary moves.
- *     Ordinary line-start links, malformed prefixes and code over-trigger, costing
- *     a full walk.
- *   - TABLE-DELIM — the changed line's TABLE SHAPE flips (`tableRowShapeChanged`). A HYBRID:
- *     PRESENCE on a line that is delimiter-shaped on either side (raw or `[ \t]`-stripped),
- *     because two of the parser's inputs there — `nextLine`'s `line.next` gate and
- *     `endLeaf`'s borrowed `basePos` — are not functions of that line; a DELTA on its
- *     unescaped-pipe presence and `parseRow` cell count everywhere else. Those are the facts
- *     @lezer/markdown forms a `Table` from, at both of its call sites, so a delimiter
- *     completing/breaking or a header losing a cell — which can CLOSE an enclosing list,
- *     re-shaping a boundary OUTSIDE the changed run — always fires, while typing inside a
- *     cell does not.
- *   - BLANK-FLIP — the changed line's blankness flips old↔new (single-line, since
- *     NEWLINE-DELTA already caught every multi-line edit). A blank line terminates a
- *     paragraph / loose list / type-6/7 HTML block between a far heading and its context.
- *   - INDENT-DELTA — the changed line's leading-whitespace prefix differs old↔new
- *     (single-line). `  x`→`x` flips whether an intervening run continues an enclosing
- *     loose list item, flipping a far `  # h` between list-content and top-level.
- *  On a non-docChanged transaction `iterChangedRanges` yields nothing → returns false.
- *
- *  SOUND over-approximation: false full-rebuilds only cost speed; UNDER-triggering would be
- *  unsound (a stranded chevron). ACCEPTED over-approximation (perf, not soundness): SHAPE is
- *  presence-based, so editing the BODY of a line that already starts with a marker
- *  (`- item`→`- itemx`) trips a full rebuild even though structure is unchanged. TABLE-DELIM
- *  is only PARTLY presence-based — it was wholly so, until the bounded-exhaustive oracle
- *  existed to prove a per-line delta sound off the delimiter row — so typing inside a table
- *  cell stays on the bounded path while editing a delimiter row does not.
- *  ⚠️ Do NOT "simplify" a DELTA clause with an over-approximating predicate the way a
- *  PRESENCE test may be: pinning both sides of a comparison to `true` erases the flip it
- *  exists to detect, turning a cheap false positive into a missed rebuild.
- *  Performance numbers and consumer-specific costs: .claude/docs/PERF.md.
- *  Exported so the negative-assertion tests can call it directly (pinning that plain
- *  prose typing stays on the bounded hot path).
- *  Memoised per Transaction so every consumer shares one dual-slice scan per
- *  dispatch (one scan per dispatch under CM 6.6.x). */
-const structuralMemo = new WeakMap<Transaction, boolean>();
-// Exported for tests.
-export function touchesStructuralReparse(tr: Transaction): boolean {
-  const cached = structuralMemo.get(tr);
-  if (cached !== undefined) {
-    return cached;
-  }
-  let hit = false;
-  tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
-    if (hit) {
-      return;
-    }
-    const oldSlice = tr.startState.doc.sliceString(
-      tr.startState.doc.lineAt(fromA).from,
-      tr.startState.doc.lineAt(toA).to
-    );
-    const newSlice = tr.state.doc.sliceString(
-      tr.state.doc.lineAt(fromB).from,
-      tr.state.doc.lineAt(toB).to
-    );
-    if (STRUCTURAL.test(oldSlice) || STRUCTURAL.test(newSlice)) {
-      hit = true;
-      return;
-    }
-    const insertedText = tr.state.doc.sliceString(fromB, toB);
-    const deletedText = tr.startState.doc.sliceString(fromA, toA);
-    if (insertedText.includes("\n") || deletedText.includes("\n")) {
-      hit = true;
-      return;
-    }
-    if (insertedText.includes(">") || deletedText.includes(">")) {
-      hit = true;
-      return;
-    }
-    // Past this point the change is confined to ONE line on each side — neither the
-    // inserted nor the deleted text contains a `\n` (NEWLINE-DELTA returned above) — so
-    // `fromA..toA` and `fromB..toB` each sit inside a single line. The comparisons below
-    // depend on that; LINK-REFERENCE also reads the preceding nonblank lines.
-    const oldLine = tr.startState.doc.lineAt(fromA);
-    const newLine = tr.state.doc.lineAt(fromB);
-    if (linkReferenceRisk(tr.startState, fromA) || linkReferenceRisk(tr.state, fromB)) {
-      hit = true;
-      return;
-    }
-    // TABLE-DELIM — the per-line facts lezer forms a `Table` from (see the mirrors above).
-    // Completing or breaking a delimiter row, or changing a header's cell count, makes a
-    // `Table` appear or vanish and can CLOSE an enclosing list — re-shaping block structure
-    // OUTSIDE the changed run, which SHAPE and the other arms all miss. Keying on the DELTA
-    // of pipe presence and cell count, rather than on the mere PRESENCE of a `|` on the
-    // line, is what keeps typing inside a table cell — `tableBlockField`'s own primary
-    // scenario — on the bounded path; the delimiter ROW itself stays on presence.
-    if (tableRowShapeChanged(oldLine.text, newLine.text)) {
-      hit = true;
-      return;
-    }
-    if (isBlankLine(oldLine.text) !== isBlankLine(newLine.text)) {
-      hit = true;
-      return;
-    }
-    const oldIndent = /^[ \t]*/.exec(oldLine.text)?.[0] ?? "";
-    const newIndent = /^[ \t]*/.exec(newLine.text)?.[0] ?? "";
-    if (oldIndent !== newIndent) {
-      hit = true;
-    }
-  });
-  structuralMemo.set(tr, hit);
-  return hit;
-}
-
 /** The admission test every changed-range-bounded StateField applies on a docChanged
- *  transaction before it may reuse records: take the FULL rebuild when either the edit
- *  could re-shape a block boundary outside the recomputed window (`touchesStructuralReparse`
- *  — see above), or the published parse frontier moved in a way the kept records cannot
- *  follow (`frontierIncomplete` — see below).
+ *  transaction before it may reuse records. Evaluated in a fixed order:
+ *   1. `frontierIncomplete(tr)` → "full": the published parse frontier moved in a way the
+ *      kept records cannot follow (see below).
+ *   2. A PARTIAL snapshot — either PUBLISHED tree shorter than its doc — → "full" unless
+ *      the edit is local (`isLocalEdit`, reparsed-span.ts): its reparse stays inside its
+ *      own top-level blocks, which match the old ones one-to-one in type and mapped extent.
+ *      Spelled on the published lengths, deliberately NOT `syntaxTreeAvailable`: that reads
+ *      the parse CONTEXT, which can report EOF while the published tree — the one every
+ *      field walked — is still short.
+ *   3. Otherwise `{ reparsed }`: the reparsed top-level block span (line-aligned, new-doc
+ *      positions). The field adds it to its own changed-range window; every top-level block
+ *      outside it is a witness whose subtree equals the old one, so its records stay right.
+ *  The verdict is never "bounded with no span": a field that only checks `"full"` and drops
+ *  `reparsed` is a type-visible choice at its call site.
  *
- *  The two terms answer DIFFERENT questions and neither implies the other: a structural
- *  reparse happens with a COMPLETE frontier, and a starved frontier happens on edits with
- *  no structural shape at all. Spelling them out per field is what let two fields ship with
- *  only the second — so this is the only spelling, and
- *  test/build/frontier-gate-needs-structural-guard.test.ts is what keeps it that way.
- *
- *  Callers may OR their own extra risks IN FRONT of this (fold/index.ts adds a facet flip);
- *  what they must not do is take either term away. */
-export function requiresFullBoundedRebuild(tr: Transaction): boolean {
-  return touchesStructuralReparse(tr) || frontierIncomplete(tr);
+ *  Only spelling: test/build/frontier-gate-needs-structural-guard.test.ts pins it. Callers
+ *  may OR their own extra risks IN FRONT of this (fold/index.ts adds a facet flip, the block
+ *  fields a frontmatter move); what they must not do is take either term away. */
+export function boundedRebuildPlan(tr: Transaction): "full" | { reparsed: Interval } {
+  if (frontierIncomplete(tr)) {
+    return "full";
+  }
+  const partialSnapshot =
+    syntaxTree(tr.startState).length < tr.startState.doc.length ||
+    syntaxTree(tr.state).length < tr.state.doc.length;
+  if (partialSnapshot && !isLocalEdit(tr)) {
+    return "full";
+  }
+  return { reparsed: reparsedBlockSpan(tr) };
 }
 
-/** The frontier half of `requiresFullBoundedRebuild`: true when the records a bounded field
+/** The frontier half of `boundedRebuildPlan`: true when the records a bounded field
  *  holds cannot be trusted outside the recomputed window because of the parse frontier.
  *
  *  Two frontiers are in play, and they diverge. The parse CONTEXT (`syntaxTreeAvailable`)
@@ -398,12 +244,26 @@ export function requiresFullBoundedRebuild(tr: Transaction): boolean {
  *  fix is to rebuild from the start of the top-level blocks straddling the old and new
  *  frontier — not to patch this comparison.
  *
+ *  What a partial snapshot admits. This test admits (i) the edits whose published frontier
+ *  only mapped; before PERF-01 the paired line-regex term (SHAPE) let only the SHAPE-free
+ *  ones among them through. `boundedRebuildPlan` widens that to (ii) any mapped-frontier edit that is local by `isLocalEdit`
+ *  (reparsed-span.ts), structural characters and newlines included: its reparse stays
+ *  inside its own top-level blocks, which the field recomputes anyway. Everything else on a
+ *  partial snapshot — a spill into a neighbour, a type flip — is "full". So "partial parse
+ *  → full fallback" now reads "partial parse → full unless local". The invariant is that
+ *  bounded output equals a full rebuild over the SAME published tree, and converges after a
+ *  later publication: the next tree-identity change full-rebuilds every field. It is not
+ *  "the eventual full parse is unaffected" — text past the frontier can re-shape later
+ *  (``` replacing `xx` there swallows a later heading), and the published snapshot simply
+ *  holds no record for it yet. Evidence: the partial-snapshot and convergence rows in
+ *  test/webview/cm-frontier-mapped-oracle.test.ts.
+ *
  *  A selection-only transaction after `ensureSyntaxTree` self-heals without any of this:
  *  the tree identity changes with no doc change, which every bounded field already treats
  *  as "full".
  *
  *  Exported for fenced-code/fenced-code-collapse.ts only, which pairs it with its own
- *  narrower structural check. Any other bounded field calls `requiresFullBoundedRebuild`;
+ *  narrower structural check. Any other bounded field calls `boundedRebuildPlan`;
  *  test/build/frontier-gate-needs-structural-guard.test.ts counts calls to this name. */
 export function frontierIncomplete(tr: Transaction): boolean {
   const legacyIncomplete =

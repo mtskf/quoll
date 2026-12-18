@@ -138,8 +138,8 @@ describe("the fenced-code field keeps its own narrower guard", () => {
     // The fenced field composes the shared frontier predicate (`frontierIncomplete`) with
     // its OWN structural predicate (`fencedCollapseSpec.docChangePlan`), so its import from
     // the shared guard must name only `frontierIncomplete` and the table-shape arm: importing
-    // `touchesStructuralReparse` or `requiresFullBoundedRebuild` would put its in-fence hot
-    // path behind the wider shared STRUCTURAL.
+    // `boundedRebuildPlan` would change its in-fence hot path's admission without a decision
+    // to adopt the reparsed span there.
     // ⚠️ Assert the IMPORT FORM, not the bare path: the file also carries the literal
     // `../structural-guard.js` inside a COMMENT, so a bare-path match reads a comment. That
     // is the mirror image of the vacuous-grep trap in docs/LEARNING.md (a comment literal
@@ -154,19 +154,16 @@ describe("the fenced-code field keeps its own narrower guard", () => {
     expect(imports).toEqual(["frontierIncomplete, tableRowShapeChanged"]);
   });
 
-  it("keeps an ATX / Setext / underscore-free regex, unlike the shared one", () => {
-    // The shared guard gained an ATX, an underscore and a Setext alternation and relaxed its
-    // indent bound; the fenced one must have none of that, or its in-fence hot path is gone.
+  it("keeps an ATX / Setext / underscore-free regex; the shared guard has no line regex at all", () => {
+    // The retired shared guard carried an ATX, an underscore and a Setext alternation; the
+    // fenced one must have none of that, or its in-fence hot path is gone. Since PERF-01 the
+    // shared admission reads structure off the tree, so no `STRUCTURAL` regex may come back
+    // there as a second mechanism.
     const fencedRe = /const STRUCTURAL =\s*\n\s*(\/.*\/i);/.exec(fencedSrc)?.[1] ?? "";
-    const sharedRe = /const STRUCTURAL =\s*\n\s*(\/.*\/i);/.exec(guardSrc)?.[1] ?? "";
     expect(fencedRe).not.toBe("");
-    expect(sharedRe).not.toBe("");
-    expect(fencedRe).not.toBe(sharedRe);
     expect(fencedRe).not.toContain("#{1,6}");
     expect(fencedRe).not.toContain("=+");
     expect(fencedRe).not.toContain("_[ \\t]*");
-    expect(sharedRe).toContain("#{1,6}");
-    expect(sharedRe).toContain("=+");
-    expect(sharedRe).toContain("_[ \\t]*");
+    expect(guardSrc).not.toMatch(/const STRUCTURAL\b/);
   });
 });

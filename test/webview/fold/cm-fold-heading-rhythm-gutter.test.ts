@@ -376,8 +376,9 @@ describe("headingRhythmFoldGutterLineClass — per-level gutter tag for the rhyt
   // eligibility (top-level + off physical line 1 + not in a zone) can only change from
   // WITHIN its own run. A STRUCTURAL reparse breaks that: un-listing re-contexts a
   // nested heading to top-level; an unclosed fence swallows it; a multi-line interior
-  // edit promotes a far heading. `touchesStructuralReparse` routes those to a FULL
-  // rebuild. Each case is bounded==oracle AND RED against the guard-less field.
+  // edit promotes a far heading. `boundedRebuildPlan` adds the re-shaped top-level blocks
+  // (the reparsed span) to the window. Each case is bounded==oracle AND RED against a
+  // field that drops the span.
   // Determinism: every edit below is settled via settleParse (see its doc), so a red is a real bounded-vs-full breach — not the former load-sensitive parse-budget flake (docs/LEARNING.md).
   describe("bounded ≡ full-rebuild under structural reparse", () => {
     function serializeGutter(v: EditorView): { from: number; to: number; cls: string }[] {

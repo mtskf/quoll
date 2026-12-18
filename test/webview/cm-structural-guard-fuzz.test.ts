@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// Chained differential fuzz over every field that imports `requiresFullBoundedRebuild`.
+// Chained differential fuzz over every field that imports `boundedRebuildPlan`.
 // Chains, not one-shot edits: the bug class is a STALE REUSED record, and a record can only
 // go stale by surviving an edit. The evolving state is deliberately NEVER re-settled —
 // `settledState` republishes the language snapshot and sends every field down its
@@ -16,7 +16,7 @@ import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/call
 import { quollFolding } from "../../src/webview/cm/fold/index.js";
 import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
-import { requiresFullBoundedRebuild } from "../../src/webview/cm/structural-guard.js";
+import { boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
 import { tableBlockField } from "../../src/webview/cm/table/table-field.js";
 import { boundedFieldSnapshot } from "./helpers/bounded-field-snapshot.js";
 import { settledState } from "./helpers/settled-state.js";
@@ -98,7 +98,7 @@ describe("structural guard — differential fuzz over the real consumers", () =>
 
         const tr = state.update({ changes });
         const next = tr.state;
-        const bounded = !requiresFullBoundedRebuild(tr);
+        const bounded = boundedRebuildPlan(tr) !== "full";
         // ⚠️ "the edited line holds a `|`" is NOT the class this narrowing recovers — a
         // pipe in prose or in a code fence satisfies it and would satisfy it under the OLD
         // arm too (Codex rev.2, Confidence 94). Ask the table field itself whether the edit
