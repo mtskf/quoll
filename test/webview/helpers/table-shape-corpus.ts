@@ -104,6 +104,18 @@ export const SHAPE_CORPUS: readonly string[] = [
   "prose lead\n| a | b |\n|---|---|\nsetext under\n===\n",
   "![alt](img.png)\n\n| a | b |\n|---|---|\n\n- ![in list](x.png)\n\n![tail](y.png)\n",
   "# h1\n\nsetext title\n===\n\n> [!NOTE]\n> body\n\n```js\ncode | here\n```\n\n<div>\nhtml | block\n</div>\n",
+  // Reparsed-span witness geometries (PERF-01, spike-structural-witness.ts): an indented
+  // heading and an indented loose list (line-aligned span vs an indented block start), docs
+  // ending in a list (lezer's `NotLast` rollback), indented code, a blank-free heading run
+  // (the `findBlankLine` cut), and one blank-free mixed doc.
+  "para\n\n # indented h\n\ntail\n",
+  "para\n\n - a\n\n - b\n\ntail\n",
+  "# h\n\npara\n\n- a\n- b\n",
+  "para\n\n    code\n\n    more\n",
+  "para\n\n1. a\n2. b\n\n\n",
+  "a\n\n\n# H\n\npara\n\n- x\n\n- y\n",
+  "## h\npara text\n".repeat(30),
+  "```\ncode\n```\npara\n- a\n- b\n> q\n# h\n| a | b |\n| - | - |\n| c | d |\n",
 ];
 
 // Every character the guard's arms reason about, plus plain prose characters so the
