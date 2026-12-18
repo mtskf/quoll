@@ -26,7 +26,9 @@
 //   - destructures it from that namespace object
 //     (`const { x } = await import("…")`, renamed bindings included), or
 //   - names it as a string key of that namespace object (`ns["x"]`, or
-//     `vi.spyOn(ns, "x")` — a namespace argument followed by a string literal).
+//     `vi.spyOn(ns, "x")`).
+// Star re-exports (`export *`, `export * as ns`, `export type *`) are rejected
+// outright rather than half-supported.
 // The fixture under fixtures/export-surface pins each of these forms.
 import { readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -56,12 +58,18 @@ const listTs = (dir: string): string[] =>
     return /\.tsx?$/.test(entry.name) && !entry.name.endsWith(".d.ts") ? [path] : [];
   });
 
-type Verdict = "src" | "test-marked" | "test-unmarked" | "dead" | "stale-marker";
+type Verdict = "src" | "test-marked" | "test-unmarked" | "dead" | "stale-marker" | "unsupported";
 
 function isTypeOnlyExport(symbol: ts.Symbol): boolean {
   return (symbol.declarations ?? []).some(
     (decl) => ts.isExportSpecifier(decl) && (decl.isTypeOnly || decl.parent.parent.isTypeOnly)
   );
+}
+
+function isSpyOnCall(call: ts.CallExpression): boolean {
+  const callee = call.expression;
+  const name = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
+  return ts.isIdentifier(name) && name.text === "spyOn";
 }
 
 function topLevelStatement(node: ts.Node): ts.Node {
@@ -91,6 +99,7 @@ function censusExports(root: string, entryFiles: ReadonlySet<string>): Map<strin
 
   type Entry = { marked: boolean; src: boolean; test: boolean };
   const entries = new Map<string, Entry>();
+  const unsupported: string[] = [];
   for (const sf of program.getSourceFiles()) {
     const file = rel(sf.fileName);
     const moduleSymbol = checker.getSymbolAtLocation(sf);
@@ -98,11 +107,32 @@ function censusExports(root: string, entryFiles: ReadonlySet<string>): Map<strin
       continue;
     }
     const text = sf.getFullText();
+    // Star re-exports (`export * from`, `export * as ns from`, and their
+    // `export type` forms) fail closed: the census cannot give a forwarded
+    // name its own statement and marker, and src has none today.
+    for (const statement of sf.statements) {
+      if (
+        ts.isExportDeclaration(statement) &&
+        (!statement.exportClause || ts.isNamespaceExport(statement.exportClause))
+      ) {
+        const line = sf.getLineAndCharacterOfPosition(statement.getStart(sf)).line + 1;
+        unsupported.push(`${file}:${line}: ${statement.getText(sf)}`);
+      }
+    }
     for (const exported of checker.getExportsOfModule(moduleSymbol)) {
       const isAlias = (exported.flags & ts.SymbolFlags.Alias) !== 0;
       const target = isAlias ? checker.getAliasedSymbol(exported) : exported;
       const decl = exported.declarations?.[0];
-      if (!decl || isTypeOnlyExport(exported) || !(target.flags & ts.SymbolFlags.Value)) {
+      // A non-alias declared in another file arrives through `export *`,
+      // which is reported as unsupported above.
+      const forwardedByStar =
+        (!isAlias && decl?.getSourceFile() !== sf) || (decl && ts.isNamespaceExport(decl));
+      if (
+        !decl ||
+        forwardedByStar ||
+        isTypeOnlyExport(exported) ||
+        !(target.flags & ts.SymbolFlags.Value)
+      ) {
         continue;
       }
       const statement = topLevelStatement(decl);
@@ -154,15 +184,13 @@ function censusExports(root: string, entryFiles: ReadonlySet<string>): Map<strin
         if (ts.isStringLiteralLike(node.argumentExpression)) {
           credit(namespaceFileOf(node.expression), node.argumentExpression.text);
         }
-      } else if (ts.isCallExpression(node)) {
-        // `vi.spyOn(ns, "name")` and the like: a namespace argument followed
-        // by a string literal names one of its exports.
-        node.arguments.forEach((arg, i) => {
-          const next = node.arguments[i + 1];
-          if (next && ts.isStringLiteralLike(next)) {
-            credit(namespaceFileOf(arg), next.text);
-          }
-        });
+      } else if (ts.isCallExpression(node) && isSpyOnCall(node)) {
+        // `vi.spyOn(ns, "name")`: the string names one of the namespace's
+        // exports. Any other call taking (namespace, string) selects nothing.
+        const [object, key] = node.arguments;
+        if (object && key && ts.isStringLiteralLike(key)) {
+          credit(namespaceFileOf(object), key.text);
+        }
       } else if (ts.isObjectBindingPattern(node)) {
         const moduleFile = namespaceFileOf(node);
         for (const element of node.elements) {
@@ -192,6 +220,9 @@ function censusExports(root: string, entryFiles: ReadonlySet<string>): Map<strin
           : "dead"
     );
   }
+  for (const statement of unsupported) {
+    verdicts.set(statement, "unsupported");
+  }
   return verdicts;
 }
 
@@ -220,8 +251,15 @@ describe("export-surface census (fixture)", () => {
       "src/lib.ts::usedViaSpyOn": "test-marked",
       // The barrel's re-export statement is a src use of the declaration.
       "src/upstream.ts::upstream": "src",
+      // A runtime name exported next to an inline `type` specifier.
+      "src/lib.ts::inlineSibling": "dead",
       // `Options`, `Inline` (type-only exports of classes) and `Shape` (a type)
-      // are absent: type-only exports are out of scope.
+      // are absent: type-only exports are out of scope. `dead` stays dead
+      // although a test passes `(lib, "dead")` to a call that is not spyOn.
+      // Star re-exports are rejected, with their forwarded names left uncensused.
+      'src/star.ts:4: export type * as libTypes from "./lib.js";': "unsupported",
+      'src/star.ts:5: export * from "./upstream.js";': "unsupported",
+      'src/star.ts:6: export * as upstreamNamespace from "./upstream.js";': "unsupported",
     });
   });
 });
@@ -245,5 +283,9 @@ describe("export surface (repo)", () => {
 
   it(`carries no stale "${MARKER}" marker on an export src imports`, () => {
     expect(keysWith(census, "stale-marker")).toEqual([]);
+  });
+
+  it("has no star re-export (the census cannot attribute forwarded names)", () => {
+    expect(keysWith(census, "unsupported")).toEqual([]);
   });
 });

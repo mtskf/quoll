@@ -37,9 +37,11 @@ class Options {}
 
 export type { Options };
 
+// An inline `type` specifier in a mixed list (the formatter keeps it inline).
 class Inline {}
+const inlineSibling = 10;
 
-export type { Inline };
+export { type Inline, inlineSibling };
 
 export type Shape = { kind: string };
 
