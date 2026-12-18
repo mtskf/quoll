@@ -8,7 +8,7 @@
 // the same `Tree` objects, but not always — a doc ending in a list (`NotLast` rollback) and
 // a blank-free run (the `findBlankLine` cut) re-parse structurally unchanged blocks. And no
 // balancing wrapper before an edit is ever an old object, so any walk that proves identity
-// from the document ends is O(n). So the walk goes OUTWARD from each changed range along the
+// from the document ends is O(n). So the walk goes OUTWARD from the changed ranges along the
 // new tree's top-level siblings and stops, on each side, at the first witness:
 //   - a top-level block that no change touches, counted from the START OF ITS FIRST LINE
 //     (a block starts after its leading indent, but a tab inside it is measured from column
@@ -24,8 +24,12 @@
 // test/webview/cm-reparsed-span-consumer-oracle.test.ts. A future lezer that breaks either
 // is a span bug to fix here, not an oracle to weaken.
 //
-// Cost: O(log n + blocks in the span) per changed range; witness checks stay ≤ 8 on the
-// bench fixture at 100 KB and 1 MB alike.
+// The span is one enclosing interval, so only its outermost changed positions are walked:
+// backward from the lowest, forward from the highest. A walk from an inner range would cross
+// the same edited blocks again and stop at the same witness. Cost: O(log n + blocks outside
+// the outermost ranges up to the witnesses), and one inverse ChangeDesc per transaction;
+// witness checks stay ≤ 8 on the bench fixture at 100 KB and 1 MB alike, and do not grow
+// with the number of carets.
 //
 // Memoised per Transaction (WeakMap keyed on `tr`), like the guard it replaces: CodeMirror
 // hands the same Transaction to every StateField.update() in one dispatch, so every
@@ -33,7 +37,7 @@
 // only cost speed.
 
 import { syntaxTree } from "@codemirror/language";
-import type { Text, Transaction } from "@codemirror/state";
+import type { ChangeDesc, Text, Transaction } from "@codemirror/state";
 import type { Tree, TreeCursor } from "@lezer/common";
 
 /** New-doc positions, LINE-ALIGNED: `from` is the start of its line and `to` the end of
@@ -45,10 +49,10 @@ export let __reparsedSpanSteps = 0;
 
 /** Soundness point 1 of the plan: `node` (a top-level child of the new tree) is a block the
  *  edit provably left alone. */
-function isWitness(tr: Transaction, oldTree: Tree, node: TreeCursor): boolean {
+function isWitness(tr: Transaction, inverse: ChangeDesc, oldTree: Tree, node: TreeCursor): boolean {
   __reparsedSpanSteps++;
   const changes = tr.changes;
-  const o = changes.invertedDesc.mapPos(node.from, -1);
+  const o = inverse.mapPos(node.from, -1);
   if (changes.mapPos(o, -1) !== node.from || changes.mapPos(o, 1) !== node.from) {
     return false;
   }
@@ -64,9 +68,10 @@ function isWitness(tr: Transaction, oldTree: Tree, node: TreeCursor): boolean {
 
 const spanMemo = new WeakMap<Transaction, ReparsedSpan>();
 
-/** The line-aligned union, over every changed range, of the changed range and the new
- *  top-level blocks between the nearest witness on each side. Running out of siblings ends
- *  a walk; the span does NOT extend to 0 or to the published end on its own. */
+/** The line-aligned interval from the nearest witness before the lowest changed position to
+ *  the nearest witness after the highest one (both excluded), covering every changed range.
+ *  Running out of siblings ends a walk; the span does NOT extend to 0 or to the published
+ *  end on its own. */
 export function reparsedBlockSpan(tr: Transaction): ReparsedSpan {
   const cached = spanMemo.get(tr);
   if (cached !== undefined) {
@@ -80,29 +85,32 @@ export function reparsedBlockSpan(tr: Transaction): ReparsedSpan {
   tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
     lo = Math.min(lo, fromB);
     hi = Math.max(hi, toB);
-    // Default cursor mode: transparent to the anonymous balancing wrappers, so these are
-    // the Document's real top-level blocks.
-    const back = newTree.cursor();
-    if (back.childBefore(fromB)) {
-      do {
-        if (isWitness(tr, oldTree, back)) {
-          break;
-        }
-        lo = Math.min(lo, back.from);
-        hi = Math.max(hi, back.to);
-      } while (back.prevSibling());
-    }
-    const fwd = newTree.cursor();
-    if (fwd.childAfter(toB)) {
-      do {
-        if (isWitness(tr, oldTree, fwd)) {
-          break;
-        }
-        lo = Math.min(lo, fwd.from);
-        hi = Math.max(hi, fwd.to);
-      } while (fwd.nextSibling());
-    }
   });
+  const first = lo;
+  const last = hi;
+  const inverse = tr.changes.invertedDesc;
+  // Default cursor mode: transparent to the anonymous balancing wrappers, so these are the
+  // Document's real top-level blocks.
+  const back = newTree.cursor();
+  if (back.childBefore(first)) {
+    do {
+      if (isWitness(tr, inverse, oldTree, back)) {
+        break;
+      }
+      lo = Math.min(lo, back.from);
+      hi = Math.max(hi, back.to);
+    } while (back.prevSibling());
+  }
+  const fwd = newTree.cursor();
+  if (fwd.childAfter(last)) {
+    do {
+      if (isWitness(tr, inverse, oldTree, fwd)) {
+        break;
+      }
+      lo = Math.min(lo, fwd.from);
+      hi = Math.max(hi, fwd.to);
+    } while (fwd.nextSibling());
+  }
   const span = lineAlign(tr, lo, hi);
   spanMemo.set(tr, span);
   return span;
@@ -123,11 +131,18 @@ interface OwnBlock {
 }
 
 /** Top-level blocks of `tree` meeting `[from, to]`, endpoints included, appended to `out`
- *  unless a block with the same start is already there (a multi-range edit inside one block
- *  pairs it once). A block counts from the start of its first line, as in `isWitness`: an
+ *  unless `seen` already holds the block's start (a multi-range edit inside one block pairs
+ *  it once). A block counts from the start of its first line, as in `isWitness`: an
  *  edit in its leading indent is the block's own edit. O(own blocks): enters at
  *  `childBefore(from)`, never scans the document. */
-function collectOwnBlocks(tree: Tree, doc: Text, from: number, to: number, out: OwnBlock[]): void {
+function collectOwnBlocks(
+  tree: Tree,
+  doc: Text,
+  from: number,
+  to: number,
+  out: OwnBlock[],
+  seen: Set<number>
+): void {
   const c = tree.cursor();
   let ok = c.childBefore(from);
   if (ok) {
@@ -146,7 +161,8 @@ function collectOwnBlocks(tree: Tree, doc: Text, from: number, to: number, out: 
     ok = c.firstChild();
   }
   for (; ok && doc.lineAt(c.from).from <= to; ok = c.nextSibling()) {
-    if (c.to >= from && !out.some((b) => b.from === c.from)) {
+    if (c.to >= from && !seen.has(c.from)) {
+      seen.add(c.from);
       out.push({ name: c.name, from: c.from, to: c.to });
     }
   }
@@ -167,13 +183,15 @@ export function isLocalEdit(tr: Transaction): boolean {
   const oldTree = syntaxTree(tr.startState);
   const newOwn: OwnBlock[] = [];
   const oldOwn: OwnBlock[] = [];
+  const newSeen = new Set<number>();
+  const oldSeen = new Set<number>();
   let lo = Number.POSITIVE_INFINITY;
   let hi = Number.NEGATIVE_INFINITY;
   tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
     lo = Math.min(lo, fromB);
     hi = Math.max(hi, toB);
-    collectOwnBlocks(newTree, tr.state.doc, fromB, toB, newOwn);
-    collectOwnBlocks(oldTree, tr.startState.doc, fromA, toA, oldOwn);
+    collectOwnBlocks(newTree, tr.state.doc, fromB, toB, newOwn, newSeen);
+    collectOwnBlocks(oldTree, tr.startState.doc, fromA, toA, oldOwn, oldSeen);
   });
   for (const b of newOwn) {
     lo = Math.min(lo, b.from);

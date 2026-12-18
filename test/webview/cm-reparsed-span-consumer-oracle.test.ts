@@ -21,6 +21,7 @@ import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/call
 import { quollFolding } from "../../src/webview/cm/fold/index.js";
 import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
+import { __reparsedSpanSteps } from "../../src/webview/cm/reparsed-span.js";
 import { boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
 import { tableBlockField } from "../../src/webview/cm/table/table-field.js";
 import { boundedFieldSnapshot } from "./helpers/bounded-field-snapshot.js";
@@ -260,5 +261,28 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
     const r = check(base(doc, fields), fields, changes(doc));
     expect(r.failures).toEqual([]);
     expect(r.bounded).toBe(true);
+  });
+
+  it("N carets in N consecutive heading bodies: witness checks do not grow with N", () => {
+    // Every heading is the edit's own block, so none is a witness. Walking outward from each
+    // changed range would re-check the same headings for every caret (O(N²)); the span is
+    // one enclosing interval, so only its outermost ranges are walked.
+    const stepsFor = (n: number): number => {
+      const doc = `intro\n\n${Array.from({ length: n }, (_, i) => `## heading ${i} body\n`).join("")}\ntail\n`;
+      const fields = new Compartment();
+      const changes: ChangeSpec[] = [];
+      for (let i = doc.indexOf(" body"); i >= 0; i = doc.indexOf(" body", i + 1)) {
+        changes.push({ from: i, insert: "x" });
+      }
+      expect(changes).toHaveLength(n);
+      const r = check(base(doc, fields), fields, changes);
+      expect(r.failures).toEqual([]);
+      expect(r.bounded).toBe(true);
+      return __reparsedSpanSteps;
+    };
+    const small = stepsFor(20);
+    const large = stepsFor(200);
+    expect(small).toBeLessThanOrEqual(8);
+    expect(large).toBe(small);
   });
 });
