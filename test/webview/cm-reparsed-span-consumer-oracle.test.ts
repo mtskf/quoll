@@ -15,6 +15,7 @@
 // enough for every consumer's records.
 import { syntaxTree } from "@codemirror/language";
 import { type ChangeSpec, Compartment, EditorState, type Extension } from "@codemirror/state";
+import type { Tree } from "@lezer/common";
 import { describe, expect, it } from "vitest";
 import { calloutMarkerConcealField } from "../../src/webview/cm/decorations/callout-marker-conceal.js";
 import { quollFolding } from "../../src/webview/cm/fold/index.js";
@@ -72,6 +73,16 @@ function base(doc: string, fields: Compartment): EditorState {
   );
 }
 
+function serialiseTree(tree: Tree): string {
+  let out = "";
+  tree.iterate({
+    enter: (n) => {
+      out += `${n.name}@${n.from}-${n.to} `;
+    },
+  });
+  return out;
+}
+
 function differences(got: Record<string, string>, want: Record<string, string>): string[] {
   return Object.keys(want)
     .filter((k) => got[k] !== want[k])
@@ -84,7 +95,7 @@ function check(
   start: EditorState,
   fields: Compartment,
   changes: ChangeSpec
-): { failures: string[]; bounded: boolean } {
+): { failures: string[]; bounded: boolean; upstream: boolean } {
   return withParseClock(FROZEN, () => {
     const tr = start.update({ changes });
     const next = tr.state;
@@ -92,6 +103,7 @@ function check(
       return {
         failures: ["the post-edit tree is incomplete under the frozen clock"],
         bounded: false,
+        upstream: false,
       };
     }
     const bounded = boundedRebuildPlan(tr) !== "full";
@@ -114,8 +126,16 @@ function check(
         extensions: [quollMarkdownLanguage(), fields.of(FIELDS)],
       })
     );
-    failures.push(...differences(got, boundedFieldSnapshot(fresh)).map((d) => `fresh ${d}`));
-    return { failures, bounded };
+    const freshDiffs = differences(got, boundedFieldSnapshot(fresh));
+    // A fresh-only difference is a span bug only if the incremental tree equals a fresh
+    // parse; where lezer's own incremental parse differs from a fresh one, no window over
+    // the published tree could match, so it is reported apart and pinned by the caller.
+    const upstream =
+      freshDiffs.length > 0 && serialiseTree(syntaxTree(next)) !== serialiseTree(syntaxTree(fresh));
+    if (!upstream) {
+      failures.push(...freshDiffs.map((d) => `fresh ${d}`));
+    }
+    return { failures, bounded, upstream };
   });
 }
 
@@ -140,11 +160,20 @@ function forEachEdit(doc: string, visit: (changes: ChangeSpec, label: string) =>
   }
 }
 
+// Edits where @lezer/markdown's incremental parse differs from a fresh parse of the same
+// text (measured 2026-12-18 on 1.8.3). Deleting the space before the quote moves its tab one
+// column, which turns `>     # h` from indented code into a heading inside the list item; the
+// incremental parse keeps the old CodeBlock while a fresh parse yields the heading. The
+// same-snapshot comparison still holds for it. A new entry here is a new upstream divergence
+// to look at; a vanished one means lezer fixed it.
+const UPSTREAM_DIVERGENCES: string[] = [`${JSON.stringify(" > -\titem\n>\n>     # h")} " "->""@0`];
+
 describe("reparsed span — bounded ≡ full at every consumer", () => {
   it("every single-char edit of SHAPE_CORPUS leaves each consumer's records equal to a full build", () => {
     let checked = 0;
     let bounded = 0;
     const failures: string[] = [];
+    const upstream: string[] = [];
     for (const doc of SHAPE_CORPUS) {
       const fields = new Compartment();
       const start = base(doc, fields);
@@ -157,12 +186,16 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
         if (r.bounded) {
           bounded++;
         }
+        if (r.upstream) {
+          upstream.push(`${JSON.stringify(doc)} ${label}`);
+        }
         if (r.failures.length > 0) {
           failures.push(`doc=${JSON.stringify(doc)} edit=${label}\n  ${r.failures.join("\n  ")}`);
         }
       });
     }
     expect(failures).toEqual([]);
+    expect(upstream).toEqual(UPSTREAM_DIVERGENCES);
     // Non-vacuity: on a complete tree every edit takes the bounded path, so a span that is
     // too narrow cannot hide behind a full rebuild.
     expect(checked).toBeGreaterThan(100_000);

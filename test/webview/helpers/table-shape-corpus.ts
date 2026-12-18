@@ -130,6 +130,9 @@ export const SHAPE_CORPUS: readonly string[] = [
   "```\ncode\n```\n\n# h\n\n```\nmore\n```\n\ntail\n",
   // H1/H2/H3 + nested lists: every fold gutter kind in one doc.
   "# H1\n\n## H2\n\n- a\n  - b\n    - c\n\n### H3\n\n- d\n",
+  // A tab stop measured from column 0: an insert before the quote shifts its nested
+  // list's continuation indent without touching a byte of the quote.
+  " > -\titem\n>\n>     # h",
 ];
 
 // Every character the guard's arms reason about, plus plain prose characters so the

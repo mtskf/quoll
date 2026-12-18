@@ -10,7 +10,9 @@
 // balancing wrapper before an edit is ever an old object, so any walk that proves identity
 // from the document ends is O(n). So the walk goes OUTWARD from each changed range along the
 // new tree's top-level siblings and stops, on each side, at the first witness:
-//   - a top-level block that no change touches,
+//   - a top-level block that no change touches, counted from the START OF ITS FIRST LINE
+//     (a block starts after its leading indent, but a tab inside it is measured from column
+//     0, so an edit in that indent can re-shape the block without touching a byte of it),
 //   - whose type matches the old top-level block at the inverse-mapped start, and
 //   - whose start and end each map unambiguously (assoc -1 and +1 agree) onto it.
 // Such a block's text is byte-identical to the old block's, and a top-level block's parse
@@ -31,7 +33,7 @@
 // only cost speed.
 
 import { syntaxTree } from "@codemirror/language";
-import type { Transaction } from "@codemirror/state";
+import type { Text, Transaction } from "@codemirror/state";
 import type { Tree, TreeCursor } from "@lezer/common";
 
 /** New-doc positions, LINE-ALIGNED: `from` is the start of its line and `to` the end of
@@ -54,7 +56,7 @@ function isWitness(tr: Transaction, oldTree: Tree, node: TreeCursor): boolean {
   if (!old.childAfter(o) || old.from !== o || old.type !== node.type) {
     return false;
   }
-  if (changes.touchesRange(old.from, old.to)) {
+  if (changes.touchesRange(tr.startState.doc.lineAt(old.from).from, old.to)) {
     return false;
   }
   return changes.mapPos(old.to, -1) === node.to && changes.mapPos(old.to, 1) === node.to;
@@ -122,8 +124,10 @@ interface OwnBlock {
 
 /** Top-level blocks of `tree` meeting `[from, to]`, endpoints included, appended to `out`
  *  unless a block with the same start is already there (a multi-range edit inside one block
- *  pairs it once). O(own blocks): enters at `childBefore(from)`, never scans the document. */
-function collectOwnBlocks(tree: Tree, from: number, to: number, out: OwnBlock[]): void {
+ *  pairs it once). A block counts from the start of its first line, as in `isWitness`: an
+ *  edit in its leading indent is the block's own edit. O(own blocks): enters at
+ *  `childBefore(from)`, never scans the document. */
+function collectOwnBlocks(tree: Tree, doc: Text, from: number, to: number, out: OwnBlock[]): void {
   const c = tree.cursor();
   let ok = c.childBefore(from);
   if (ok) {
@@ -141,7 +145,7 @@ function collectOwnBlocks(tree: Tree, from: number, to: number, out: OwnBlock[])
   } else {
     ok = c.firstChild();
   }
-  for (; ok && c.from <= to; ok = c.nextSibling()) {
+  for (; ok && doc.lineAt(c.from).from <= to; ok = c.nextSibling()) {
     if (c.to >= from && !out.some((b) => b.from === c.from)) {
       out.push({ name: c.name, from: c.from, to: c.to });
     }
@@ -168,8 +172,8 @@ export function isLocalEdit(tr: Transaction): boolean {
   tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
     lo = Math.min(lo, fromB);
     hi = Math.max(hi, toB);
-    collectOwnBlocks(newTree, fromB, toB, newOwn);
-    collectOwnBlocks(oldTree, fromA, toA, oldOwn);
+    collectOwnBlocks(newTree, tr.state.doc, fromB, toB, newOwn);
+    collectOwnBlocks(oldTree, tr.startState.doc, fromA, toA, oldOwn);
   });
   for (const b of newOwn) {
     lo = Math.min(lo, b.from);

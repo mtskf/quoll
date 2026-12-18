@@ -568,6 +568,16 @@ const PARTIAL_ROWS: PartialRow[] = [
     verdict: "bounded",
   },
   {
+    // The insert touches no byte of the quote, but its tab now ends one column nearer, so
+    // `#     h` moves from indented code into a heading inside the item: the quote is the
+    // edit's own block, recomputed whole.
+    name: "insert before a quote's first-line indent re-shapes it through a tab stop",
+    doc: ` > -\titem\n>\n>     # h\n\npara\n\n${SPILL_TAIL}`,
+    edit: () => ({ changes: { from: 0, insert: " " } }),
+    frontier: "mapped",
+    verdict: "bounded",
+  },
+  {
     name: "edit inside the last published block (no forward witness; the parser stopped inside a container)",
     doc: containerDoc(),
     edit: (_s, published) => ({ changes: { from: published - 3, insert: "x" } }),

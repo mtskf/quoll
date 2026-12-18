@@ -174,6 +174,10 @@ function structuralReference(tr: Transaction, oldTops: readonly SerialisedBlock[
     byOldStart.set(b.from, b);
   }
   const newTops = serialisedTops(syntaxTree(tr.state));
+  const oldDoc = tr.startState.doc;
+  // "Touched" counts from the start of the block's first line: a tab inside the block is
+  // measured from column 0, so its leading indent is part of its input.
+  const touched = (b: SerialisedBlock) => ch.touchesRange(oldDoc.lineAt(b.from).from, b.to);
   for (const n of newTops) {
     const o = ch.invertedDesc.mapPos(n.from, -1);
     const ob = byOldStart.get(o);
@@ -184,7 +188,7 @@ function structuralReference(tr: Transaction, oldTops: readonly SerialisedBlock[
       ch.mapPos(o, 1) === n.from &&
       ch.mapPos(ob.to, -1) === n.to &&
       ch.mapPos(ob.to, 1) === n.to &&
-      !ch.touchesRange(ob.from, ob.to) &&
+      !touched(ob) &&
       ob.subtree === n.subtree;
     if (!equal) {
       lo = Math.min(lo, n.from);
@@ -192,9 +196,8 @@ function structuralReference(tr: Transaction, oldTops: readonly SerialisedBlock[
     }
   }
   const newStarts = new Set(newTops.map((b) => b.from));
-  const oldDoc = tr.startState.doc;
   for (const ob of oldTops) {
-    if (!newStarts.has(ch.mapPos(ob.from, 1)) || ch.touchesRange(ob.from, ob.to)) {
+    if (!newStarts.has(ch.mapPos(ob.from, 1)) || touched(ob)) {
       // Line range, not raw `to`: a CommentBlock running to EOF includes the final newline,
       // and the empty last line it reaches holds no block or record.
       const endsWithNewline = ob.to > ob.from && oldDoc.sliceString(ob.to - 1, ob.to) === "\n";
@@ -333,6 +336,24 @@ describe("reparsedBlockSpan", () => {
     const span = reparsedBlockSpan(tr);
     expect(span.to).toBe(fence.to);
     expect(span.from).toBe(doc.indexOf("```"));
+  });
+
+  it("an insert before a block's first-line indent re-shapes it through a tab stop", () => {
+    // The Blockquote starts after the leading space, so the insert touches no byte of it and
+    // its ends still map; but the tab inside it now ends one column nearer, so the list
+    // item's continuation indent shrinks and `#     h` turns from indented code into a
+    // heading inside the item.
+    const doc = " > -\titem\n>\n>     # h";
+    const state = settled(doc);
+    const tr = edit(state, { from: 0, insert: " " });
+    const [oldQuote] = serialisedTops(syntaxTree(tr.startState));
+    const [newQuote] = serialisedTops(syntaxTree(tr.state));
+    expect(newQuote?.name).toBe("Blockquote");
+    expect(newQuote?.subtree, "the insert re-shapes the quote's subtree").not.toBe(
+      oldQuote?.subtree
+    );
+    const span = reparsedBlockSpan(tr);
+    expect(span).toEqual(lineAligned(tr.state, newQuote?.from ?? -1, newQuote?.to ?? -1));
   });
 
   it("boundary insert with ambiguous mapping counts as non-reused", () => {
@@ -474,6 +495,16 @@ describe("isLocalEdit", () => {
     // pairing is what catches the spill.
     expect(reparsedBlockSpan(tr)).toEqual({ from: 9, to: 47 });
     expect(isLocalEdit(tr)).toBe(false);
+  });
+
+  it("an insert before a block's first-line indent makes that block its own → local", () => {
+    const doc = " > -\titem\n>\n>     # h\n\npara\n";
+    const tr = edit(settled(doc), { from: 0, insert: " " });
+    const quote = topBlock(tr.state, "Blockquote");
+    const span = reparsedBlockSpan(tr);
+    expect(span.from).toBe(0);
+    expect(span.to).toBeGreaterThanOrEqual(quote.to);
+    expect(isLocalEdit(tr)).toBe(true);
   });
 
   it("multi-cursor edit in one block pairs that block once", () => {
