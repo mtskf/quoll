@@ -16,6 +16,7 @@ type Tree = ReturnType<typeof syntaxTree>;
 type SyntaxNode = Tree["topNode"];
 
 // Both moved to the shared collapse layer; re-exported so no importer changes.
+// Exported for tests.
 export { COLLAPSE_THRESHOLD, parkSelectionOutsideConceal };
 
 /** Toggle a block's expanded state. `key` is the open-fence line.from offset; it

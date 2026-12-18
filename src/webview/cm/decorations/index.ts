@@ -1,5 +1,6 @@
+export type { ArbitrateInput } from "./orchestrator.js";
+// Exported for tests.
 export {
-  type ArbitrateInput,
   arbitrate,
   createSyntaxReveal,
   quollBlockReplaceZones,

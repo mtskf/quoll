@@ -13,7 +13,7 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
 import "../../src/webview/styles.css";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
-import { outlinePlugin, quollOutline } from "../../src/webview/cm/outline/index.js";
+import { outlinePlugin, quollOutline } from "../../src/webview/cm/outline/outline-panel.js";
 import { quollTheme } from "../../src/webview/cm/theme.js";
 import { settled } from "./helpers/frames.js";
 

@@ -3,6 +3,7 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
+import { formatDocument } from "../../../src/markdown/format/format-document.js";
 import * as fmtIndex from "../../../src/markdown/format/index.js";
 import { MAX_CONTENT_LENGTH } from "../../../src/shared/protocol.js";
 import {
@@ -114,7 +115,7 @@ describe("runFormatDocument", () => {
     // Growth from the table alone would cross the cap; the trailing-space trim
     // pays for it, so the formatted document fits and must be formatted.
     const table = "| a | bbbb |\n| - | - |\n| 1 | 2 |";
-    const growth = fmtIndex.formatDocument(table).length - table.length;
+    const growth = formatDocument(table).length - table.length;
     const head = `${"x \n".repeat(growth)}`;
     const tail = `\n\n${table}`;
     const doc = `${head}${fencedFiller(MAX_CONTENT_LENGTH - head.length - tail.length)}${tail}`;
@@ -214,7 +215,7 @@ describe("runFormatDocument", () => {
 describe("runFormatDocument — the outbound size cap is measured in the document's EOL", () => {
   it("refuses real table growth that fits as LF but exceeds the CRLF cap", () => {
     const table = "| a | bbbb |\n| - | - |\n| 1 | 2 |";
-    const formattedTable = fmtIndex.formatDocument(table);
+    const formattedTable = formatDocument(table);
     const prefix = `\`\`\`\n${`${"x".repeat(4094)}\n`.repeat(MAX_CONTENT_LENGTH / 4096 - 1)}`;
     const suffix = "\n```\n\n";
     const padding = "x".repeat(

@@ -51,6 +51,7 @@ export type RevealState =
 
 /** Dispatched (with a selection inside the span, same transaction) by the click
  *  handler and the ArrowUp keymap to reveal the block. */
+// Exported for tests.
 export const revealFrontmatterEffect = StateEffect.define<null>();
 
 /** A NEW detected span always starts COLLAPSED — block-on-open, no seed hack. */

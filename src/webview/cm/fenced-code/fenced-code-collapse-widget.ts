@@ -17,6 +17,7 @@ import { QuollWidget } from "../widget-base.js";
 import { toggleFencedCollapse } from "./fenced-code-collapse-state.js";
 
 // Re-exported so the widget test (and any importer) keeps its import path.
+// Exported for tests.
 export { CHEVRON_DOWN_PATH, CHEVRON_UP_PATH };
 
 export class FencedCollapseToggleWidget extends QuollWidget {

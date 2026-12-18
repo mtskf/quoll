@@ -52,6 +52,7 @@ const CLEAN_PAIR = /^([A-Za-z0-9_][\w .-]*):(?:[ \t]+(.*))?$/;
 // block-scalar family without enumerating the indicator suffixes.
 const VALUE_RAW = /^[#&*!]|[ \t]#|^[|>]/;
 
+// Exported for tests.
 export function parseFrontmatter(body: string): ParsedFrontmatter {
   const rows: FrontmatterRow[] = [];
   for (const rawLine of body.split("\n")) {

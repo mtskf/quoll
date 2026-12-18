@@ -37,9 +37,6 @@ import { isContentlessTaskParagraph, TASK_MARKER_RE } from "./task-marker-shape.
 // The regex + the content-less structural predicate now live in the zero-dep
 // leaf `task-marker-shape.ts` so both the toggle (here) and the geometry / reveal
 // side can share ONE definition without an import cycle (Codex finding #4).
-// Re-exported so `findTaskMarker` (in reveal) and existing import sites are
-// unaffected.
-export { TASK_MARKER_RE };
 
 /** Toggle the GFM task-list checkbox marker that starts at `markerFrom`.
  *  Returns `true` when a dispatch was issued, `false` when any guard

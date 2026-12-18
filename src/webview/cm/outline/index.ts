@@ -1,2 +1,2 @@
-export { extractOutline, type OutlineHeading } from "./build-outline.js";
-export { outlinePlugin, quollOutline } from "./outline-panel.js";
+export type { OutlineHeading } from "./build-outline.js";
+export { quollOutline } from "./outline-panel.js";

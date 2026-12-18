@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { outlinePlugin } from "../../../src/webview/cm/outline/index.js";
+import { outlinePlugin } from "../../../src/webview/cm/outline/outline-panel.js";
 import { type EditorHandle, mountEditor } from "../../../src/webview/editor.js";
 import { initialState, type WebviewState } from "../../../src/webview/state.js";
 

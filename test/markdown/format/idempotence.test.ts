@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { formatDocument, formatDocumentEdits } from "../../../src/markdown/format/index.js";
+import {
+  formatDocument,
+  formatDocumentEdits,
+} from "../../../src/markdown/format/format-document.js";
 
 const CORPUS = [
   "| a | bbbb |\n| - | - |\n| 1 | 2 |\n",

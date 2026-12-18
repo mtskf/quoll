@@ -4,19 +4,30 @@
 // Why a self-written gate and not knip: Biome (2.6) has no cross-module
 // unused-export rule, and knip would be a new dependency for one check that
 // the TypeScript checker already answers (decision recorded in LEARNING.md
-// "Export-surface gate", 2026-12-18).
+// "Dependency policy", 2026-12-18).
 //
-// The rules, per runtime (value) export of a non-entry src module:
+// The rules, per runtime export name of a non-entry src module:
 //   - imported by another src module         → must NOT carry the marker
 //   - imported only by tests                 → must carry the marker
 //   - imported by nothing                    → fail: drop the `export`
 // The marker is a leading comment on the exporting statement containing
 // `Exported for tests` (a line comment between a JSDoc and the declaration is
-// fine). Type-only exports are out of scope: a type named in an exported
-// signature is a deliberate convenience and costs nothing at runtime.
+// fine). Type-only exports (`export type`, `export { type X }`, interfaces,
+// aliases) are out of scope: a type named in an exported signature is a
+// deliberate convenience and costs nothing at runtime.
 //
-// "Imported" means any identifier in another file that resolves (through
-// aliases) to the exported symbol, so namespace access and re-exports count.
+// The census is keyed by (module, export name), not by the declared symbol:
+// a re-export (`export { x } from "./y.js"`) is its own export that needs its
+// own consumer, and the re-export statement in turn counts as a use of `x` in
+// y.ts. A name counts as imported from a module when another file
+//   - names it in an import or re-export specifier from that module,
+//   - reads it as a property of that module's namespace object
+//     (`import * as ns` then `ns.x`, or `(await import("…")).x`), or
+//   - destructures it from that namespace object
+//     (`const { x } = await import("…")`, renamed bindings included), or
+//   - names it as a string key of that namespace object (`ns["x"]`, or
+//     `vi.spyOn(ns, "x")` — a namespace argument followed by a string literal).
+// The fixture under fixtures/export-surface pins each of these forms.
 import { readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,10 +35,11 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const FIXTURE_ROOT = join(REPO_ROOT, "test/build/fixtures/export-surface");
 
 /** esbuild entry points: their exports are consumed by VS Code or the E2E
  *  harness bundle, not by an import this gate can see. */
-const ENTRY_FILES = new Set([
+const REPO_ENTRY_FILES = new Set([
   "src/extension/extension.ts",
   "src/extension/test-harness.ts",
   "src/webview/index.ts",
@@ -44,10 +56,26 @@ const listTs = (dir: string): string[] =>
     return /\.tsx?$/.test(entry.name) && !entry.name.endsWith(".d.ts") ? [path] : [];
   });
 
-type ExportUse = { key: string; src: boolean; test: boolean; marked: boolean };
+type Verdict = "src" | "test-marked" | "test-unmarked" | "dead" | "stale-marker";
 
-function censusExports(): ExportUse[] {
-  const files = [...listTs(join(REPO_ROOT, "src")), ...listTs(join(REPO_ROOT, "test"))];
+function isTypeOnlyExport(symbol: ts.Symbol): boolean {
+  return (symbol.declarations ?? []).some(
+    (decl) => ts.isExportSpecifier(decl) && (decl.isTypeOnly || decl.parent.parent.isTypeOnly)
+  );
+}
+
+function topLevelStatement(node: ts.Node): ts.Node {
+  let statement = node;
+  while (statement.parent && !ts.isSourceFile(statement.parent)) {
+    statement = statement.parent;
+  }
+  return statement;
+}
+
+/** Census of runtime exports under `root`: `src/` modules are censused,
+ *  `src/` and `test/` files are consumers. Returns `file::name` → verdict. */
+function censusExports(root: string, entryFiles: ReadonlySet<string>): Map<string, Verdict> {
+  const files = [...listTs(join(root, "src")), ...listTs(join(root, "test"))];
   const program = ts.createProgram(files, {
     noEmit: true,
     module: ts.ModuleKind.ESNext,
@@ -58,54 +86,89 @@ function censusExports(): ExportUse[] {
     resolveJsonModule: true,
   });
   const checker = program.getTypeChecker();
-  const rel = (fileName: string) => relative(REPO_ROOT, fileName).split("\\").join("/");
-  const resolveAlias = (symbol: ts.Symbol) =>
-    symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  const rel = (fileName: string) => relative(root, fileName).split("\\").join("/");
+  const inRoot = (file: string) => file.startsWith("src/") || file.startsWith("test/");
 
-  const uses = new Map<ts.Symbol, ExportUse & { file: string }>();
+  type Entry = { marked: boolean; src: boolean; test: boolean };
+  const entries = new Map<string, Entry>();
   for (const sf of program.getSourceFiles()) {
     const file = rel(sf.fileName);
-    if (!file.startsWith("src/") || ENTRY_FILES.has(file)) {
-      continue;
-    }
     const moduleSymbol = checker.getSymbolAtLocation(sf);
-    if (!moduleSymbol) {
+    if (!file.startsWith("src/") || entryFiles.has(file) || !moduleSymbol) {
       continue;
     }
+    const text = sf.getFullText();
     for (const exported of checker.getExportsOfModule(moduleSymbol)) {
-      const target = resolveAlias(exported);
-      const decl = target.declarations?.[0];
-      // Re-exports are attributed to the declaring module; type-only exports
-      // are out of scope (see header).
-      if (!decl || decl.getSourceFile() !== sf || !(target.flags & ts.SymbolFlags.Value)) {
+      const isAlias = (exported.flags & ts.SymbolFlags.Alias) !== 0;
+      const target = isAlias ? checker.getAliasedSymbol(exported) : exported;
+      const decl = exported.declarations?.[0];
+      if (!decl || isTypeOnlyExport(exported) || !(target.flags & ts.SymbolFlags.Value)) {
         continue;
       }
-      let statement: ts.Node = decl;
-      while (statement.parent && !ts.isSourceFile(statement.parent)) {
-        statement = statement.parent;
-      }
-      const text = sf.getFullText();
+      const statement = topLevelStatement(decl);
       const marked = (ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []).some(
         (range) => text.slice(range.pos, range.end).includes(MARKER)
       );
-      uses.set(target, { key: `${file}::${exported.name}`, file, src: false, test: false, marked });
+      entries.set(`${file}::${exported.name}`, { marked, src: false, test: false });
     }
   }
 
+  /** The file a module-specifier or namespace-object symbol stands for. */
+  const moduleFileOf = (symbol: ts.Symbol | undefined): string | undefined => {
+    const decl = symbol?.valueDeclaration;
+    return decl && ts.isSourceFile(decl) ? rel(decl.fileName) : undefined;
+  };
+
   for (const sf of program.getSourceFiles()) {
-    const file = rel(sf.fileName);
-    if (sf.isDeclarationFile || !(file.startsWith("src/") || file.startsWith("test/"))) {
+    const consumer = rel(sf.fileName);
+    if (sf.isDeclarationFile || !inRoot(consumer)) {
       continue;
     }
+    const credit = (moduleFile: string | undefined, name: string) => {
+      const entry = moduleFile === consumer ? undefined : entries.get(`${moduleFile}::${name}`);
+      if (entry) {
+        entry[consumer.startsWith("src/") ? "src" : "test"] = true;
+      }
+    };
+    const namespaceFileOf = (node: ts.Node) =>
+      moduleFileOf(checker.getTypeAtLocation(node).getSymbol());
     const visit = (node: ts.Node): void => {
-      if (ts.isIdentifier(node)) {
-        const symbol = checker.getSymbolAtLocation(node);
-        const use = symbol && uses.get(resolveAlias(symbol));
-        if (use && use.file !== file) {
-          if (file.startsWith("src/")) {
-            use.src = true;
-          } else {
-            use.test = true;
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
+        const moduleFile = moduleFileOf(checker.getSymbolAtLocation(node.moduleSpecifier));
+        const specifiers = ts.isImportDeclaration(node)
+          ? node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)
+            ? node.importClause.namedBindings.elements
+            : []
+          : node.exportClause && ts.isNamedExports(node.exportClause)
+            ? node.exportClause.elements
+            : [];
+        for (const specifier of specifiers) {
+          credit(moduleFile, (specifier.propertyName ?? specifier.name).text);
+        }
+        if (ts.isImportDeclaration(node) && node.importClause?.name) {
+          credit(moduleFile, "default");
+        }
+      } else if (ts.isPropertyAccessExpression(node)) {
+        credit(namespaceFileOf(node.expression), node.name.text);
+      } else if (ts.isElementAccessExpression(node)) {
+        if (ts.isStringLiteralLike(node.argumentExpression)) {
+          credit(namespaceFileOf(node.expression), node.argumentExpression.text);
+        }
+      } else if (ts.isCallExpression(node)) {
+        // `vi.spyOn(ns, "name")` and the like: a namespace argument followed
+        // by a string literal names one of its exports.
+        node.arguments.forEach((arg, i) => {
+          const next = node.arguments[i + 1];
+          if (next && ts.isStringLiteralLike(next)) {
+            credit(namespaceFileOf(arg), next.text);
+          }
+        });
+      } else if (ts.isObjectBindingPattern(node)) {
+        const moduleFile = namespaceFileOf(node);
+        for (const element of node.elements) {
+          const key = element.propertyName ?? element.name;
+          if (ts.isIdentifier(key)) {
+            credit(moduleFile, key.text);
           }
         }
       }
@@ -113,27 +176,74 @@ function censusExports(): ExportUse[] {
     };
     visit(sf);
   }
-  return [...uses.values()].map(({ key, src, test, marked }) => ({ key, src, test, marked }));
+
+  const verdicts = new Map<string, Verdict>();
+  for (const [key, { marked, src, test }] of entries) {
+    verdicts.set(
+      key,
+      src
+        ? marked
+          ? "stale-marker"
+          : "src"
+        : test
+          ? marked
+            ? "test-marked"
+            : "test-unmarked"
+          : "dead"
+    );
+  }
+  return verdicts;
 }
 
-describe("export surface", () => {
-  const census = censusExports();
+const keysWith = (census: Map<string, Verdict>, verdict: Verdict) =>
+  [...census].filter(([, v]) => v === verdict).map(([key]) => key);
+
+describe("export-surface census (fixture)", () => {
+  it("classifies every fixture export by how it is consumed", () => {
+    const census = censusExports(FIXTURE_ROOT, new Set());
+    expect(Object.fromEntries([...census].sort())).toEqual({
+      // Forwarded name with no consumer of its own, upstream used directly.
+      "src/barrel.ts::forwardedTestOnly": "test-marked",
+      "src/barrel.ts::upstream": "dead",
+      "src/consumer.ts::consume": "test-unmarked",
+      "src/lib.ts::dead": "dead",
+      // Destructured from `await import(…)`, plain and renamed.
+      "src/lib.ts::dynamicOnly": "test-marked",
+      "src/lib.ts::renamedDynamicOnly": "test-marked",
+      "src/lib.ts::staleMarker": "stale-marker",
+      "src/lib.ts::testOnly": "test-marked",
+      "src/lib.ts::usedBySrc": "src",
+      // Named by string key on the namespace: `lib["…"]` and `spyOn(lib, "…")`.
+      "src/lib.ts::usedViaElementAccess": "test-marked",
+      // Read through `import * as lib`.
+      "src/lib.ts::usedViaNamespace": "src",
+      "src/lib.ts::usedViaSpyOn": "test-marked",
+      // The barrel's re-export statement is a src use of the declaration.
+      "src/upstream.ts::upstream": "src",
+      // `Options`, `Inline` (type-only exports of classes) and `Shape` (a type)
+      // are absent: type-only exports are out of scope.
+    });
+  });
+});
+
+describe("export surface (repo)", () => {
+  const census = censusExports(REPO_ROOT, REPO_ENTRY_FILES);
 
   it("sees the repo (non-vacuous)", () => {
-    expect(census.length).toBeGreaterThan(300);
-    expect(census.some((u) => u.src && !u.marked)).toBe(true);
-    expect(census.some((u) => !u.src && u.test && u.marked)).toBe(true);
+    expect(census.size).toBeGreaterThan(300);
+    expect(keysWith(census, "src").length).toBeGreaterThan(0);
+    expect(keysWith(census, "test-marked").length).toBeGreaterThan(0);
   });
 
   it("has no runtime export that nothing imports (drop the `export`)", () => {
-    expect(census.filter((u) => !u.src && !u.test).map((u) => u.key)).toEqual([]);
+    expect(keysWith(census, "dead")).toEqual([]);
   });
 
   it(`marks every test-only runtime export with a "${MARKER}" comment`, () => {
-    expect(census.filter((u) => !u.src && u.test && !u.marked).map((u) => u.key)).toEqual([]);
+    expect(keysWith(census, "test-unmarked")).toEqual([]);
   });
 
   it(`carries no stale "${MARKER}" marker on an export src imports`, () => {
-    expect(census.filter((u) => u.src && u.marked).map((u) => u.key)).toEqual([]);
+    expect(keysWith(census, "stale-marker")).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDocument } from "../../../src/markdown/format/index.js";
+import { formatDocument } from "../../../src/markdown/format/format-document.js";
 import { structureSignature } from "../../../src/markdown/format/parse-signature.js";
 
 const CORPUS: Record<string, string> = {
