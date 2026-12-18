@@ -15,7 +15,7 @@ import {
 // "bold")` -> the registered command body -> the ACTIVE panel's post (active-panel latch)
 // -> a `format-command` message on the wire to that panel's webview, and to no
 // other. All five keybindings ride this one command, and unit coverage
-// (test/extension/commands/format-command.test.ts) exercises the body against a
+// (test/extension/commands/format-commands.test.ts) exercises the body against a
 // stubbed post, so this hop — command registration + active-panel latch placement
 // + the actual post — had no observation anywhere.
 //

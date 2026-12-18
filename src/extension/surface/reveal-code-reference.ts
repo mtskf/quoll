@@ -1,6 +1,5 @@
 // Production wrappers for the open-code-reference host handler. Kept separate
 // from the pure handler so the gate unit-tests without a live VS Code host.
-// Named to avoid colliding with reopen-text-editor.ts's openInTextEditor.
 
 import { stat } from "node:fs/promises";
 import { Position, Selection, type Uri, window, workspace } from "vscode";

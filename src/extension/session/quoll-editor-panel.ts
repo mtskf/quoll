@@ -80,8 +80,7 @@ import { resolveRealContainment } from "../links/real-containment.js";
 import { toLintDiagnostics } from "../lint/lint-diagnostics.js";
 import { LintMirror } from "../lint/lint-mirror.js";
 import type { StatusBarSlots } from "../status-bar.js";
-import { openInQuollEditor } from "../surface/open-in-quoll.js";
-import { openInTextEditor } from "../surface/reopen-text-editor.js";
+import { DEFAULT_TEXT_EDITOR_VIEW_TYPE, openWith } from "../surface/open-with.js";
 import {
   codeReferenceFileExistsWithinRoot,
   revealCodeReference,
@@ -385,7 +384,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
     // (host-session-core's `applyEditSettled` drain arm), which `commitTransition`
     // commits BEFORE the effect list — the `applyEdit` EFFECT never touches
     // `state`, so `isWriteLockHeld(state)` reads true either way. Side channels
-    // are async (`void handle…` / `void openInTextEditor…`) and do not
+    // are async (`void handle…` / `void openWith…`) and do not
     // synchronously re-enter dispatch, so this cannot recurse into the active
     // drain loop; the barrier also isolates any synchronous thunk throw via
     // onError.
@@ -912,8 +911,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
             realContainment: resolveRealContainment,
             isDisposed: () => disposed,
             openWith:
-              this.harness?.openLinkOverride ??
-              ((uri) => openInQuollEditor(uri, QuollEditorPanel.viewType)),
+              this.harness?.openLinkOverride ?? ((uri) => openWith(uri, QuollEditorPanel.viewType)),
             isRegularFile,
             openDefault: openInDefaultEditor,
             showError,
@@ -997,7 +995,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
           runForwardSwitch({
             barrier: editSettledBarrier,
             claim: () => claimSurface(document.uri.toString()),
-            open: async () => await openInTextEditor(document.uri),
+            open: async () => await openWith(document.uri, DEFAULT_TEXT_EDITOR_VIEW_TYPE),
             restoreCaret: () => {
               const caret = caretWiring.getCaret();
               if (caret !== null) {

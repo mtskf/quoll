@@ -1,5 +1,11 @@
-// `quoll.format` command + active-panel forwarding.
+// The two host format commands, both forwarding to the ACTIVE panel's webview
+// through the shared active-panel latch (active-panel.ts). Neither mutates the
+// document here: the webview runs the actual CodeMirror transaction.
 //
+//   - `quoll.format` (inline format: bold / italic / …) — keybinding-only.
+//   - `quoll.formatDocument` (whole-document Format) — palette-only, no argument.
+//
+// Why `quoll.format` is a host command at all:
 // VS Code forwards EVERY webview keydown to the workbench keybinding service
 // (handleInnerKeydown, webview/browser/pre/index.html) regardless of
 // preventDefault, so a webview-only keymap would double-fire globally-bound
@@ -9,8 +15,7 @@
 // more-specific `when` clause overrides the unscoped workbench default (standard
 // VS Code keybinding precedence; toggle-editor.ts:15-20 reasons about such a
 // binding double-firing with a webview handler, which confirms it fires during
-// webview focus). The command forwards the action to the ACTIVE panel's webview,
-// which runs the actual CodeMirror transaction. No document mutation happens here.
+// webview focus).
 //
 // Only the five keybindings ever supply `args`, so package.json also hides this
 // command from the Command Palette (menus.commandPalette, when: "false") — a
@@ -22,9 +27,10 @@
 // The active poster is set/cleared by the panel on its active edge (a custom
 // editor provider hands out no registry, so the active panel registers itself).
 
-import { commands, type Disposable, window } from "vscode";
+import { commands, window } from "vscode";
 import {
   buildFormatCommandMessage,
+  buildFormatDocumentMessage,
   FORMAT_ACTIONS,
   type FormatAction,
 } from "../../shared/protocol.js";
@@ -82,6 +88,29 @@ export function runFormatCommand(arg: unknown): void {
   post(buildFormatCommandMessage(action));
 }
 
-export function registerFormatCommand(): Disposable {
-  return commands.registerCommand("quoll.format", runFormatCommand);
+/** Command body, exported as the unit-test seam. Palette-only and unscoped, so
+ *  it is reachable with no Quoll panel active; the optional call this replaces
+ *  turned that case into a silent no-op. */
+// Exported for tests.
+export function runFormatDocumentCommand(): void {
+  const post = getActivePanelPost();
+  if (post === null) {
+    showSafely(
+      window.showInformationMessage(
+        "Quoll: open a Markdown file in the Quoll editor to format the document."
+      ),
+      "showInformationMessage"
+    );
+    return;
+  }
+  post(buildFormatDocumentMessage());
+}
+
+/** Registers both commands into `subscriptions` (activate()'s
+ *  `context.subscriptions`). Each disposable is pushed as soon as its
+ *  registration succeeds, so a throw from the second still leaves the first
+ *  owned and disposed on deactivate. */
+export function registerFormatCommands(subscriptions: { dispose(): unknown }[]): void {
+  subscriptions.push(commands.registerCommand("quoll.format", runFormatCommand));
+  subscriptions.push(commands.registerCommand("quoll.formatDocument", runFormatDocumentCommand));
 }

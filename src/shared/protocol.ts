@@ -377,7 +377,7 @@ export type DirectoryListingMessage = Envelope & {
  *  Everything downstream derives from this array rather than restating it:
  *  `FormatAction` below, the wire validator's `FORMAT_ACTION_SET`, the host
  *  command's argument guard + its "one of …" toast
- *  (`src/extension/commands/format-command.ts`), and the webview's dispatch
+ *  (`src/extension/commands/format-commands.ts`), and the webview's dispatch
  *  (`src/webview/cm/inline/inline-formatting-commands.ts`). Restating the list
  *  anywhere is what let an action exist on the wire while `normalizeFormatAction`
  *  still rejected it — a silent no-op the type-checker could not see.

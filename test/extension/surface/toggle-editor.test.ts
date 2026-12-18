@@ -19,7 +19,6 @@ vi.mock("../../../src/extension/session/quoll-editor-panel.js", () => ({
 }));
 
 import { commands } from "vscode";
-import { openInTextEditor } from "../../../src/extension/surface/reopen-text-editor.js";
 import {
   clearActiveSwitchPoster,
   setActiveSwitchPoster,
@@ -30,10 +29,6 @@ import {
   reopenActiveQuollTabAsText,
   reopenTextEditorAsQuoll,
 } from "../../../src/extension/surface/toggle-editor.js";
-
-vi.mock("../../../src/extension/surface/reopen-text-editor.js", () => ({
-  openInTextEditor: vi.fn(async () => undefined),
-}));
 
 describe("decideSwitchTarget", () => {
   it("switches to the text editor when the active tab is Quoll (forward wins)", () => {
@@ -76,7 +71,6 @@ describe("reopenActiveQuollTabAsText (forward command wiring)", () => {
     setActiveSwitchPoster(poster);
     const execute = vi.spyOn(commands, "executeCommand");
     await reopenActiveQuollTabAsText();
-    expect(openInTextEditor).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
     expect(poster).toHaveBeenCalledExactlyOnceWith(key);
   });
@@ -89,7 +83,6 @@ describe("reopenActiveQuollTabAsText (forward command wiring)", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const execute = vi.spyOn(commands, "executeCommand");
     await reopenActiveQuollTabAsText();
-    expect(openInTextEditor).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "[quoll] forward: no Quoll panel for the active tab; switch not sent"

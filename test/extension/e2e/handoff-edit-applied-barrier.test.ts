@@ -194,7 +194,7 @@ describe("handoff edit-applied barrier", function () {
         await tick(100);
       }
 
-      // Release → override applies the edit → barrier drains → openInTextEditor.
+      // Release → override applies the edit → barrier drains → openWith(default).
       gate.resolve(true);
 
       const settleDeadline = Date.now() + 8000;

@@ -25,6 +25,7 @@ import { commands, TabInputCustom, TabInputText, type TextEditor, window, worksp
 import { stashSwitchCaret, takeSwitchCaret } from "../handoff/editor-switch-caret.js";
 import { QuollEditorPanel } from "../session/quoll-editor-panel.js";
 import { canEditWith } from "./can-edit-with.js";
+import { openWith } from "./open-with.js";
 import { showSafely } from "./show-safely.js";
 import { noteSurface } from "./surface-memory.js";
 import { finalizeSurfaceSwap, findSourceTab } from "./surface-swap.js";
@@ -105,11 +106,7 @@ export async function reopenTextEditorAsQuoll(editor: TextEditor): Promise<void>
     // Open Quoll directly (validation already done above). The fresh panel takes
     // the stashed caret at `ready`. NOT delegated to the `quoll.editWith` command
     // so a swallowed rejection cannot leave the stash orphaned and un-toasted.
-    await commands.executeCommand(
-      "vscode.openWith",
-      editor.document.uri,
-      QuollEditorPanel.viewType
-    );
+    await openWith(editor.document.uri, QuollEditorPanel.viewType);
     // Record intent AFTER the open succeeds and BEFORE the source close, so the
     // surface-restore watcher adopts "quoll" instead of bouncing this deliberate
     // swap (and a failed open records nothing).
