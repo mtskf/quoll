@@ -284,6 +284,10 @@ export function frontierIncomplete(tr: Transaction): boolean {
   );
 }
 
+// Exported for tests: lines stepped over by `expandToEnclosingBlock`, cumulative (read a
+// before/after difference).
+export let __blankRunSteps = 0;
+
 /** Expand [from,to] to the enclosing blank-line-delimited block: line-align, then
  *  walk out through contiguous non-blank lines in BOTH directions. A heading's
  *  gutter tag rides the FIRST line of its (possibly multi-line Setext) block, and
@@ -305,10 +309,6 @@ export function frontierIncomplete(tr: Transaction): boolean {
  *  without reading the intervening unparsed lines. The interval still includes
  *  the changed end's line. Inline formatting uses the full text run to decide
  *  how far to advance the parser. */
-// Exported for tests: lines stepped over by `expandToEnclosingBlock`, cumulative (read a
-// before/after difference).
-export let __blankRunSteps = 0;
-
 export function expandToEnclosingBlock(
   state: EditorState,
   from: number,
