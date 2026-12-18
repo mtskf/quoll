@@ -1126,6 +1126,14 @@ describe("isWebviewToHost — lint-diagnostics", () => {
     );
   });
 
+  // VS Code forwards at most 1000 diagnostics per file to the Problems surface and
+  // adds its own "Not showing N further…" marker only when a collection holds MORE
+  // than that. A wire cap at or below 1000 would truncate before VS Code does, so no
+  // marker would ever appear and the Problems mirror would be silently partial.
+  it("keeps the diagnostics cap above VS Code's 1000-per-file Problems limit", () => {
+    expect(MAX_LINT_DIAGNOSTICS).toBeGreaterThan(1000);
+  });
+
   it("rejects an over-long diagnostics array", () => {
     const many = Array.from({ length: MAX_LINT_DIAGNOSTICS + 1 }, () => wireDiag());
     expect(isWebviewToHost(msg(many))).toBe(false);

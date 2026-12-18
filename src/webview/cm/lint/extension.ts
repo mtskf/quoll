@@ -207,11 +207,13 @@ const lintComputePlugin = ViewPlugin.fromClass(
 // user-disableable — turning quoll.lint.problems.enabled OFF suppresses the Problems
 // entries while the visual underlines remain, a deliberate opt-out (per the setting's
 // own markdownDescription) that also drops the AT surface; (2) the mirror is
-// bounded per file. VS Code itself keeps at most 1000 entries per file in a
-// DiagnosticCollection (most severe first) and appends its own Info marker
+// bounded per file. The DiagnosticCollection keeps the full set (collection.get
+// returns all of it), but VS Code forwards at most 1000 entries per file to the
+// Problems surface (most severe first) and appends its own Info marker
 // "Not showing N further errors and warnings.", so an overflow is never silent.
 // That 1000 limit and marker are VS Code internals (extHostDiagnostics), not an
-// API contract, and are unverified at the engines.vscode floor. Quoll's own wire
+// API contract; they were read in the bundles of 1.94.0 (the engines.vscode
+// floor) and 1.151.0. Quoll's own wire
 // cap (MAX_LINT_DIAGNOSTICS = 2000, capForWire below) sits above it and only
 // changes the N that marker reports (undercounted past 2000). Do NOT lower the
 // cap to 1000 or below: VS Code would then never overflow, so no native marker
