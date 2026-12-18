@@ -114,8 +114,8 @@ type CheckResult = {
 };
 
 /** One edit on the bounded path, compared against both oracles. Returns every difference
- *  unconditionally: only the exhaustive corpus caller may excuse an upstream divergence,
- *  through `corpusFailures`. */
+ *  unconditionally; `upstream` only labels a fresh difference whose incremental tree also
+ *  differs from a fresh parse. */
 function check(start: EditorState, fields: Compartment, changes: ChangeSpec): CheckResult {
   return withParseClock(FROZEN, () => {
     const tr = start.update({ changes });
@@ -155,7 +155,7 @@ function check(start: EditorState, fields: Compartment, changes: ChangeSpec): Ch
     failures.push(...freshFailures);
     // A fresh-only difference is a span bug only if the incremental tree equals a fresh
     // parse; where lezer's own incremental parse differs from a fresh one, no window over
-    // the published tree could match. Flagged here, excused only by `corpusFailures`.
+    // the published tree could match. Flagged for the corpus census, never excused.
     const upstream =
       freshFailures.length > 0 &&
       serialiseTree(syntaxTree(next)) !== serialiseTree(syntaxTree(fresh));
@@ -184,24 +184,6 @@ function forEachEdit(doc: string, visit: (changes: ChangeSpec, label: string) =>
   }
 }
 
-// Edits where @lezer/markdown's incremental parse differs from a fresh parse of the same
-// text (measured 2026-12-18 on 1.8.3). Deleting the space before the quote moves its tab one
-// column, which turns `>     # h` from indented code into a heading inside the list item; the
-// incremental parse keeps the old CodeBlock while a fresh parse yields the heading. The
-// same-snapshot comparison still holds for it. A new entry here is a new upstream divergence
-// to look at; a vanished one means lezer fixed it.
-const UPSTREAM_DIVERGENCES: string[] = [`${JSON.stringify(" > -\titem\n>\n>     # h")} " "->""@0`];
-
-/** The failures the exhaustive corpus run counts for the edit `key` (`<doc JSON> <label>`):
- *  its fresh-parse differences are dropped only when `check` flagged an upstream divergence
- *  AND `key` is an allowlisted one. Every other caller asserts `check`'s failures as is. */
-function corpusFailures(key: string, r: CheckResult): string[] {
-  if (!r.upstream || !UPSTREAM_DIVERGENCES.includes(key)) {
-    return r.failures;
-  }
-  return r.failures.filter((f) => !r.freshFailures.includes(f));
-}
-
 describe("reparsed span — bounded ≡ full at every consumer", () => {
   it("every single-char edit of SHAPE_CORPUS leaves each consumer's records equal to a full build", () => {
     let checked = 0;
@@ -222,7 +204,6 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
         }
         const r = check(start, fields, changes);
         const key = `${JSON.stringify(doc)} ${label}`;
-        const counted = corpusFailures(key, r);
         checked++;
         if (r.bounded) {
           bounded++;
@@ -233,13 +214,16 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
         if (r.upstream) {
           upstream.push(key);
         }
-        if (counted.length > 0) {
-          failures.push(`doc=${JSON.stringify(doc)} edit=${label}\n  ${counted.join("\n  ")}`);
+        if (r.failures.length > 0) {
+          failures.push(`doc=${JSON.stringify(doc)} edit=${label}\n  ${r.failures.join("\n  ")}`);
         }
       });
     }
     expect(failures).toEqual([]);
-    expect(upstream).toEqual(UPSTREAM_DIVERGENCES);
+    // No edit leaves lezer's incremental tree different from a fresh parse. The one case on
+    // stock 1.8.3 (a whitespace deletion at offset 0, `" > -\titem…"`) is fixed by the
+    // FragmentCursor hunk of patches/@lezer__markdown@1.8.3.patch.
+    expect(upstream).toEqual([]);
     // Non-vacuity: on a complete tree every edit takes the bounded path, so a span that is
     // too narrow cannot hide behind a full rebuild.
     expect(checked).toBeGreaterThan(100_000);
@@ -249,25 +233,48 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
     }
   }, 1_200_000);
 
-  it("the upstream exception excuses only an allowlisted edit's fresh differences", () => {
-    const allowed = UPSTREAM_DIVERGENCES[0] ?? "";
-    const r = (upstream: boolean): CheckResult => ({
-      failures: ["same-snapshot table", "fresh fold"],
-      freshFailures: ["fresh fold"],
-      bounded: true,
-      descended: false,
-      upstream,
-    });
-    // A synthetic fresh-only divergence on any other edit still fails, upstream or not.
-    expect(corpusFailures(`${JSON.stringify("other doc")} "x"->""@0`, r(true))).toEqual([
-      "same-snapshot table",
-      "fresh fold",
-    ]);
-    // The allowlisted edit is excused only when the trees really diverge, and never its
-    // same-snapshot differences.
-    expect(corpusFailures(allowed, r(false))).toEqual(["same-snapshot table", "fresh fold"]);
-    expect(corpusFailures(allowed, r(true))).toEqual(["same-snapshot table"]);
-  });
+  it.each(["## tail", "plain tail"])(
+    "a doc-start whitespace deletion leaves no stale subtree for the next edit (%s)",
+    (tail) => {
+      // Two transactions, never settled. On stock @lezer/markdown 1.8.3, deleting the space
+      // before the quote reused the old quote without its left context: the CodeBlock stayed
+      // where a fresh parse has a heading inside the list item. The next edit, whose unchanged
+      // prefix is under lezer's 128-char reuse gap, re-parsed the quote fresh under an
+      // unchanged outer node, so a field that kept the quote's records missed the heading's
+      // fold marker. Both tails: the retired ATX guard rebuilt only after a `#` line edit.
+      const fields = new Compartment();
+      const s0 = base(` > -\titem\n>\n>     # h\n\n${tail}`, fields);
+      const sameSnapshot = (state: EditorState): string[] => {
+        const re = state
+          .update({ effects: fields.reconfigure([]) })
+          .state.update({ effects: fields.reconfigure(FIELDS) }).state;
+        expect(syntaxTree(re)).toBe(syntaxTree(state));
+        return differences(boundedFieldSnapshot(state), boundedFieldSnapshot(re));
+      };
+      const headings = (state: EditorState): number => {
+        let n = 0;
+        syntaxTree(state).iterate({
+          enter: (node) => {
+            if (node.name === "ATXHeading1") {
+              n++;
+            }
+          },
+        });
+        return n;
+      };
+      withParseClock(FROZEN, () => {
+        const tr1 = s0.update({ changes: { from: 0, to: 1 } });
+        expect(boundedRebuildPlan(tr1)).not.toBe("full");
+        // The incremental tree already holds the heading a fresh parse has.
+        expect(headings(tr1.state)).toBe(1);
+        expect(sameSnapshot(tr1.state)).toEqual([]);
+        const tr2 = tr1.state.update({ changes: { from: tr1.state.doc.length, insert: "x" } });
+        expect(boundedRebuildPlan(tr2)).not.toBe("full");
+        expect(headings(tr2.state)).toBe(1);
+        expect(sameSnapshot(tr2.state)).toEqual([]);
+      });
+    }
+  );
 
   const COUNTEREXAMPLES: Array<{ name: string; doc: string; changes: (d: string) => ChangeSpec }> =
     [
