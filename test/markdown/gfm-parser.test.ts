@@ -102,11 +102,28 @@ describe("gfmParser — bare-marker list items", () => {
 // 1.6.4 already had (patched separately).
 describe("gfmParser — long indented line after a table-like line", () => {
   it("parses a 40,000-tab indent in linear time", () => {
-    const doc = `intro\nx | y\n${"\t".repeat(40_000)}plain prose`;
-    const start = performance.now();
-    const tree = gfmParser.parse(doc);
-    expect(performance.now() - start).toBeLessThan(200);
-    expect(tree.toString()).toBe("Document(Paragraph)");
+    // Pin the GROWTH, not a wall-clock bound: an absolute ms limit went red under
+    // full-suite load (254 ms against 200), while load slows both sizes alike and
+    // leaves their ratio alone. Same scheme as the <br>-run test in
+    // cm-html-to-markdown.test.ts: fastest of five interleaved samples per size.
+    // For 4x the indent the quadratic 1.8.1 spelling grows about 16x; 8 separates it
+    // from a linear parse.
+    const K = 10_000;
+    const sampleMs = (k: number): number => {
+      const doc = `intro\nx | y\n${"\t".repeat(k)}plain prose`;
+      const t0 = performance.now();
+      const tree = gfmParser.parse(doc);
+      const ms = performance.now() - t0;
+      expect(tree.toString()).toBe("Document(Paragraph)");
+      return ms;
+    };
+    let small = Number.POSITIVE_INFINITY;
+    let large = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 5; i++) {
+      small = Math.min(small, sampleMs(K));
+      large = Math.min(large, sampleMs(4 * K));
+    }
+    expect(large / small).toBeLessThan(8);
   });
 });
 
