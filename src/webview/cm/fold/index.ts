@@ -93,7 +93,7 @@ import { quollSyntaxExclusionZones } from "../decorations/orchestrator.js";
 import { pointInExclusionZone } from "../decorations/shared.js";
 import { isRenderableListItem } from "../list/list-geometry.js";
 import { buildSortedRangeSet } from "../sorted-range-set.js";
-import { boundedRebuildPlan, expandToEnclosingBlock } from "../structural-guard.js";
+import { boundedRebuildPlan, expandChangedBlocks } from "../structural-guard.js";
 import { containWidgetRender } from "../widget-base.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -406,10 +406,7 @@ function defineFoldGutterLineClass(spec: FoldGutterFieldSpec): StateField<RangeS
     // re-parsed children; the blank-run expansion stops only at ASCII-blank lines, so in a
     // lazy blockquote or a tight list it would re-cover the whole container.
     if (!plan.descended) {
-      const publishedEnd = syntaxTree(state).length;
-      tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
-        raw.push(expandToEnclosingBlock(state, fromB, toB, publishedEnd));
-      });
+      raw.push(...expandChangedBlocks(tr, syntaxTree(state).length));
     }
     let result = prev.map(tr.changes);
     for (const iv of mergeIntervals(raw)) {

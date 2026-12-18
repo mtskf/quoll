@@ -22,7 +22,7 @@ import { quollFolding } from "../../src/webview/cm/fold/index.js";
 import { imageBlockField } from "../../src/webview/cm/image/image-field.js";
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import { __reparsedSpanSteps } from "../../src/webview/cm/reparsed-span.js";
-import { boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
+import { __blankRunSteps, boundedRebuildPlan } from "../../src/webview/cm/structural-guard.js";
 import { tableBlockField } from "../../src/webview/cm/table/table-field.js";
 import { boundedFieldSnapshot } from "./helpers/bounded-field-snapshot.js";
 import { FROZEN, withParseClock } from "./helpers/parse-clock.js";
@@ -294,11 +294,14 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
     expect(r.bounded).toBe(true);
   });
 
-  it("N carets in N consecutive heading bodies: witness checks do not grow with N", () => {
+  it("N carets in N consecutive heading bodies: witness checks and blank-run walks stay linear in N", () => {
     // Every heading is the edit's own block, so none is a witness. Walking outward from each
     // changed range would re-check the same headings for every caret (O(N²)); the span is
-    // one enclosing interval, so only its outermost ranges are walked.
-    const stepsFor = (n: number): number => {
+    // one enclosing interval, so only its outermost ranges are walked. The headings share one
+    // blank-free run, so expanding every caret's range to its run would walk the same N lines
+    // once per caret in each fold and callout field (O(N²) line visits); each run is walked
+    // once per field instead.
+    const stepsFor = (n: number): { witness: number; blankRun: number } => {
       const doc = `intro\n\n${Array.from({ length: n }, (_, i) => `## heading ${i} body\n`).join("")}\ntail\n`;
       const fields = new Compartment();
       const changes: ChangeSpec[] = [];
@@ -306,14 +309,26 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
         changes.push({ from: i, insert: "x" });
       }
       expect(changes).toHaveLength(n);
-      const r = check(base(doc, fields), fields, changes);
+      const start = base(doc, fields);
+      // The field updates alone: check() below also builds oracle states, whose full
+      // builds never expand.
+      const before = __blankRunSteps;
+      withParseClock(FROZEN, () => start.update({ changes }).state);
+      const blankRun = __blankRunSteps - before;
+      const r = check(start, fields, changes);
       expect(r.failures).toEqual([]);
       expect(r.bounded).toBe(true);
-      return __reparsedSpanSteps;
+      return { witness: __reparsedSpanSteps, blankRun };
     };
     const small = stepsFor(20);
     const large = stepsFor(200);
-    expect(small).toBeLessThanOrEqual(8);
-    expect(large).toBe(small);
+    expect(small.witness).toBeLessThanOrEqual(8);
+    expect(large.witness).toBe(small.witness);
+    // Non-vacuity: the fields do expand here (the plan does not descend).
+    expect(small.blankRun).toBeGreaterThan(0);
+    // Linear: 10× the headings may cost at most ~10× the line visits (quadratic is ~100×),
+    // and each of the four expanding fields visits each line a bounded number of times.
+    expect(large.blankRun).toBeLessThanOrEqual(small.blankRun * 12);
+    expect(large.blankRun).toBeLessThanOrEqual(4 * 3 * (200 + 4));
   });
 });

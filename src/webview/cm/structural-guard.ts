@@ -305,6 +305,10 @@ export function frontierIncomplete(tr: Transaction): boolean {
  *  without reading the intervening unparsed lines. The interval still includes
  *  the changed end's line. Inline formatting uses the full text run to decide
  *  how far to advance the parser. */
+// Exported for tests: lines stepped over by `expandToEnclosingBlock`, cumulative (read a
+// before/after difference).
+export let __blankRunSteps = 0;
+
 export function expandToEnclosingBlock(
   state: EditorState,
   from: number,
@@ -316,6 +320,7 @@ export function expandToEnclosingBlock(
   let top = doc.lineAt(Math.max(0, Math.min(from, scanTo, len)));
   while (top.from > 0) {
     const prev = doc.lineAt(top.from - 1);
+    __blankRunSteps++;
     if (isBlankLine(prev.text)) {
       break;
     }
@@ -324,10 +329,32 @@ export function expandToEnclosingBlock(
   let bottom = doc.lineAt(Math.max(0, Math.min(to, len)));
   while (bottom.to < scanTo) {
     const next = doc.lineAt(bottom.to + 1);
+    __blankRunSteps++;
     if (isBlankLine(next.text)) {
       break;
     }
     bottom = next;
   }
   return { from: top.from, to: bottom.to };
+}
+
+/** Each changed range of `tr`, expanded by `expandToEnclosingBlock` (capped at `scanTo`),
+ *  for the fold and callout fields. Changed ranges arrive in ascending order and an
+ *  expansion's `to` grows with the range's, so a range that ends inside the last expansion
+ *  lies inside a union of whole blank-delimited runs that already holds its own run: its
+ *  expansion would add nothing and is skipped. Each run is then walked once per field
+ *  instead of once per caret (N carets in one blank-free run would cost O(N²) line visits).
+ *  The union of the result is the same as expanding every range. */
+export function expandChangedBlocks(tr: Transaction, scanTo: number): Interval[] {
+  const state = tr.state;
+  const out: Interval[] = [];
+  let last: Interval | null = null;
+  tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+    if (last !== null && fromB >= last.from && toB <= last.to) {
+      return;
+    }
+    last = expandToEnclosingBlock(state, fromB, toB, scanTo);
+    out.push(last);
+  });
+  return out;
 }

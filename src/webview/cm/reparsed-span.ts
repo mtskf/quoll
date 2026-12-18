@@ -72,6 +72,19 @@ function isWitness(
   return changes.mapPos(old.to, -1) === node.to && changes.mapPos(old.to, 1) === node.to;
 }
 
+const inverseMemo = new WeakMap<Transaction, ChangeDesc>();
+
+/** `tr.changes.invertedDesc` builds a new ChangeDesc on every read: build it once per
+ *  transaction for the top-level and narrowed walks. */
+function inverseOf(tr: Transaction): ChangeDesc {
+  let inverse = inverseMemo.get(tr);
+  if (inverse === undefined) {
+    inverse = tr.changes.invertedDesc;
+    inverseMemo.set(tr, inverse);
+  }
+  return inverse;
+}
+
 const spanMemo = new WeakMap<Transaction, ReparsedSpan>();
 
 /** The line-aligned interval from the nearest witness before the lowest changed position to
@@ -87,7 +100,7 @@ export function reparsedBlockSpan(tr: Transaction): ReparsedSpan {
   const { first, last } = changedBounds(tr);
   const w = walkChildren(
     tr,
-    tr.changes.invertedDesc,
+    inverseOf(tr),
     syntaxTree(tr.state).topNode,
     syntaxTree(tr.startState).topNode,
     first,
@@ -225,7 +238,7 @@ export function narrowedReparsedSpan(tr: Transaction): NarrowedSpan {
   const top = reparsedBlockSpan(tr);
   let result: NarrowedSpan = { ...top, depth: 0 };
   const { first, last } = changedBounds(tr);
-  const inverse = tr.changes.invertedDesc;
+  const inverse = inverseOf(tr);
   const c = syntaxTree(tr.state).topNode.cursor();
   if (c.childBefore(first) && c.to >= last) {
     const own = lineAlign(tr, c.from, c.to);

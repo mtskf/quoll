@@ -33,7 +33,7 @@ import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 
 import { type Interval, intersects, mergeIntervals } from "../bounded-recompute.js";
 import { hostDocumentReseed } from "../host-reseed.js";
-import { boundedRebuildPlan, expandToEnclosingBlock } from "../structural-guard.js";
+import { boundedRebuildPlan, expandChangedBlocks } from "../structural-guard.js";
 import { CALLOUT_MARKER_HIDDEN_CLASS, calloutConcealSpan } from "./callout.js";
 import { quollSyntaxExclusionZones } from "./orchestrator.js";
 import { intersectsAnySelection } from "./shared.js";
@@ -129,13 +129,7 @@ function computeExtendedSpan(
   if (plan.descended) {
     return [plan.reparsed];
   }
-  const state = tr.state;
-  const publishedEnd = syntaxTree(state).length;
-  const raw: Interval[] = [plan.reparsed];
-  tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
-    raw.push(expandToEnclosingBlock(state, fromB, toB, publishedEnd));
-  });
-  return mergeIntervals(raw);
+  return mergeIntervals([plan.reparsed, ...expandChangedBlocks(tr, syntaxTree(tr.state).length)]);
 }
 
 /** Changed-range bounded record recompute: reuse every prior record whose FULL block
