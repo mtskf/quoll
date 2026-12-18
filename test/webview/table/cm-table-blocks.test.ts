@@ -167,15 +167,17 @@ describe("tableBlockField bounded ≡ fullWalk", () => {
         // to the FULL walk.
         const proseAt = doc.indexOf("prose") + 2;
         const tr = view.state.update({ changes: { from: proseAt, insert: "x" } });
-        expect(boundedRebuildPlan(tr)).not.toBe("full"); // this edit really is on the bounded arm
         view.dispatch(tr);
         // A small in-place edit on a complete tree normally keeps the frontier at doc end,
         // which is what makes the bounded update the branch that ran. Under CPU starvation the
         // 20ms reparse budget can elapse before any parse work happens; the field then
         // takes its G2 fallback and full-walks DURING the dispatch, so there is no bounded
         // output to compare and this attempt is abandoned rather than red. An all-starved
-        // run throws.
+        // run throws. The plan is read only after that check: it includes
+        // `frontierIncomplete`, so on a starved attempt it is rightly "full", and asserting it
+        // first would throw before the attempt could be abandoned.
         requireUnstarvedFrontier();
+        expect(boundedRebuildPlan(tr)).not.toBe("full"); // this edit really is on the bounded arm
         // The bounded update's output, pre-self-heal, must equal the full walk.
         expect(blocks(view.state)).toEqual(freshOracle(view.state.doc.toString()));
       },
@@ -203,9 +205,10 @@ describe("tableBlockField bounded ≡ fullWalk", () => {
         // drifting into the FULL arm, where this would compare a full walk against a full
         // walk.
         const tr = view.state.update({ changes: { from: 5, insert: "X" } });
-        expect(boundedRebuildPlan(tr)).not.toBe("full");
         view.dispatch(tr);
         requireUnstarvedFrontier();
+        // After the starvation check, as in the sibling above; same `tr`, same snapshot.
+        expect(boundedRebuildPlan(tr)).not.toBe("full");
         expect(blocks(view.state)).toEqual(freshOracle(view.state.doc.toString()));
       },
     });
