@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState, Prec } from "@codemirror/state";
-import { type Command, EditorView, keymap, runScopeHandlers } from "@codemirror/view";
+import { type Command, EditorView, keymap } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyLintFixAtSelection,
@@ -10,6 +10,7 @@ import {
 } from "../../../src/webview/cm/lint/apply-fix.js";
 import { lintMarkdown } from "../../../src/webview/cm/lint/engine.js";
 import { quollLint } from "../../../src/webview/cm/lint/extension.js";
+import { pressBothModVariants } from "../helpers/press-mod-chord.js";
 
 // `selection` mirrors CodeMirror's EditorStateConfig.selection type: `cursor()`
 // returns a SelectionRange (the `{ anchor, head }` shape), while `single()` /
@@ -283,33 +284,11 @@ describe("quollLintFixKeymap precedence", () => {
     });
   }
 
-  /** Press the chord under BOTH platform normalisations of `Mod-` (Meta on mac,
-   *  Ctrl elsewhere) and return how many presses were claimed. CM resolves `Mod-`
-   *  once, from a platform probe that happy-dom answers non-deterministically, so a
-   *  single-variant press is flaky (memory
-   *  `[[quoll-cm-keymap-test-runscopehandlers-platform-flaky]]`). Exactly one variant
-   *  matches on any platform — the count assertion below pins that, so the pair can
-   *  never silently degrade into "neither fired, nothing was tested".
-   *  Sibling copy: `pressBothModVariants` in test/webview/cm-code-ref-handlers.test.ts
-   *  (same helper, `Mod-Enter`) — keep the two in step until one is extracted into a
-   *  shared helper. */
-  function pressBothModVariants(view: EditorView): number {
-    return [{ ctrlKey: true }, { metaKey: true }]
-      .map((mods) =>
-        runScopeHandlers(
-          view,
-          new KeyboardEvent("keydown", { key: ".", bubbles: true, cancelable: true, ...mods }),
-          "editor"
-        )
-      )
-      .filter(Boolean).length;
-  }
-
   it("runs the fix command before a competing default-precedence Mod-. binding", () => {
     const competitor = vi.fn<Command>(() => true);
     const view = precedenceView("foo \n", competitor);
     try {
-      expect(pressBothModVariants(view)).toBe(1);
+      expect(pressBothModVariants(view, ".")).toBe(1);
       expect(competitor).not.toHaveBeenCalled();
       expect(view.state.sliceDoc()).toBe("foo\n"); // Quoll's command claimed the chord
     } finally {
@@ -324,7 +303,7 @@ describe("quollLintFixKeymap precedence", () => {
     const competitor = vi.fn<Command>(() => true);
     const view = precedenceView("clean\n", competitor);
     try {
-      expect(pressBothModVariants(view)).toBe(1);
+      expect(pressBothModVariants(view, ".")).toBe(1);
       expect(competitor).toHaveBeenCalledTimes(1);
       expect(view.state.sliceDoc()).toBe("clean\n"); // byte-identical
       // The fall-through must be a decision, not a swallowed failure: this command

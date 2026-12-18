@@ -161,8 +161,8 @@ export function openCodeRefAtCaretCommand(host: PostMessageHost): Command {
  *  so it is tried before defaultKeymap's Mod-Enter (insertBlankLine); the command
  *  returns false off a reference, so the default still runs there. Both halves are
  *  pinned by the "quollCodeRefKeymap precedence" suite in
- *  test/webview/cm-code-ref-handlers.test.ts (see that file for the happy-dom
- *  dual-dispatch rationale). */
+ *  test/webview/cm-code-ref-handlers.test.ts (the happy-dom dual-dispatch
+ *  rationale is in test/webview/helpers/press-mod-chord.ts). */
 export function quollCodeRefKeymap(host: PostMessageHost): Extension {
   return Prec.high(keymap.of([{ key: CODE_REF_OPEN_KEY, run: openCodeRefAtCaretCommand(host) }]));
 }

@@ -129,8 +129,8 @@ export const applyLintFixAtSelection: Command = (view) => {
  *  it runs before defaultKeymap (which has no Mod-. binding today; high
  *  precedence future-proofs against one being added upstream). Precedence
  *  ordering is pinned by the "quollLintFixKeymap precedence" suite in
- *  test/webview/lint/lint-apply-fix.test.ts (see that file for the happy-dom
- *  dual-dispatch rationale). */
+ *  test/webview/lint/lint-apply-fix.test.ts (the happy-dom dual-dispatch
+ *  rationale is in test/webview/helpers/press-mod-chord.ts). */
 export function quollLintFixKeymap(): Extension {
   return Prec.high(keymap.of([{ key: LINT_FIX_KEY, run: applyLintFixAtSelection }]));
 }
