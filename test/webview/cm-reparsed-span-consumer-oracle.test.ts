@@ -96,19 +96,28 @@ function differences(got: Record<string, string>, want: Record<string, string>):
     .map((k) => `${k}\n    got:  ${got[k]}\n    want: ${want[k]}`);
 }
 
-/** One edit on the bounded path, compared against both oracles. Returns the failures and
- *  whether the plan was bounded. */
-function check(
-  start: EditorState,
-  fields: Compartment,
-  changes: ChangeSpec
-): { failures: string[]; bounded: boolean; descended: boolean; upstream: boolean } {
+type CheckResult = {
+  /** Every difference against either oracle, fresh-parse ones included. */
+  failures: string[];
+  /** The fresh-parse differences alone (a subset of `failures`). */
+  freshFailures: string[];
+  bounded: boolean;
+  descended: boolean;
+  /** Fresh differences exist and the incremental tree differs from a fresh parse. */
+  upstream: boolean;
+};
+
+/** One edit on the bounded path, compared against both oracles. Returns every difference
+ *  unconditionally: only the exhaustive corpus caller may excuse an upstream divergence,
+ *  through `corpusFailures`. */
+function check(start: EditorState, fields: Compartment, changes: ChangeSpec): CheckResult {
   return withParseClock(FROZEN, () => {
     const tr = start.update({ changes });
     const next = tr.state;
     if (syntaxTree(next).length !== next.doc.length) {
       return {
         failures: ["the post-edit tree is incomplete under the frozen clock"],
+        freshFailures: [],
         bounded: false,
         descended: false,
         upstream: false,
@@ -136,16 +145,15 @@ function check(
         extensions: [quollMarkdownLanguage(), fields.of(FIELDS)],
       })
     );
-    const freshDiffs = differences(got, boundedFieldSnapshot(fresh));
+    const freshFailures = differences(got, boundedFieldSnapshot(fresh)).map((d) => `fresh ${d}`);
+    failures.push(...freshFailures);
     // A fresh-only difference is a span bug only if the incremental tree equals a fresh
     // parse; where lezer's own incremental parse differs from a fresh one, no window over
-    // the published tree could match, so it is reported apart and pinned by the caller.
+    // the published tree could match. Flagged here, excused only by `corpusFailures`.
     const upstream =
-      freshDiffs.length > 0 && serialiseTree(syntaxTree(next)) !== serialiseTree(syntaxTree(fresh));
-    if (!upstream) {
-      failures.push(...freshDiffs.map((d) => `fresh ${d}`));
-    }
-    return { failures, bounded, descended, upstream };
+      freshFailures.length > 0 &&
+      serialiseTree(syntaxTree(next)) !== serialiseTree(syntaxTree(fresh));
+    return { failures, freshFailures, bounded, descended, upstream };
   });
 }
 
@@ -178,6 +186,16 @@ function forEachEdit(doc: string, visit: (changes: ChangeSpec, label: string) =>
 // to look at; a vanished one means lezer fixed it.
 const UPSTREAM_DIVERGENCES: string[] = [`${JSON.stringify(" > -\titem\n>\n>     # h")} " "->""@0`];
 
+/** The failures the exhaustive corpus run counts for the edit `key` (`<doc JSON> <label>`):
+ *  its fresh-parse differences are dropped only when `check` flagged an upstream divergence
+ *  AND `key` is an allowlisted one. Every other caller asserts `check`'s failures as is. */
+function corpusFailures(key: string, r: CheckResult): string[] {
+  if (!r.upstream || !UPSTREAM_DIVERGENCES.includes(key)) {
+    return r.failures;
+  }
+  return r.failures.filter((f) => !r.freshFailures.includes(f));
+}
+
 describe("reparsed span — bounded ≡ full at every consumer", () => {
   it("every single-char edit of SHAPE_CORPUS leaves each consumer's records equal to a full build", () => {
     let checked = 0;
@@ -197,6 +215,8 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
           return;
         }
         const r = check(start, fields, changes);
+        const key = `${JSON.stringify(doc)} ${label}`;
+        const counted = corpusFailures(key, r);
         checked++;
         if (r.bounded) {
           bounded++;
@@ -205,10 +225,10 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
           shapes.set(doc, (shapes.get(doc) ?? 0) + 1);
         }
         if (r.upstream) {
-          upstream.push(`${JSON.stringify(doc)} ${label}`);
+          upstream.push(key);
         }
-        if (r.failures.length > 0) {
-          failures.push(`doc=${JSON.stringify(doc)} edit=${label}\n  ${r.failures.join("\n  ")}`);
+        if (counted.length > 0) {
+          failures.push(`doc=${JSON.stringify(doc)} edit=${label}\n  ${counted.join("\n  ")}`);
         }
       });
     }
@@ -222,6 +242,26 @@ describe("reparsed span — bounded ≡ full at every consumer", () => {
       expect(n, `descending edits on ${JSON.stringify(doc.slice(0, 30))}`).toBeGreaterThan(0);
     }
   }, 1_200_000);
+
+  it("the upstream exception excuses only an allowlisted edit's fresh differences", () => {
+    const allowed = UPSTREAM_DIVERGENCES[0] ?? "";
+    const r = (upstream: boolean): CheckResult => ({
+      failures: ["same-snapshot table", "fresh fold"],
+      freshFailures: ["fresh fold"],
+      bounded: true,
+      descended: false,
+      upstream,
+    });
+    // A synthetic fresh-only divergence on any other edit still fails, upstream or not.
+    expect(corpusFailures(`${JSON.stringify("other doc")} "x"->""@0`, r(true))).toEqual([
+      "same-snapshot table",
+      "fresh fold",
+    ]);
+    // The allowlisted edit is excused only when the trees really diverge, and never its
+    // same-snapshot differences.
+    expect(corpusFailures(allowed, r(false))).toEqual(["same-snapshot table", "fresh fold"]);
+    expect(corpusFailures(allowed, r(true))).toEqual(["same-snapshot table"]);
+  });
 
   const COUNTEREXAMPLES: Array<{ name: string; doc: string; changes: (d: string) => ChangeSpec }> =
     [
