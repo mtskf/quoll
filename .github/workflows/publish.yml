@@ -5,11 +5,13 @@ on:
     tags:
       - 'v*'
 
-# A pushed `v*` tag triggers a live release to the VS Code Marketplace via OIDC
-# Trusted Publishing and to Open VSX via OPENVSX_PAT.
+# A pushed `v*` tag builds a release, waits for approval, then publishes live to
+# the VS Code Marketplace via OIDC Trusted Publishing and to Open VSX via
+# OPENVSX_PAT. A tag runs the workflow of the commit it points at, so a tag on a
+# commit from before the gate job does not wait.
 #
-# Job chain: build → attest → publish-marketplace → publish-openvsx. The chain
-# keeps a failed Marketplace publish from reaching Open VSX. Use Re-run failed
+# Job chain: build → gate → attest → publish-marketplace → publish-openvsx. The
+# chain keeps a failed Marketplace publish from reaching Open VSX. Use Re-run failed
 # jobs, never Re-run all jobs. A failed-job retry reuses successful job outputs
 # and the artifact from the earlier attempt, so an Open VSX failure can retry
 # just that registry with the audited .vsix. Re-running all jobs after
@@ -206,12 +208,27 @@ jobs:
             extension.vsix
             sbom.spdx.json
           if-no-files-found: error
-          # Keep the audited bytes available for retries. After expiry the
-          # download fails closed.
+          # Keep the audited bytes available for the approval wait and for
+          # retries. After expiry the download fails closed.
           retention-days: 7
 
-  attest:
+  # Holds the release until a required reviewer of the `release` environment
+  # approves it. It runs after build so that build and audit failures show before
+  # anyone is asked, and before attest because attest's OIDC grant can already
+  # mint a Marketplace credential. The reviewer rule and the `v*` tag policy live
+  # in the repo's environment settings. GitHub creates a missing environment
+  # without protection, so deleting or renaming it there removes the gate.
+  gate:
     needs: [build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions: {}
+    steps:
+      - name: Record approval
+        run: echo "Release approved."
+
+  attest:
+    needs: [build, gate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -253,7 +270,7 @@ jobs:
           sbom-path: sbom.spdx.json
 
   publish-marketplace:
-    needs: [build, attest]
+    needs: [build, gate, attest]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -296,7 +313,7 @@ jobs:
         run: scripts/publish-registry.sh marketplace extension.vsix "$EXPECTED_SHA256"
 
   publish-openvsx:
-    needs: [build, attest, publish-marketplace]
+    needs: [build, gate, attest, publish-marketplace]
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -348,7 +348,7 @@ describe("registry split layout", () => {
   const jobNames = [
     ...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/^ {2}(\S[^:\n]*):/gm),
   ].map((match) => match[1]);
-  const expectedJobs = ["build", "attest", "publish-marketplace", "publish-openvsx"];
+  const expectedJobs = ["build", "gate", "attest", "publish-marketplace", "publish-openvsx"];
   const buildJob = jobBlock(workflow, "build", label);
 
   function needs(job: string): string[] {
@@ -359,7 +359,7 @@ describe("registry split layout", () => {
     return flow[1].split(", ");
   }
 
-  it("declares exactly the build, attest and registry jobs", () => {
+  it("declares exactly the build, gate, attest and registry jobs", () => {
     expect(jobNames).toEqual(expectedJobs);
   });
 
@@ -370,16 +370,44 @@ describe("registry split layout", () => {
   });
 
   it.each([
-    { name: "attest", dependencies: ["build"] },
-    { name: "publish-marketplace", dependencies: ["build", "attest"] },
-    { name: "publish-openvsx", dependencies: ["build", "attest", "publish-marketplace"] },
+    { name: "attest", dependencies: ["build", "gate"] },
+    { name: "publish-marketplace", dependencies: ["build", "gate", "attest"] },
+    { name: "publish-openvsx", dependencies: ["build", "gate", "attest", "publish-marketplace"] },
   ])("gates $name on its predecessors", ({ name, dependencies }) => {
     // Directly needing build makes its output available to every consumer.
+    // Directly needing gate keeps the approval if the chain is reordered.
     // The preceding job's success is required for the next job to run.
     const job = jobBlock(workflow, name, label);
     expect(jobAttributeKeys(job)).toEqual(["needs", "permissions", "runs-on", "steps"]);
     expect(needs(job)).toEqual(dependencies);
     expectBlockSteps(job);
+  });
+
+  it("waits for approval in the release environment after build", () => {
+    // The reviewer rule lives in the repo's environment settings, so this pins
+    // the reference to it. A misspelt name would make GitHub create a new,
+    // unprotected environment and let the release through. The exact key set
+    // also keeps `if` and `continue-on-error` off the job.
+    const gate = jobBlock(workflow, "gate", label);
+    expect(jobAttributeKeys(gate)).toEqual([
+      "environment",
+      "needs",
+      "permissions",
+      "runs-on",
+      "steps",
+    ]);
+    expect(needs(gate)).toEqual(["build"]);
+    expect(gate).toMatch(/^ {4}environment: release$/m);
+  });
+
+  it("gives the gate no permissions, actions or secrets", () => {
+    const gate = jobBlock(workflow, "gate", label);
+    expect(gate).toMatch(/^ {4}permissions: \{\}$/m);
+    expectBlockSteps(gate);
+    expect(stepLabels(gate)).toEqual(["Record approval"]);
+    expect(stepBlock(gate, "Record approval", label).trimEnd()).toMatch(
+      /^ {8}run: echo "[^"$`]*"$/
+    );
   });
 
   // The `permissions:` mapping opened at `indent`, as sorted `key: value`
