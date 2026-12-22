@@ -31,6 +31,7 @@
 
 import type { TextDocument, TextEditor, WebviewPanel } from "vscode";
 import { Position, Range, Selection, window } from "vscode";
+import { createTrailingDebounce } from "../session/document-change-debounce.js";
 import {
   createStatusBarController,
   formatLanguageLabel,
@@ -43,6 +44,12 @@ import {
   mayApplyCaretHandoff,
   releaseCaretHandoff,
 } from "./caret-handoff-owner.js";
+
+// Quiet period after the last documentChanged before the count slot rescans.
+// The scan is O(document) on the extension host (about 2.5 ms at 100 KB and
+// 27 ms at 1 MB, PERF-log "PERF-02"), so it stays off every edit-sync flush:
+// the cost moves to one scan after typing pauses, it is not removed.
+const COUNT_REFRESH_DEBOUNCE_MS = 500;
 
 export interface CaretHandoffWiringDeps {
   readonly document: TextDocument;
@@ -65,14 +72,16 @@ export interface CaretHandoffWiring {
   applyCaretToTextEditor(editor: TextEditor, caret: Caret): void;
   reportCaret(report: { line: number; character: number; selectedChars: number }): void;
   applySwitchCaretOnReady(): void;
-  /** Re-scan the live document text into the word / character count slot. Driven
-   *  by the panel's `documentChanged` fire so the count tracks edits without its
-   *  own listener. Routing lives in revert-rescue-wiring.ts's `onDocumentChange`:
-   *  immediate while the write lock is held (Quoll's own edit-sync, or an external
-   *  edit racing the apply→settle window), coalesced (trailing-debounced) for
-   *  lock-free external writers, and also immediate (lock-free) on the rare
-   *  alive-revert-rescue restore-FAILURE fallback (maybeRescueAliveRevert's
-   *  onFailure). */
+  /** Schedule a re-scan of the live document text into the word / character
+   *  count slot, trailing-debounced (COUNT_REFRESH_DEBOUNCE_MS) so a burst of
+   *  edits scans once after it pauses. Driven by the panel's `documentChanged`
+   *  fire so the count tracks edits without its own listener. That fire is
+   *  immediate while the write lock is held (Quoll's own edit-sync flush, or an
+   *  external edit racing the apply→settle window), already coalesced for
+   *  lock-free external writers, and immediate (lock-free) on the rare
+   *  alive-revert-rescue restore-FAILURE fallback — routing in
+   *  revert-rescue-wiring.ts's `onDocumentChange`. This debounce keeps the O(n)
+   *  scan off all of them, the flush path in particular. */
   refreshCount(): void;
   /** Drop this panel's claim in the per-uri handoff-owner registry so a
    *  surviving same-uri panel takes over. Idempotent and never throws; the
@@ -154,10 +163,27 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
   // record the version it reflects, so the count text and lastCountedVersion
   // stay in lockstep. Both the active-edge refresh and refreshCount() route
   // through here (refreshCount adds a version-advance guard in front).
+  // Every scan supersedes a pending debounced one (it reads the same live
+  // text), so the active edge's immediate scan cancels the timer here.
   const scanCountSlot = (): void => {
+    scheduledCountScan.cancel();
     lastCountedVersion = document.version;
     statusBar.updateCount(document.getText());
   };
+  // Trailing scan for refreshCount(). The fire runs from a bare setTimeout,
+  // outside VS Code's listener tryCatch, so it must not throw (see
+  // document-change-debounce.ts): guarded, and it re-checks disposal and the
+  // version at fire time so a scan already done by the active edge is skipped.
+  const scheduledCountScan = createTrailingDebounce(COUNT_REFRESH_DEBOUNCE_MS, () => {
+    if (deps.isDisposed() || document.version === lastCountedVersion) {
+      return;
+    }
+    try {
+      scanCountSlot();
+    } catch (err) {
+      console.error("[quoll] status bar: the debounced count refresh failed", err);
+    }
+  });
 
   // Apply lastKnownCaret to a live text editor for the same document. Clamps
   // to the editor's current document (the webview measured the caret against
@@ -373,7 +399,7 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       if (document.version === lastCountedVersion) {
         return;
       }
-      scanCountSlot();
+      scheduledCountScan.schedule();
     },
     releaseHandoffClaim(): void {
       releaseCaretHandoff(uriString, ownerToken);
@@ -424,6 +450,9 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       // sets its disposed flag before teardown, and a direct caller relying on
       // the callbacks staying inert after a slot throw must do the same.
       releaseCaretHandoff(uriString, ownerToken);
+      // Cannot throw either; ahead of the slots so a throwing slot cannot leave
+      // a pending count scan armed.
+      scheduledCountScan.cancel();
       statusBar.dispose();
       selectionSub.dispose();
       activeEditorSub.dispose();

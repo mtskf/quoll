@@ -19,8 +19,8 @@
 // query (`canonicalDocumentText`, guarded: a throw degrades the answer to
 // `null`), dispatches `documentChanged` (a pure reducer step +
 // `disposed`-guarded `postDocument`) AND calls `caretWiring.refreshCount()`
-// (`document.getText()` on the live doc + the total count formatters) — none
-// throws, so the invariant holds.
+// (a version check that arms that module's own debounced count scan, whose
+// fire is itself guarded) — none throws, so the invariant holds.
 
 export interface TrailingDebounce {
   /** (Re)arm the trailing timer. Repeated calls within `delayMs` collapse to

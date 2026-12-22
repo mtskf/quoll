@@ -648,8 +648,10 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
           lineageSince: liveLineageSince(() => canonicalDocumentText(document)),
         });
         // A documentChanged fire means the buffer content advanced — refresh the
-        // word/char count slot off the same signal, no extra listener. (Routing —
-        // immediate vs coalesced — lives in revert-rescue-wiring's onDocumentChange.)
+        // word/char count slot off the same signal, no extra listener. The scan
+        // itself is trailing-debounced inside refreshCount, so it stays off this
+        // (write-locked, per-flush) path. (Routing — immediate vs coalesced —
+        // lives in revert-rescue-wiring's onDocumentChange.)
         caretWiring.refreshCount();
       },
       showError,
