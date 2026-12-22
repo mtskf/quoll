@@ -765,6 +765,9 @@ describe("caret-handoff wiring: debounced count refresh", () => {
     const { wiring, doc } = setup({ active: true });
     const callsAfterSeed = doc.getTextCalls;
     wiring.refreshCount();
+    // No timer is armed at all (the fire-time version check alone would also
+    // keep getText from running, so this is the assertion that pins the skip).
+    expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(5000);
     expect(doc.getTextCalls).toBe(callsAfterSeed);
   });
