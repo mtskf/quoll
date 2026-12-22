@@ -340,8 +340,8 @@ describe("htmlTableToGfm — raw URLs", () => {
     const text = (prefix + unit.repeat(500_000 / unit.length)).replace(/&/g, "&amp;");
     const start = performance.now();
     expect(htmlTableToGfm(`<table><tr><td>${text}</td></tr></table>`)).not.toBeNull();
-    // Linear takes about 0.2 s, quadratic at least 6 s: room for a loaded machine.
-    expect(performance.now() - start).toBeLessThan(4_000);
+    // On one machine: linear 0.02-0.25 s, quadratic 3-8 s, depending on its load.
+    expect(performance.now() - start).toBeLessThan(2_000);
   });
 });
 
