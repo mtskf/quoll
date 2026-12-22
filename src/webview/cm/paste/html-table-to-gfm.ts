@@ -343,39 +343,50 @@ function isWwwHost(head: string): boolean {
   return labels.length > 2 && labels.every(Boolean) && !/_/.test(labels.slice(-2).join());
 }
 
-// Closing characters that can belong to a URL or to the text around it. One is left
-// to the text when its opener is still open where the URL starts.
-const OPENER_OF: Record<string, string> = { "]": "[", ">": "<" };
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+const BACKTICKS = /`+/y;
 
-/** Record in `opened` which brackets and quotes `token[from, to)` leaves open. */
-function trackOpeners(token: string, from: number, to: number, opened: Map<string, number>): void {
-  for (const { 0: ch, index } of token.slice(from, to).matchAll(/[[\]<>`'"]/g)) {
-    const at = from + index;
-    const afterWord = /[\p{L}\p{N}]/u.test(token[at - 1] ?? "");
-    if (/['"]/.test(ch) && afterWord && /[\p{L}\p{N}]/u.test(token[at + 1] ?? "")) {
-      continue; // an apostrophe inside a word
-    }
-    const opener = OPENER_OF[ch] ?? ch;
-    const count = opened.get(opener) ?? 0;
-    if (opener !== ch || (count > 0 && /['"`]/.test(ch))) {
-      opened.set(opener, Math.max(0, count - 1));
-    } else if (!/['"]/.test(ch) || !afterWord) {
-      opened.set(opener, count + 1);
+/** What is still open at a point in the text: how many `[` and `<`, whether a `"`
+ *  or `'` is (1), and the length of an open backtick run. A closing character that
+ *  could belong to a URL or to the text around it is left to the text when its
+ *  opener is open where the URL starts. */
+type Opened = Record<"[" | "<" | '"' | "'" | "`", number>;
+
+/** Update `opened` for the text `token[from, to)`. A URL follows it unless `to` is
+ *  the end of the token. */
+function trackOpened(token: string, from: number, to: number, opened: Opened): void {
+  for (const { 0: mark, index } of token.slice(from, to).matchAll(/`+|[[\]<>'"]/g)) {
+    const before = token[from + index - 1] ?? "";
+    const after = token[from + index + 1] ?? ""; // "" where whitespace or the end follows
+    if (mark === "[" || (mark === "<" && after !== "")) {
+      opened[mark]++;
+    } else if (mark === "]") {
+      opened["["] = Math.max(0, opened["["] - 1);
+    } else if (mark === ">") {
+      opened["<"] = Math.max(0, opened["<"] - 1);
+    } else if (mark[0] === "`") {
+      // As in a code span, only a run of the same length closes.
+      opened["`"] = opened["`"] === 0 ? mark.length : opened["`"] === mark.length ? 0 : opened["`"];
+    } else if (mark === '"' || mark === "'") {
+      const beforeUrl = from + index + 1 === to && to < token.length;
+      const apostrophe = mark === "'" && WORD_CHAR.test(before);
+      if (beforeUrl) {
+        opened[mark] = 1;
+      } else if (opened[mark] > 0) {
+        opened[mark] = apostrophe && WORD_CHAR.test(after) ? 1 : 0;
+      } else {
+        opened[mark] = after !== "" && !apostrophe ? 1 : 0;
+      }
     }
   }
 }
 
 /** The end of the raw URL whose scheme and host are `token[start, headEnd)`, as in
  *  GFM: up to whitespace or `<`, without trailing punctuation, an unmatched `)` or a
- *  character reference. A closing character also ends it when its opener is open in
- *  `opened`. Linear in the URL, not the token: a token can hold many URLs. */
-function rawUrlEnd(
-  token: string,
-  start: number,
-  headEnd: number,
-  opened: ReadonlyMap<string, number>
-): number {
-  const closes = (ch: string): boolean => (opened.get(OPENER_OF[ch] ?? ch) ?? 0) > 0;
+ *  character reference. The closer of a mark in `opened` also ends it, but a `'`,
+ *  which URLs do contain, only as its last character. Linear in the URL, not the
+ *  token: a token can hold many URLs. */
+function rawUrlEnd(token: string, start: number, headEnd: number, opened: Opened): number {
   let end = headEnd;
   let brackets = 0; // `[` still open inside the URL
   let unmatched = 0; // `)` minus `(` inside the URL
@@ -384,8 +395,19 @@ function rawUrlEnd(
       const ch = token[end];
       if (ch === "]" && brackets > 0) {
         brackets--;
-      } else if (/[\]>`]/.test(ch) && closes(ch)) {
+      } else if (
+        (ch === "]" && opened["["] > 0) ||
+        (ch === ">" && opened["<"] > 0) ||
+        (ch === '"' && opened[ch] > 0)
+      ) {
         break;
+      } else if (ch === "`") {
+        BACKTICKS.lastIndex = end;
+        const run = BACKTICKS.exec(token)?.[0].length ?? 1;
+        if (run === opened[ch]) {
+          break;
+        }
+        end += run - 1;
       }
       brackets += ch === "[" ? 1 : 0;
       unmatched += ch === ")" ? 1 : ch === "(" ? -1 : 0;
@@ -393,7 +415,7 @@ function rawUrlEnd(
   }
   for (;;) {
     const last = token[end - 1];
-    if (/[?!.,:*_~]/.test(last) || (/['"]/.test(last) && closes(last))) {
+    if (/[?!.,:*_~]/.test(last) || (last === "'" && opened[last] > 0)) {
       end--;
     } else if (last === ")" && unmatched > 0) {
       unmatched--;
@@ -440,7 +462,7 @@ function urlSource(url: string): string {
  *  In a table cell a `|` needs its backslash even inside a URL: GFM removes that
  *  backslash before it parses the cell's inline content. */
 function escapeKeepingUrls(text: string, inCell: boolean): string {
-  const opened = new Map<string, number>(); // brackets and quotes open so far
+  const opened: Opened = { "[": 0, "<": 0, '"': 0, "'": 0, "`": 0 };
   return text.replace(/\S+/g, (token) => {
     if (escapeText(token) === token && !/['">]/.test(token)) {
       return token;
@@ -449,7 +471,7 @@ function escapeKeepingUrls(text: string, inCell: boolean): string {
     const out: string[] = [];
     let from = 0;
     const addText = (to: number): void => {
-      trackOpeners(token, from, to, opened);
+      trackOpened(token, from, to, opened);
       out.push(escapeText(token.slice(from, to)));
       from = to;
     };

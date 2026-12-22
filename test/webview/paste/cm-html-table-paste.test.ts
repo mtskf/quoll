@@ -218,6 +218,15 @@ describe("htmlTableToGfm — raw URLs", () => {
     ["brackets closed before it", "[note] https://e.test/?q=a]b", "https://e.test/?q=a]b"],
     ["code closed before it", "`x` https://e.test/a`b", "https://e.test/a`b"],
     ["a quotation around the sentence", "'see it's https://e.test/a_b'", "https://e.test/a_b"],
+    ["double backticks around it", "``https://e.test/a_b``", "https://e.test/a_b"],
+    ["triple backticks around it", "```https://e.test/a_b```", "https://e.test/a_b"],
+    ["a backtick inside double backticks", "``https://e.test/a`b``", "https://e.test/a`b"],
+    ["three backticks inside double ones", "``https://e.test/a```b``", "https://e.test/a```b"],
+    ["double quotes right after a letter", '参照"https://e.test/a_b"', "https://e.test/a_b"],
+    ["single quotes right after a letter", "参照'https://e.test/a_b'", "https://e.test/a_b"],
+    ["text right after its double quotes", '"https://e.test/a_b"を参照', "https://e.test/a_b"],
+    ["an inch mark before it", '5" https://e.test/?q=a_b"', 'https://e.test/?q=a_b"'],
+    ["a less-than sign before it", "1 < 2 https://e.test/?q=a_b>c", "https://e.test/?q=a_b>c"],
     ["a trailing &#X reference", "https://e.test/a_b&#X41;", "https://e.test/a_b&#X41;"],
     ["another www. address inside it", "https://www.e.test/a\\b", "https://www.e.test/a\\b"],
     ["surrounding prose", "see https://e.test/a_b, ok", "https://e.test/a_b"],
@@ -306,6 +315,7 @@ describe("htmlTableToGfm — raw URLs", () => {
     ["open brackets", "https://a/_", "["],
     ["closing parentheses", "https://a/_", ")"],
     ["quotes", "'https://a/_", "'"],
+    ["backticks", `${"`".repeat(9)}https://a/_`, "a`"],
     ["character references", "https://a/_", "&a;"],
   ])("converts a long run of %s in linear time", (_name, prefix, unit) => {
     const text = (prefix + unit.repeat(500_000 / unit.length)).replace(/&/g, "&amp;");
