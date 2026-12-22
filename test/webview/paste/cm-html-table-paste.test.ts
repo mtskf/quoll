@@ -5,6 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { gfmParser } from "../../../src/markdown/gfm-parser.js";
 import { decodeMarkdownDestination } from "../../../src/markdown/url-decode.js";
+import { MAX_HREF_LENGTH } from "../../../src/shared/protocol.js";
 import { createClipboardPaste } from "../../../src/webview/cm/paste/clipboard-paste.js";
 
 import { decideTablePaste } from "../../../src/webview/cm/paste/html-table-paste.js";
@@ -268,6 +269,24 @@ describe("htmlTableToGfm — raw URLs", () => {
     expect(links[0].textContent).toBe(text);
     expect(links[0].getAttribute("href")).toBe(target);
   });
+
+  it.each([
+    ["_b", 1],
+    ["_b", 0],
+    ["&copy;", 1],
+    ["&copy;", 0],
+  ])(
+    "links a URL ending in %s only up to the length the widget accepts (over by %i)",
+    (end, over) => {
+      const start = "https://e.test/";
+      const text = `${start + "a".repeat(MAX_HREF_LENGTH + over - start.length - end.length - 1) + end}z`;
+      const cell = pasteText(text).cell.split("\n")[0].slice(2, -" | c |".length);
+      const host = document.createElement("div");
+      host.append(...renderCellInline(cell));
+      expect(host.textContent).toBe(text);
+      expect(host.querySelectorAll("a")).toHaveLength(over ? 0 : 1);
+    }
+  );
 
   it("keeps marks literal in the label of a URL that needs an encoded destination", () => {
     const { cell, caption } = pasteText("https://e.test/a^b^~c~:x:*d*&copy;=2");

@@ -25,6 +25,7 @@
 //    to http(s), so no unsafe scheme can become one.
 
 import { encodeMarkdownDestination } from "../../../markdown/url-decode.js";
+import { MAX_HREF_LENGTH } from "../../../shared/protocol.js";
 
 // Bound conversion cost against a hostile / pathological clipboard. A breach of
 // any cap degrades to `null` (normal paste, itself bounded by the edit layer's
@@ -438,13 +439,18 @@ function rawUrlEnd(token: string, start: number, headEnd: number, opened: Opened
  *  One with a `>`, a `\` or text shaped like a character reference, or without a
  *  scheme (`www.`), is written `[url](destination)`. That label also escapes `:`,
  *  `.` and `@`, because a raw URL found inside it would swallow the other
- *  backslashes, and `^`, Quoll's superscript mark. */
+ *  backslashes, and `^`, Quoll's superscript mark.
+ *
+ *  A URL over the length Quoll opens stays text: the cell renderer would refuse the
+ *  link and show its source. */
 function urlSource(url: string): string {
+  const target = /^www\./i.test(url) ? `http://${url}` : url;
+  if (target.length > MAX_HREF_LENGTH) {
+    return escapeText(url);
+  }
   // Strip the brackets encodeMarkdownDestination puts around parentheses: `<…>` has
   // its own here, and the cell renderer does not read `(<…>)`.
-  const destination = encodeMarkdownDestination(
-    /^www\./i.test(url) ? `http://${url}` : url
-  ).replace(/^<|>$/g, "");
+  const destination = encodeMarkdownDestination(target).replace(/^<|>$/g, "");
   if (destination === url) {
     return `<${url}>`;
   }
