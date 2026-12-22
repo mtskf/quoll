@@ -344,20 +344,38 @@ function isWwwHost(head: string): boolean {
 }
 
 // Closing characters that can belong to a URL or to the text around it. One is left
-// to the text when its opener came before the URL.
-const OPENER_OF: Record<string, string> = { "]": "[", ">": "<", "`": "`" };
-const OPENERS = /[[<`'"]/g;
+// to the text when its opener is still open where the URL starts.
+const OPENER_OF: Record<string, string> = { "]": "[", ">": "<" };
+
+/** Record in `opened` which brackets and quotes `token[from, to)` leaves open. */
+function trackOpeners(token: string, from: number, to: number, opened: Map<string, number>): void {
+  for (const { 0: ch, index } of token.slice(from, to).matchAll(/[[\]<>`'"]/g)) {
+    const at = from + index;
+    const afterWord = /[\p{L}\p{N}]/u.test(token[at - 1] ?? "");
+    if (/['"]/.test(ch) && afterWord && /[\p{L}\p{N}]/u.test(token[at + 1] ?? "")) {
+      continue; // an apostrophe inside a word
+    }
+    const opener = OPENER_OF[ch] ?? ch;
+    const count = opened.get(opener) ?? 0;
+    if (opener !== ch || (count > 0 && /['"`]/.test(ch))) {
+      opened.set(opener, Math.max(0, count - 1));
+    } else if (!/['"]/.test(ch) || !afterWord) {
+      opened.set(opener, count + 1);
+    }
+  }
+}
 
 /** The end of the raw URL whose scheme and host are `token[start, headEnd)`, as in
  *  GFM: up to whitespace or `<`, without trailing punctuation, an unmatched `)` or a
- *  character reference. A closing character also ends it when its opener is in
+ *  character reference. A closing character also ends it when its opener is open in
  *  `opened`. Linear in the URL, not the token: a token can hold many URLs. */
 function rawUrlEnd(
   token: string,
   start: number,
   headEnd: number,
-  opened: ReadonlySet<string>
+  opened: ReadonlyMap<string, number>
 ): number {
+  const closes = (ch: string): boolean => (opened.get(OPENER_OF[ch] ?? ch) ?? 0) > 0;
   let end = headEnd;
   let brackets = 0; // `[` still open inside the URL
   let unmatched = 0; // `)` minus `(` inside the URL
@@ -366,7 +384,7 @@ function rawUrlEnd(
       const ch = token[end];
       if (ch === "]" && brackets > 0) {
         brackets--;
-      } else if (ch in OPENER_OF && opened.has(OPENER_OF[ch])) {
+      } else if (/[\]>`]/.test(ch) && closes(ch)) {
         break;
       }
       brackets += ch === "[" ? 1 : 0;
@@ -375,14 +393,14 @@ function rawUrlEnd(
   }
   for (;;) {
     const last = token[end - 1];
-    if (/[?!.,:*_~]/.test(last) || (/['"]/.test(last) && opened.has(last))) {
+    if (/[?!.,:*_~]/.test(last) || (/['"]/.test(last) && closes(last))) {
       end--;
     } else if (last === ")" && unmatched > 0) {
       unmatched--;
       end--;
     } else if (last === ";") {
       const amp = start + token.slice(start, end).lastIndexOf("&");
-      if (amp < start || !/^&(?:#\d+|#x[a-f\d]+|\w+);$/i.test(token.slice(amp, end))) {
+      if (amp < start || !/^&(?:#\d+|#x[a-f\d]+|\w+);$/.test(token.slice(amp, end))) {
         return end;
       }
       end = amp;
@@ -397,7 +415,8 @@ function rawUrlEnd(
  *  `<url>` shows its own destination, so it fits only a URL that needs no encoding.
  *  One with a `>`, a `\` or text shaped like a character reference, or without a
  *  scheme (`www.`), is written `[url](destination)`. That label also escapes `:`,
- *  `.` and `@`: a raw URL found inside it would swallow the other backslashes. */
+ *  `.` and `@`, because a raw URL found inside it would swallow the other
+ *  backslashes, and `^`, Quoll's superscript mark. */
 function urlSource(url: string): string {
   // Strip the brackets encodeMarkdownDestination puts around parentheses: `<…>` has
   // its own here, and the cell renderer does not read `(<…>)`.
@@ -407,7 +426,7 @@ function urlSource(url: string): string {
   if (destination === url) {
     return `<${url}>`;
   }
-  const label = escapeText(url).replace(/[:.@]/g, "\\$&");
+  const label = escapeText(url).replace(/[:.@^]/g, "\\$&");
   return `[${label}](${destination.replace(/\(/g, "&#40;").replace(/\)/g, "&#41;")})`;
 }
 
@@ -421,7 +440,7 @@ function urlSource(url: string): string {
  *  In a table cell a `|` needs its backslash even inside a URL: GFM removes that
  *  backslash before it parses the cell's inline content. */
 function escapeKeepingUrls(text: string, inCell: boolean): string {
-  const opened = new Set<string>(); // OPENERS seen so far outside URLs
+  const opened = new Map<string, number>(); // brackets and quotes open so far
   return text.replace(/\S+/g, (token) => {
     if (escapeText(token) === token && !/['">]/.test(token)) {
       return token;
@@ -430,11 +449,8 @@ function escapeKeepingUrls(text: string, inCell: boolean): string {
     const out: string[] = [];
     let from = 0;
     const addText = (to: number): void => {
-      const piece = token.slice(from, to);
-      for (const opener of piece.match(OPENERS) ?? []) {
-        opened.add(opener);
-      }
-      out.push(escapeText(piece));
+      trackOpeners(token, from, to, opened);
+      out.push(escapeText(token.slice(from, to)));
       from = to;
     };
     RAW_URL_HEAD.lastIndex = 0;

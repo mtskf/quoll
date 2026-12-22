@@ -213,6 +213,12 @@ describe("htmlTableToGfm — raw URLs", () => {
     ["quotes around it", "'https://e.test/a_b'", "https://e.test/a_b"],
     ["an exclamation mark before it", "!https://e.test/a\\b", "https://e.test/a\\b"],
     ["brackets opened earlier", "[see https://e.test/a_b]", "https://e.test/a_b"],
+    ["an apostrophe in an earlier word", "don't https://e.test/?q=a_b'", "https://e.test/?q=a_b'"],
+    ["a quotation before it", "'x' https://e.test/?q=a_b'", "https://e.test/?q=a_b'"],
+    ["brackets closed before it", "[note] https://e.test/?q=a]b", "https://e.test/?q=a]b"],
+    ["code closed before it", "`x` https://e.test/a`b", "https://e.test/a`b"],
+    ["a quotation around the sentence", "'see it's https://e.test/a_b'", "https://e.test/a_b"],
+    ["a trailing &#X reference", "https://e.test/a_b&#X41;", "https://e.test/a_b&#X41;"],
     ["another www. address inside it", "https://www.e.test/a\\b", "https://www.e.test/a\\b"],
     ["surrounding prose", "see https://e.test/a_b, ok", "https://e.test/a_b"],
     ["parentheses around it", "(https://e.test/a_b).", "https://e.test/a_b"],
@@ -252,6 +258,18 @@ describe("htmlTableToGfm — raw URLs", () => {
     expect(links).toHaveLength(1);
     expect(links[0].textContent).toBe(text);
     expect(links[0].getAttribute("href")).toBe(target);
+  });
+
+  it("keeps marks literal in the label of a URL that needs an encoded destination", () => {
+    const { cell, caption } = pasteText("https://e.test/a^b^~c~:x:*d*&copy;=2");
+    const nodes = new Set<string>();
+    for (const md of [cell, caption]) {
+      gfmParser.parse(md).iterate({ enter: (node) => void nodes.add(node.name) });
+    }
+    expect(nodes).toContain("Link");
+    for (const name of ["Superscript", "Subscript", "Emoji", "Emphasis"]) {
+      expect(nodes).not.toContain(name);
+    }
   });
 
   it.each([
