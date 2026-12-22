@@ -169,7 +169,7 @@ export function findTaskMarkerOnLine(state: EditorState, pos: number): number | 
  *  dead view) — so the chord passes through as a no-op on ordinary lines, same
  *  posture as the lint-fix / code-ref caret commands.
  *
- *  Uses the MAIN selection head only: a multi-range selection toggles the
+ *  Uses the MAIN selection's head line only: a multi-range selection toggles the
  *  primary caret's line, matching the single-target mouse/widget path (KISS —
  *  multi-caret checkbox toggling is not a stated requirement). This command is
  *  the keyboard path that the Tab-unreachable inline `Decoration.replace` widget
@@ -178,7 +178,12 @@ export function findTaskMarkerOnLine(state: EditorState, pos: number): number | 
  *  and this toggles that source through the normal edit-sync pipeline. */
 // Exported for tests.
 export const toggleTaskCheckboxAtCaret: Command = (view) => {
-  const markerFrom = findTaskMarkerOnLine(view.state, view.state.selection.main.head);
+  const { empty, head, to } = view.state.selection.main;
+  // Ranges are half-open: a non-empty one that ends at a line's start did not
+  // select that line (a whole-line selection takes the trailing newline), so
+  // look up its last selected position. Same rule as the lint-fix command.
+  const pos = !empty && head === to ? head - 1 : head;
+  const markerFrom = findTaskMarkerOnLine(view.state, pos);
   if (markerFrom === null) {
     return false;
   }

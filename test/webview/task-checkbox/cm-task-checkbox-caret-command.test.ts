@@ -155,6 +155,35 @@ describe("toggleTaskCheckboxAtCaret", () => {
     }
   });
 
+  // Selecting a whole line takes its trailing newline, so one end of the range
+  // sits at the start of the NEXT line, which the user did not select.
+  it.each([
+    { direction: "forward", anchor: 0, head: 10 },
+    { direction: "backward", anchor: 10, head: 0 },
+  ])("toggles only the selected line for a $direction whole-line selection", (range) => {
+    const doc = "- [ ] one\n- [ ] two";
+    expect(doc.indexOf("- [ ] two")).toBe(10);
+    const view = mountView(doc, 0);
+    try {
+      view.dispatch({ selection: EditorSelection.single(range.anchor, range.head) });
+      expect(toggleTaskCheckboxAtCaret(view)).toBe(true);
+      expect(view.state.doc.toString()).toBe("- [x] one\n- [ ] two");
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it("toggles the line an EMPTY caret sits on when it is at that line's very start", () => {
+    const doc = "- [ ] one\n- [ ] two";
+    const view = mountView(doc, doc.indexOf("- [ ] two"));
+    try {
+      expect(toggleTaskCheckboxAtCaret(view)).toBe(true);
+      expect(view.state.doc.toString()).toBe("- [ ] one\n- [x] two");
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("returns false and does not mutate on a non-task line", () => {
     const view = mountView("plain text", 3);
     try {
