@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EndOfLine, type TextDocument } from "vscode";
 
 import {
   buildDocumentMessageFromDocument,
   canonicalDocumentText,
+  canonicalizeText,
   documentEolOf,
 } from "../../../src/extension/session/document-canonical.js";
 import { decideEdit } from "../../../src/extension/session/edit-decision.js";
@@ -117,5 +118,62 @@ describe("documentEolOf / buildDocumentMessageFromDocument eol", () => {
       "\r\n"
     );
     expect(buildDocumentMessageFromDocument(fakeDoc(EndOfLine.LF, "a"), metadata).eol).toBe("\n");
+  });
+});
+
+// PERF-03: `canonicalizeText` returns its input untouched when the target is LF
+// and the input holds no `\r` (the fold would be the identity). The output must
+// equal the pre-fast-path implementation for every input and BOTH targets — a
+// fast path keyed on the INPUT alone would leave an LF input un-converted for a
+// CRLF document — and the fold must not run on the LF/LF path.
+describe("canonicalizeText — LF fast path", () => {
+  /** The implementation before the fast path, verbatim: the oracle. */
+  const oracle = (text: string, eol: EndOfLine): string =>
+    text.replace(/\r\n|\r|\n/g, eol === EndOfLine.CRLF ? "\r\n" : "\n");
+
+  // mulberry32: deterministic seeded PRNG (no Math.random; reproducible CI).
+  const rng = (seed: number) => () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const TOKENS = ["a", "b", " ", "\n", "\r\n", "\r"];
+
+  it("matches the pre-fast-path implementation on LF / CRLF / lone CR / mixed text, both targets", () => {
+    const r = rng(0xe01);
+    let lfOnly = 0;
+    for (let i = 0; i < 5000; i++) {
+      const len = Math.floor(r() * 12);
+      let text = "";
+      for (let j = 0; j < len; j++) {
+        // Half the samples draw from LF-only tokens, so the fast path is hit often.
+        const pool = i % 2 === 0 ? TOKENS.slice(0, 4) : TOKENS;
+        text += pool[Math.floor(r() * pool.length)];
+      }
+      if (!text.includes("\r")) {
+        lfOnly++;
+      }
+      for (const eol of [EndOfLine.LF, EndOfLine.CRLF]) {
+        expect(canonicalizeText(text, eol), JSON.stringify([text, eol])).toBe(oracle(text, eol));
+      }
+    }
+    expect(lfOnly).toBeGreaterThan(2000);
+    expect(lfOnly).toBeLessThan(5000);
+  });
+
+  it("does not run the EOL fold for LF text under an LF target", () => {
+    const replace = vi.spyOn(String.prototype, "replace");
+    try {
+      expect(canonicalizeText("a\nb\nc\n", EndOfLine.LF)).toBe("a\nb\nc\n");
+      expect(canonicalDocumentText(fakeDoc(EndOfLine.LF, "a\nb"))).toBe("a\nb");
+      expect(replace).not.toHaveBeenCalled();
+      // Control: a CRLF target still folds LF text — the spy can see the fold.
+      expect(canonicalizeText("a\nb", EndOfLine.CRLF)).toBe("a\r\nb");
+      expect(replace).toHaveBeenCalled();
+    } finally {
+      replace.mockRestore();
+    }
   });
 });

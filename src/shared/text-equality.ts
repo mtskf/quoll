@@ -26,9 +26,18 @@
  *  `document.eol` while the webview serialises with whatever EOL its
  *  `quollDocumentEol` facet holds (src/webview/cm/seed.ts). The `a === b` fast
  *  path runs first: byte-identical is the common case and stays allocation-free,
- *  and the normalise is paid only when the strings already differ. Whitespace
- *  other than line endings is NOT normalised — a trailing space is a real
- *  difference. */
+ *  and the normalise is paid only when the strings already differ. Then, when
+ *  neither side holds a CR, the normalise is the identity, so the strings are
+ *  already known to differ (PERF-03: the fold allocates a full copy per operand
+ *  even when it changes nothing, and an LF document asks this on every flush).
+ *  Whitespace other than line endings is NOT normalised — a trailing space is a
+ *  real difference. */
 export function sameTextIgnoringEol(a: string, b: string): boolean {
-  return a === b || a.replace(/\r\n|\r|\n/g, "\n") === b.replace(/\r\n|\r|\n/g, "\n");
+  if (a === b) {
+    return true;
+  }
+  if (!a.includes("\r") && !b.includes("\r")) {
+    return false;
+  }
+  return a.replace(/\r\n|\r|\n/g, "\n") === b.replace(/\r\n|\r|\n/g, "\n");
 }

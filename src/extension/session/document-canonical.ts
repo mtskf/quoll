@@ -26,9 +26,17 @@ type DocumentMessageMetadata = Omit<BuildDocumentMessageInput, "content" | "eol"
  *  `canonicalDocumentText`, exposed so a caller that ALREADY holds the raw
  *  bytes (e.g. the settlement pre-apply snapshot — a literal `getText()` read
  *  captured before applyEdit) can canonicalise them for a like-for-like compare
- *  against a canonical settlement read WITHOUT a second `getText()`. */
+ *  against a canonical settlement read WITHOUT a second `getText()`.
+ *  LF target + no CR in the text: the fold is the identity, so the text is
+ *  returned as is (PERF-03: the regex still walks and copies the whole string,
+ *  several times per flush). The CR test alone is not enough — under a CRLF
+ *  target an LF-only text must still be converted. */
 export function canonicalizeText(text: string, eol: EndOfLine): string {
-  return text.replace(/\r\n|\r|\n/g, documentEolOf(eol));
+  const separator = documentEolOf(eol);
+  if (separator === "\n" && !text.includes("\r")) {
+    return text;
+  }
+  return text.replace(/\r\n|\r|\n/g, separator);
 }
 
 /** The single `EndOfLine` → wire separator mapping. `canonicalizeText` uses it
