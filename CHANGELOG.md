@@ -11,7 +11,7 @@ All notable changes to Quoll are documented here.
 
 ### Changed
 
-- Typing inside list items, headings and quotes in long documents is faster. In a development benchmark on a 98 KB file, the median editor update per keystroke dropped from about 4.4 ms to 0.15 ms.
+- Typing inside list items, headings and quotes in long documents is faster.
 - The word and character count in the status bar now updates after you pause typing, which avoids recounting a long document on every edit.
 
 ## 0.1.102 — 2026-12-17
