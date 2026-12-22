@@ -51,13 +51,14 @@ jobs:
       # Reachability gate — the FIRST thing after checkout so nothing else runs
       # for an off-main tag. Branch protection does NOT cover tag refs, so a `v*`
       # tag pushed onto an unreviewed feature/WIP commit (with a bumped
-      # package.json) would otherwise publish that code LIVE to the Marketplace +
-      # Open VSX. Require the tagged commit ($GITHUB_SHA — a tag push points it at
-      # the tagged commit) to be reachable from origin/main, the only history that
-      # passes review, before ANY build or publish step. The default checkout is
-      # shallow (depth 1), so deepen main first. The explicit destination refspec
-      # writes refs/remotes/origin/main regardless of origin's configured fetch
-      # refspec, including the default wildcard from checkout's `git remote add`.
+      # package.json) would otherwise be one approval away from publishing that code
+      # LIVE to the Marketplace + Open VSX. Require the tagged commit ($GITHUB_SHA —
+      # a tag push points it at the tagged commit) to be reachable from
+      # origin/main, the only history that passes review, before ANY build or
+      # publish step. The default checkout is shallow (depth 1), so
+      # deepen main first. The explicit destination refspec writes
+      # refs/remotes/origin/main regardless of origin's configured fetch refspec,
+      # including the default wildcard from checkout's `git remote add`.
       # --unshallow gives merge-base main's full
       # ancestry to walk; the `|| fetch` fallback covers the already-complete case
       # (where --unshallow errors). If the fallback fetch fails too, `bash -e`
@@ -186,8 +187,9 @@ jobs:
       # allowlist (mirrors .vscodeignore) and fails the publish if
       # any internal file (docs/, .github/, .claude/, raw *.ts,
       # *.map, lockfiles, .env*, coverage, test fixtures) slipped
-      # into the bundle. Tag pushes go live to Marketplace + Open
-      # VSX — this is the last content gate before attest + publish.
+      # into the bundle. An approved tag push goes live to
+      # Marketplace + Open VSX — this is the last content gate before the
+      # approval, attest and publish.
       - name: Audit .vsix contents
         run: node scripts/audit-vsix.mjs extension.vsix
 
