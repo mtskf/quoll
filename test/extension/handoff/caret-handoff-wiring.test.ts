@@ -684,7 +684,7 @@ describe("caret-handoff wiring: debounced count refresh", () => {
   });
 
   function setup(opts: { active: boolean }) {
-    const doc = { version: 1, text: "one\n", getTextCalls: 0 };
+    const doc = { version: 1, text: "one\n", getTextCalls: 0, getTextThrows: false };
     const document = {
       uri: { toString: () => DOC_URI },
       eol: 1,
@@ -694,6 +694,9 @@ describe("caret-handoff wiring: debounced count refresh", () => {
       },
       getText: (): string => {
         doc.getTextCalls++;
+        if (doc.getTextThrows) {
+          throw new Error("getText failed");
+        }
         return doc.text;
       },
       lineCount: 1,
@@ -800,6 +803,54 @@ describe("caret-handoff wiring: debounced count refresh", () => {
     flush("a b c\n");
     const callsBeforeDispose = doc.getTextCalls;
     wiring.dispose();
+    vi.advanceTimersByTime(5000);
+    expect(doc.getTextCalls).toBe(callsBeforeDispose);
+  });
+
+  it("the active edge clears the pending timer itself, not only via the fire-time version check", () => {
+    const { flush, setActive } = setup({ active: false });
+    flush("a b c\n");
+    expect(vi.getTimerCount()).toBe(1);
+    setActive(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a pending scan does not fire once the panel is disposed, even if wiring.dispose() never ran", () => {
+    // The panel sets its disposed flag before its disposables loop, and a
+    // throwing earlier disposable can skip caretWiring.dispose(): the fire-time
+    // isDisposed() check is then the only stop.
+    const { slots, doc, flush, markDisposed } = setup({ active: true });
+    flush("a b c\n");
+    const callsBeforeDispose = doc.getTextCalls;
+    markDisposed();
+    vi.advanceTimersByTime(5000);
+    expect(doc.getTextCalls).toBe(callsBeforeDispose);
+    expect(slots.count.text).toBe("1 word · 4 chars · 1 min read");
+  });
+
+  it("a throw from the deferred scan is contained and logged, not thrown from the timer", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { doc, flush } = setup({ active: true });
+    flush("a b c\n");
+    doc.getTextThrows = true;
+    expect(() => vi.advanceTimersByTime(500)).not.toThrow();
+    expect(errors).toHaveBeenCalledWith(
+      "[quoll] status bar: the debounced count refresh failed",
+      expect.any(Error)
+    );
+  });
+
+  it("dispose cancels the pending scan even when a status-bar slot throws on dispose", () => {
+    const { wiring, slots, doc, flush } = setup({ active: true });
+    // This wiring's dispose throws, so keep afterEach from calling it again.
+    created.splice(created.indexOf(wiring), 1);
+    slots.caret.dispose = (): void => {
+      throw new Error("slot dispose failed");
+    };
+    flush("a b c\n");
+    const callsBeforeDispose = doc.getTextCalls;
+    expect(() => wiring.dispose()).toThrow("slot dispose failed");
+    expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(5000);
     expect(doc.getTextCalls).toBe(callsBeforeDispose);
   });
