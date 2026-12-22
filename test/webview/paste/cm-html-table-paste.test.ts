@@ -297,17 +297,18 @@ describe("htmlTableToGfm — raw URLs", () => {
     expect(pasteText("xhttps://e.test/a_b").cell).toContain("| xhttps://e.test/a\\_b |");
   });
 
+  // The first four hold many URLs in one token; the others, one long URL.
   it.each([
-    ["URLs", "https://a/]"],
-    ["URLs with a semicolon", "https://a/;]"],
-    ["URLs written with a label", "!www.a.b/c]"],
-    ["quoted URLs", "'https://a/_'"],
-    ["www. addresses", "_www.a.b/"],
-    ["open brackets", "https://a/["],
-    ["closing parentheses", ")"],
-    ["character references", "&a;"],
-  ])("converts a long run of %s in linear time", (_name, unit) => {
-    const text = `[https://e.test/_${unit.repeat(500_000 / unit.length)}`;
+    ["URLs", "", "[https://a/]"],
+    ["URLs with a semicolon", "", "[https://a/;]"],
+    ["URLs written with a label", "", "[!www.a.b/c]"],
+    ["www. addresses in code", "", "`www.a.b/`"],
+    ["open brackets", "https://a/_", "["],
+    ["closing parentheses", "https://a/_", ")"],
+    ["quotes", "'https://a/_", "'"],
+    ["character references", "https://a/_", "&a;"],
+  ])("converts a long run of %s in linear time", (_name, prefix, unit) => {
+    const text = prefix + unit.repeat(500_000 / unit.length);
     const start = performance.now();
     expect(pasteText(text).cell).not.toBe("");
     expect(performance.now() - start).toBeLessThan(2_000);
