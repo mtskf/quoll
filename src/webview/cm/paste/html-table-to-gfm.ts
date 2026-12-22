@@ -21,8 +21,8 @@
 //    Markdown link/image/code/emphasis. This is the
 //    primary safety property. The one live construct is a raw `http(s)://` /
 //    `www.` URL (or an email address), as when the same text is typed in. A URL
-//    that escaping would damage is written as `<url>` (escapeCell); only those
-//    http(s) forms are, so no unsafe scheme can become a link.
+//    that escaping would damage is written as an explicit link (urlSource), always
+//    to http(s), so no unsafe scheme can become one.
 
 import { encodeMarkdownDestination } from "../../../markdown/url-decode.js";
 
@@ -330,32 +330,59 @@ function escapeText(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/[`*_[\]<~|&=]/g, "\\$&");
 }
 
-// A raw URL, not preceded by an ASCII letter or digit. Whitespace, control
-// characters and angle brackets end it (`<url>` can hold none of them). So do a
-// backtick (a quoted URL) and a square bracket without a partner, so `[url](url)`
-// holds two URLs.
-const RAW_URL =
-  /(?<![a-z\d])(?:https?:\/\/|www\.)[\p{L}\p{N}](?:[^\s\p{Cc}<>`[\]]+|\[[^\s\p{Cc}<>`[\]]*\])*/giu;
+// The scheme and host of a raw URL. An `http(s)://` one must not follow an ASCII
+// letter or digit. A `www.` one must also not sit inside a path, another URL, an
+// email address or a longer name.
+const RAW_URL_HEAD =
+  /(?<![a-z\d])https?:\/\/[\p{L}\p{N}][\p{L}\p{M}\p{N}_.:@%-]*|www\.(?<![a-z\d/.:@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?/giu;
 
-/** The end of `url` without the trailing characters GFM leaves out of a raw URL:
- *  punctuation, a `)` without a partner, and a character reference. Linear in the
- *  number of characters: parentheses are counted once. */
-function rawUrlEnd(url: string): number {
-  let unmatched = 0; // `)` minus `(` in url[0, end)
-  for (const ch of url) {
-    unmatched += ch === ")" ? 1 : ch === "(" ? -1 : 0;
+/** GFM links a `www.` host only when at least two labels follow the `www.` and the
+ *  last two have no `_`. */
+function isWwwHost(head: string): boolean {
+  const labels = head.replace(/\.?(?::\d+)?$/, "").split(".");
+  return labels.length > 2 && labels.every(Boolean) && !/_/.test(labels.slice(-2).join());
+}
+
+// Closing characters that can belong to a URL or to the text around it. One is left
+// to the text when its opener came before the URL.
+const OPENER_OF: Record<string, string> = { "]": "[", ">": "<", "`": "`" };
+const OPENERS = /[[<`'"]/g;
+
+/** The end of the raw URL whose scheme and host are `token[start, headEnd)`, as in
+ *  GFM: up to whitespace or `<`, without trailing punctuation, an unmatched `)` or a
+ *  character reference. A closing character also ends it when its opener is in
+ *  `opened`. Linear: parentheses are counted once, not per trimmed character. */
+function rawUrlEnd(
+  token: string,
+  start: number,
+  headEnd: number,
+  opened: ReadonlySet<string>
+): number {
+  let end = headEnd;
+  let brackets = 0; // `[` still open inside the URL
+  let unmatched = 0; // `)` minus `(` inside the URL
+  if (/[/?#]/.test(token[end] ?? "")) {
+    for (; end < token.length && !/[<\p{Cc}]/u.test(token[end]); end++) {
+      const ch = token[end];
+      if (ch === "]" && brackets > 0) {
+        brackets--;
+      } else if (ch in OPENER_OF && opened.has(OPENER_OF[ch])) {
+        break;
+      }
+      brackets += ch === "[" ? 1 : 0;
+      unmatched += ch === ")" ? 1 : ch === "(" ? -1 : 0;
+    }
   }
-  let end = url.length;
   for (;;) {
-    const last = url[end - 1];
-    if (/[?!.,:*_~'"]/.test(last)) {
+    const last = token[end - 1];
+    if (/[?!.,:*_~]/.test(last) || (/['"]/.test(last) && opened.has(last))) {
       end--;
     } else if (last === ")" && unmatched > 0) {
       unmatched--;
       end--;
     } else if (last === ";") {
-      const amp = url.lastIndexOf("&", end - 1);
-      if (amp === -1 || !/^&(?:#\d+|#x[a-f\d]+|\w+);$/i.test(url.slice(amp, end))) {
+      const amp = token.lastIndexOf("&", end - 1);
+      if (amp < start || !/^&(?:#\d+|#x[a-f\d]+|\w+);$/i.test(token.slice(amp, end))) {
         return end;
       }
       end = amp;
@@ -365,41 +392,68 @@ function rawUrlEnd(url: string): number {
   }
 }
 
+/** Write a raw URL as a link that shows `url` and leads where GFM would lead it.
+ *
+ *  `<url>` shows its own destination, so it fits only a URL that needs no encoding.
+ *  One with a `>`, a `\` or text shaped like a character reference, or without a
+ *  scheme (`www.`), is written `[url](destination)`. That label also escapes `:`,
+ *  `.` and `@`: a raw URL found inside it would swallow the other backslashes. */
+function urlSource(url: string): string {
+  // Strip the brackets encodeMarkdownDestination puts around parentheses: `<…>` has
+  // its own here, and the cell renderer does not read `(<…>)`.
+  const destination = encodeMarkdownDestination(
+    /^www\./i.test(url) ? `http://${url}` : url
+  ).replace(/^<|>$/g, "");
+  if (destination === url) {
+    return `<${url}>`;
+  }
+  const label = escapeText(url).replace(/[:.@]/g, "\\$&");
+  return `[${label}](${destination.replace(/\(/g, "&#40;").replace(/\)/g, "&#41;")})`;
+}
+
 /** Escape text so it renders literally, keeping the target of every raw URL in it.
  *
  *  A backslash inside a raw URL is part of the URL, not an escape, and so is one
- *  right AFTER it (`https://e.test/a\*\*`). So each whitespace-delimited token that
- *  needs an escape has its URLs written as `<url>`, where Markdown marks are inert.
- *  `>` counts too: unescaped, it would join a bare URL. A token that needs none
- *  stays as it is.
+ *  right AFTER it (`https://e.test/a\*\*`). So in each whitespace-delimited token that
+ *  needs an escape, or holds a quote or `>` that would join a bare URL, the URLs are
+ *  written by urlSource. Any other token stays as it is.
  *
- *  Inside `<url>`, encodeMarkdownDestination writes the characters that would
- *  change the target as references. A `www.` URL gets the `http://` that GFM links
- *  it to, because `<…>` needs a scheme. */
-function escapeKeepingUrls(text: string, encodeUrl: (url: string) => string): string {
+ *  In a table cell a `|` needs its backslash even inside a URL: GFM removes that
+ *  backslash before it parses the cell's inline content. */
+function escapeKeepingUrls(text: string, inCell: boolean): string {
+  const opened = new Set<string>(); // OPENERS seen so far outside URLs
   return text.replace(/\S+/g, (token) => {
-    const escaped = escapeText(token);
-    if (escaped === token && !token.includes(">")) {
+    if (escapeText(token) === token && !/['">]/.test(token)) {
       return token;
     }
     let out = "";
     let from = 0;
-    for (const match of token.matchAll(RAW_URL)) {
-      const url = match[0].slice(0, rawUrlEnd(match[0]));
-      const encoded = encodeUrl(/^www\./i.test(url) ? `http://${url}` : url);
-      out += escapeText(token.slice(from, match.index));
-      // encodeMarkdownDestination adds the angle brackets itself for parentheses.
-      out += encoded.startsWith("<") ? encoded : `<${encoded}>`;
-      from = match.index + url.length;
+    const addText = (to: number): void => {
+      const piece = token.slice(from, to);
+      for (const opener of piece.match(OPENERS) ?? []) {
+        opened.add(opener);
+      }
+      out += escapeText(piece);
+      from = to;
+    };
+    RAW_URL_HEAD.lastIndex = 0;
+    for (let head = RAW_URL_HEAD.exec(token); head; head = RAW_URL_HEAD.exec(token)) {
+      if (/^www/i.test(head[0]) && !isWwwHost(head[0])) {
+        continue;
+      }
+      addText(head.index);
+      from = rawUrlEnd(token, head.index, RAW_URL_HEAD.lastIndex, opened);
+      RAW_URL_HEAD.lastIndex = from;
+      const source = urlSource(token.slice(head.index, from));
+      // `!` before `[` would make an image.
+      if (source.startsWith("[") && out.endsWith("!")) {
+        out = `${out.slice(0, -1)}\\!`;
+      }
+      out += inCell ? source.replace(/(?<!\\)\|/g, "\\|") : source;
     }
-    return out + escapeText(token.slice(from));
+    addText(token.length);
+    return out;
   });
-}
-
-/** escapeKeepingUrls for a table cell, where a `|` needs its backslash even inside
- *  a URL: GFM removes that backslash before it parses the cell's inline content. */
-function escapeCell(text: string): string {
-  return escapeKeepingUrls(text, (url) => encodeMarkdownDestination(url).replaceAll("|", "\\|"));
 }
 
 function rowToLine(cells: readonly string[]): string {
@@ -442,7 +496,7 @@ export function tableElementToGfm(table: Element): string | null {
       }
       const cspan = clampSpan(cell.colSpan, MAX_COLSPAN);
       const rspan = clampSpan(cell.rowSpan, MAX_ROWSPAN);
-      const text = escapeCell(collectCellText(cell));
+      const text = escapeKeepingUrls(collectCellText(cell), true);
       for (let k = 0; k < cspan; k++) {
         out[col] = k === 0 ? text : "";
         // colspan WINS over any residual rowspan occupancy on this column
@@ -519,7 +573,7 @@ export function tableElementToGfm(table: Element): string | null {
   // like `# Q3` would render as a heading. All are valid CommonMark punctuation
   // escapes, so the caption still round-trips as literal text.
   const caption = captionEl
-    ? escapeKeepingUrls(collectCellText(captionEl), encodeMarkdownDestination)
+    ? escapeKeepingUrls(collectCellText(captionEl), false)
         .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
         .replace(/^([#>+-])/, "\\$1")
     : "";

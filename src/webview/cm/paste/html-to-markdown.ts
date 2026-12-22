@@ -26,9 +26,10 @@
 //    bare `http(s)://`/`www.` URL built only from those still autolinks. A URL
 //    that also carries an inline-active byte (`_`/`&`/`=` in a query string, say)
 //    has it escaped to stay literal — safety over fidelity (table cells keep such
-//    a URL, see escapeCell in html-table-to-gfm.ts): it may curtail the bare
-//    autolink but can never activate an unintended construct. Pasted text therefore never activates a construct that the same
-//    text typed by hand would not. NOTE this escaping is precisely what makes the
+//    a URL, see escapeKeepingUrls in html-table-to-gfm.ts): it may curtail the bare
+//    autolink but can never activate an unintended construct. Pasted text
+//    therefore never activates a construct that the same text typed by hand would
+//    not. NOTE this escaping is precisely what makes the
 //    conversion unusable for a syntax-free fragment — Markdown the user typed by
 //    hand would come back as `\- \[ \]`. When `emittedMarkdownSyntax === false`,
 //    the coordinator uses the clipboard's plain or URI-list text when available;

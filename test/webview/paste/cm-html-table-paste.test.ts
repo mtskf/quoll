@@ -5,12 +5,12 @@ import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { gfmParser } from "../../../src/markdown/gfm-parser.js";
 import { decodeMarkdownDestination } from "../../../src/markdown/url-decode.js";
-import { parseCellInline } from "../../../src/webview/cm/inline/inline-ir.js";
 import { createClipboardPaste } from "../../../src/webview/cm/paste/clipboard-paste.js";
 
 import { decideTablePaste } from "../../../src/webview/cm/paste/html-table-paste.js";
 import { htmlToMarkdown } from "../../../src/webview/cm/paste/html-to-markdown.js";
 import { htmlTableToGfm } from "../../../src/webview/cm/paste/index.js";
+import { renderCellInline } from "../../../src/webview/cm/table/cell-render.js";
 
 const IDSP = String.fromCharCode(0x3000);
 const NNBSP = String.fromCharCode(0x202f);
@@ -159,17 +159,18 @@ describe("htmlTableToGfm — cell escaping", () => {
   });
 });
 
-/** Every autolink target the Markdown parser reads from `md`. A backslash is a
+/** Every link target the Markdown parser reads from `md`. A backslash is a
  *  literal URL character in an autolink, so one that reached the URL stays in the
  *  result; decodeMarkdownDestination alone would undo it and hide the damage.
- *  Character references count only in the `<…>` form. */
+ *  Character references count only in the `<…>` and `[…](…)` forms. */
 function linkTargets(md: string): string[] {
   const targets: string[] = [];
   gfmParser.parse(md).iterate({
     enter: (node) => {
       if (node.name === "URL") {
         const url = md.slice(node.from, node.to);
-        const decodes = node.node.parent?.name === "Autolink" && !url.includes("\\");
+        const parent = node.node.parent?.name;
+        const decodes = (parent === "Autolink" || parent === "Link") && !url.includes("\\");
         targets.push(decodes ? decodeMarkdownDestination(url) : url);
       }
     },
@@ -198,6 +199,21 @@ describe("htmlTableToGfm — raw URLs", () => {
     ["a pipe", "https://e.test/a|b", "https://e.test/a|b"],
     ["a backslash", "https://e.test/a\\_b", "https://e.test/a\\_b"],
     ["balanced brackets", "https://e.test/(a_b)?x[]=1", "https://e.test/(a_b)?x[]=1"],
+    [
+      "nested brackets",
+      "https://e.test/?b=[[1,2],[3,4]]&z=1",
+      "https://e.test/?b=[[1,2],[3,4]]&z=1",
+    ],
+    ["an unmatched opening bracket", "https://e.test/?q=[abc", "https://e.test/?q=[abc"],
+    ["an unmatched closing bracket", "https://e.test/?q=a]b", "https://e.test/?q=a]b"],
+    ["a trailing apostrophe", "https://e.test/?q=a_b'", "https://e.test/?q=a_b'"],
+    ["a greater-than sign", "https://e.test/?q>a_b", "https://e.test/?q>a_b"],
+    ["parentheses and a reference", "https://e.test/(a&lt;b)", "https://e.test/(a&lt;b)"],
+    ["a host without a dot", "http://localhost:3000/a_b", "http://localhost:3000/a_b"],
+    ["quotes around it", "'https://e.test/a_b'", "https://e.test/a_b"],
+    ["an exclamation mark before it", "!https://e.test/a\\b", "https://e.test/a\\b"],
+    ["brackets opened earlier", "[see https://e.test/a_b]", "https://e.test/a_b"],
+    ["another www. address inside it", "https://www.e.test/a\\b", "https://www.e.test/a\\b"],
     ["surrounding prose", "see https://e.test/a_b, ok", "https://e.test/a_b"],
     ["parentheses around it", "(https://e.test/a_b).", "https://e.test/a_b"],
     ["square brackets around it", "[https://e.test/a]", "https://e.test/a"],
@@ -220,16 +236,32 @@ describe("htmlTableToGfm — raw URLs", () => {
     expect(linkTargets(caption)).toEqual(targets);
   });
 
-  it("renders the URL as one live link in the table widget", () => {
-    const cell = pasteText("https://e.test/_x_/?q===y==&copy;=1")
-      .cell.split("\n")[0]
-      .slice(2, -" | c |".length);
-    expect(parseCellInline(cell)).toMatchObject([
-      {
-        kind: "leaf",
-        leaf: { kind: "autolink", safeUrl: "https://e.test/_x_/?q===y==&copy;=1" },
-      },
-    ]);
+  it.each([
+    ["https://e.test/_x_/?q===y==", "https://e.test/_x_/?q===y=="],
+    ["https://e.test/?a=1&copy;=2", "https://e.test/?a=1&copy;=2"],
+    ["https://e.test/a\\_b", "https://e.test/a\\_b"],
+    ["https://e.test/(a|b)&#61;c", "https://e.test/(a|b)&#61;c"],
+    ["http://localhost:3000/a_b", "http://localhost:3000/a_b"],
+    ["www.e.test/?q=a_b", "http://www.e.test/?q=a_b"],
+  ])("shows %s in the table widget as one link with its text unchanged", (text, target) => {
+    const cell = pasteText(text).cell.split("\n")[0].slice(2, -" | c |".length);
+    const host = document.createElement("div");
+    host.append(...renderCellInline(cell));
+    expect(host.textContent).toBe(text);
+    const links = host.querySelectorAll("a");
+    expect(links).toHaveLength(1);
+    expect(links[0].textContent).toBe(text);
+    expect(links[0].getAttribute("href")).toBe(target);
+  });
+
+  it.each([
+    ["/var/www.example.com/access_log", "/var/www.example.com/access\\_log"],
+    ["ftp://www.e.test/a_b", "ftp://www.e.test/a\\_b"],
+    ["old-www.e.test/a_b", "old-www.e.test/a\\_b"],
+    ["x_www.e.test/a_b", "x\\_www.e.test/a\\_b"],
+    ["www.my_file", "www.my\\_file"],
+  ])("does not link the www. in %s", (text, cell) => {
+    expect(pasteText(text).cell).toContain(`| ${cell} |`);
   });
 
   it("escapes the text around a URL", () => {
@@ -248,12 +280,14 @@ describe("htmlTableToGfm — raw URLs", () => {
   });
 
   it.each([
-    ["URLs", "https://a]"],
-    ["open brackets", "https://a["],
+    ["URLs", "https://a/]"],
+    ["quoted URLs", "'https://a/_'"],
+    ["www. addresses", "_www.a.b/"],
+    ["open brackets", "https://a/["],
     ["closing parentheses", ")"],
     ["character references", "&a;"],
   ])("converts a long run of %s in linear time", (_name, unit) => {
-    const text = `https://e.test/_${unit.repeat(200_000 / unit.length)}`;
+    const text = `[https://e.test/_${unit.repeat(200_000 / unit.length)}`;
     const start = performance.now();
     expect(pasteText(text).cell).not.toBe("");
     expect(performance.now() - start).toBeLessThan(2_000);
