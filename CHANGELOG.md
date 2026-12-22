@@ -2,6 +2,18 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.103 — 2026-12-23
+
+### Fixed
+
+- Pasting an HTML table no longer breaks the web addresses in its cells and caption. Before, an address containing characters such as `=`, `_` or `&` could end up pointing to the wrong place.
+- With a whole task line selected, including its line break, the toggle-task shortcut (`Cmd+L` / `Ctrl+L`) now toggles that task instead of the one on the next line.
+
+### Changed
+
+- Typing inside list items, headings and quotes in long documents is faster. In a development benchmark on a 98 KB file, the median editor update per keystroke dropped from about 4.4 ms to 0.15 ms.
+- The word and character count in the status bar now updates after you pause typing, which avoids recounting a long document on every edit.
+
 ## 0.1.102 — 2026-12-17
 
 ### Added
