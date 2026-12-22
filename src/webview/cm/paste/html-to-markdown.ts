@@ -25,9 +25,9 @@
 //    markers; scheme bytes (`:` `/` `.`) and alphanumerics are left alone, so a
 //    bare `http(s)://`/`www.` URL built only from those still autolinks. A URL
 //    that also carries an inline-active byte (`_`/`&`/`=` in a query string, say)
-//    has it escaped to stay literal — safety over fidelity, matching escapeCell:
-//    it may curtail the bare autolink but can never activate an unintended
-//    construct. Pasted text therefore never activates a construct that the same
+//    has it escaped to stay literal — safety over fidelity (table cells keep such
+//    a URL, see escapeCell in html-table-to-gfm.ts): it may curtail the bare
+//    autolink but can never activate an unintended construct. Pasted text therefore never activates a construct that the same
 //    text typed by hand would not. NOTE this escaping is precisely what makes the
 //    conversion unusable for a syntax-free fragment — Markdown the user typed by
 //    hand would come back as `\- \[ \]`. When `emittedMarkdownSyntax === false`,
@@ -124,7 +124,7 @@ function count(ctx: Ctx, s: string): string {
   return s;
 }
 
-/** Backslash-escape Markdown-inline-active characters (the SAME set as escapeCell
+/** Backslash-escape Markdown-inline-active characters (the SAME set as escapeText
  *  in html-table-to-gfm.ts) so text renders literally. `\` first so later escapes
  *  are not doubled. `<` escaped so literal `<tag>`-looking text cannot become
  *  inline raw HTML / an autolink. `|` escaped because an unescaped pipe plus a

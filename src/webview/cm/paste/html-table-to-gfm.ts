@@ -16,13 +16,15 @@
 //    algorithm): content anchors top-left, the spanned region fills with empty
 //    cells (GFM cannot merge). A naive rowspan-ignore would shift lower rows LEFT
 //    into the wrong columns — this keeps columns aligned. Always rectangular.
-//  - Cell text neutralises Markdown-inline-active characters (escapeCell) so a
+//  - Cell text neutralises Markdown-inline-active characters (escapeText) so a
 //    pasted cell round-trips as LITERAL text and cannot re-activate as an explicit
 //    Markdown link/image/code/emphasis. This is the
-//    primary safety property. (A bare GFM autolink `http(s)://` / `www.` / email
-//    may still render live, but those are exactly the allowlist-safe schemes,
-//    gated identically to the same text typed in; `javascript:` is never
-//    bare-autolinked by GFM, so no unsafe URL can form.)
+//    primary safety property. The one live construct is a raw `http(s)://` /
+//    `www.` URL (or an email address), as when the same text is typed in. A URL
+//    that escaping would damage is written as `<url>` (escapeCell); only those
+//    http(s) forms are, so no unsafe scheme can become a link.
+
+import { encodeMarkdownDestination } from "../../../markdown/url-decode.js";
 
 // Bound conversion cost against a hostile / pathological clipboard. A breach of
 // any cap degrades to `null` (normal paste, itself bounded by the edit layer's
@@ -324,8 +326,80 @@ function collectCellText(cell: Element): string {
  *  round-trip into a live highlight. Escaping every `=` (not only `==` pairs)
  *  mirrors the `~` handling and is safe — `\=` renders as a literal `=`.
  *  `a|b`→`a\|b`; `a\b`→`a\\b`; `a\|b`→`a\\\|b`; `[x](y)`→`\[x\](y)`; `&copy;`→`\&copy;`; `==x==`→`\=\=x\=\=`. */
-function escapeCell(text: string): string {
+function escapeText(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/[`*_[\]<~|&=]/g, "\\$&");
+}
+
+// A raw URL, not preceded by an ASCII letter or digit. Whitespace, control
+// characters and angle brackets end it (`<url>` can hold none of them). So do a
+// backtick (a quoted URL) and a square bracket without a partner, so `[url](url)`
+// holds two URLs.
+const RAW_URL =
+  /(?<![a-z\d])(?:https?:\/\/|www\.)[\p{L}\p{N}](?:[^\s\p{Cc}<>`[\]]+|\[[^\s\p{Cc}<>`[\]]*\])*/giu;
+
+/** The end of `url` without the trailing characters GFM leaves out of a raw URL:
+ *  punctuation, a `)` without a partner, and a character reference. Linear in the
+ *  number of characters: parentheses are counted once. */
+function rawUrlEnd(url: string): number {
+  let unmatched = 0; // `)` minus `(` in url[0, end)
+  for (const ch of url) {
+    unmatched += ch === ")" ? 1 : ch === "(" ? -1 : 0;
+  }
+  let end = url.length;
+  for (;;) {
+    const last = url[end - 1];
+    if (/[?!.,:*_~'"]/.test(last)) {
+      end--;
+    } else if (last === ")" && unmatched > 0) {
+      unmatched--;
+      end--;
+    } else if (last === ";") {
+      const amp = url.lastIndexOf("&", end - 1);
+      if (amp === -1 || !/^&(?:#\d+|#x[a-f\d]+|\w+);$/i.test(url.slice(amp, end))) {
+        return end;
+      }
+      end = amp;
+    } else {
+      return end;
+    }
+  }
+}
+
+/** Escape text so it renders literally, keeping the target of every raw URL in it.
+ *
+ *  A backslash inside a raw URL is part of the URL, not an escape, and so is one
+ *  right AFTER it (`https://e.test/a\*\*`). So each whitespace-delimited token that
+ *  needs an escape has its URLs written as `<url>`, where Markdown marks are inert.
+ *  `>` counts too: unescaped, it would join a bare URL. A token that needs none
+ *  stays as it is.
+ *
+ *  Inside `<url>`, encodeMarkdownDestination writes the characters that would
+ *  change the target as references. A `www.` URL gets the `http://` that GFM links
+ *  it to, because `<…>` needs a scheme. */
+function escapeKeepingUrls(text: string, encodeUrl: (url: string) => string): string {
+  return text.replace(/\S+/g, (token) => {
+    const escaped = escapeText(token);
+    if (escaped === token && !token.includes(">")) {
+      return token;
+    }
+    let out = "";
+    let from = 0;
+    for (const match of token.matchAll(RAW_URL)) {
+      const url = match[0].slice(0, rawUrlEnd(match[0]));
+      const encoded = encodeUrl(/^www\./i.test(url) ? `http://${url}` : url);
+      out += escapeText(token.slice(from, match.index));
+      // encodeMarkdownDestination adds the angle brackets itself for parentheses.
+      out += encoded.startsWith("<") ? encoded : `<${encoded}>`;
+      from = match.index + url.length;
+    }
+    return out + escapeText(token.slice(from));
+  });
+}
+
+/** escapeKeepingUrls for a table cell, where a `|` needs its backslash even inside
+ *  a URL: GFM removes that backslash before it parses the cell's inline content. */
+function escapeCell(text: string): string {
+  return escapeKeepingUrls(text, (url) => encodeMarkdownDestination(url).replaceAll("|", "\\|"));
 }
 
 function rowToLine(cells: readonly string[]): string {
@@ -438,14 +512,14 @@ export function tableElementToGfm(table: Element): string | null {
   // <caption> only (a nested table's caption belongs to that table, which is
   // already excluded since we chose a top-level table).
   const captionEl = Array.from(table.children).find((c) => c.tagName === "CAPTION");
-  // escapeCell covers inline-active chars, which is enough for a table cell (always
-  // mid-line). The caption is emitted at LINE START, though, so it must also escape
-  // the leading BLOCK markers that only activate there (heading `#`, blockquote `>`,
+  // escapeKeepingUrls covers inline-active chars, which is enough for a table cell
+  // (always mid-line). The caption is emitted at LINE START, though, so it must also
+  // escape the leading BLOCK markers that only activate there (heading `#`, blockquote `>`,
   // bullet `-`/`+`, thematic break `---`, ordered-list `1.`/`1)`) — else a caption
   // like `# Q3` would render as a heading. All are valid CommonMark punctuation
   // escapes, so the caption still round-trips as literal text.
   const caption = captionEl
-    ? escapeCell(collectCellText(captionEl))
+    ? escapeKeepingUrls(collectCellText(captionEl), encodeMarkdownDestination)
         .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
         .replace(/^([#>+-])/, "\\$1")
     : "";
