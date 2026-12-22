@@ -308,10 +308,11 @@ describe("htmlTableToGfm — raw URLs", () => {
     ["quotes", "'https://a/_", "'"],
     ["character references", "https://a/_", "&a;"],
   ])("converts a long run of %s in linear time", (_name, prefix, unit) => {
-    const text = prefix + unit.repeat(500_000 / unit.length);
+    const text = (prefix + unit.repeat(500_000 / unit.length)).replace(/&/g, "&amp;");
     const start = performance.now();
-    expect(pasteText(text).cell).not.toBe("");
-    expect(performance.now() - start).toBeLessThan(2_000);
+    expect(htmlTableToGfm(`<table><tr><td>${text}</td></tr></table>`)).not.toBeNull();
+    // Linear takes about 0.2 s, quadratic at least 6 s: room for a loaded machine.
+    expect(performance.now() - start).toBeLessThan(4_000);
   });
 });
 
