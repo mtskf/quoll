@@ -657,3 +657,204 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
     expect(writes).toEqual([{ line: 1, character: 1 }]);
   });
 });
+
+// PERF-02: refreshCount() rides every accepted edit-sync flush (the panel's
+// documentChanged dispatch, under the write lock). The full-document word count
+// is O(n) on the extension host, so it is trailing-debounced off that path:
+// a burst of flushes scans nothing until the edits pause, then scans once. The
+// active edge still scans the live text immediately (and supersedes a pending
+// timer); dispose drops a pending timer.
+describe("caret-handoff wiring: debounced count refresh", () => {
+  let viewStateListener: ((e: unknown) => void) | null;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetStubEditorListeners();
+    viewStateListener = null;
+  });
+
+  const created: { dispose(): void }[] = [];
+
+  afterEach(() => {
+    for (const w of created.splice(0)) {
+      w.dispose();
+    }
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function setup(opts: { active: boolean }) {
+    const doc = { version: 1, text: "one\n", getTextCalls: 0, getTextThrows: false };
+    const document = {
+      uri: { toString: () => DOC_URI },
+      eol: 1,
+      languageId: "markdown",
+      get version(): number {
+        return doc.version;
+      },
+      getText: (): string => {
+        doc.getTextCalls++;
+        if (doc.getTextThrows) {
+          throw new Error("getText failed");
+        }
+        return doc.text;
+      },
+      lineCount: 1,
+      lineAt: () => ({ text: "" }),
+    };
+    const panel = {
+      active: opts.active,
+      visible: opts.active,
+      onDidChangeViewState: (cb: (e: unknown) => void) => {
+        viewStateListener = cb;
+        return { dispose: (): void => undefined };
+      },
+    };
+    let disposed = false;
+    const slots = makeSlots();
+    const wiring = createCaretHandoffWiring({
+      document: document as never,
+      webviewPanel: panel as never,
+      statusBarSlots: slots,
+      switchCaret: null,
+      isDisposed: () => disposed,
+      postCaretApply: () => undefined,
+      dispatchViewStateVisible: () => undefined,
+      consumeRevealCaretSuppression: () => false,
+    });
+    created.push(wiring);
+    // One accepted flush: the buffer advances, then the panel's documentChanged
+    // dispatch calls refreshCount().
+    const flush = (text: string): void => {
+      doc.version++;
+      doc.text = text;
+      wiring.refreshCount();
+    };
+    const setActive = (active: boolean): void => {
+      panel.active = active;
+      panel.visible = active;
+      viewStateListener?.({ webviewPanel: panel });
+    };
+    const markDisposed = (): void => {
+      disposed = true;
+    };
+    return { wiring, slots, doc, flush, setActive, markDisposed };
+  }
+
+  it("does not scan during a burst of flushes, then scans once after the pause", () => {
+    const { slots, doc, flush } = setup({ active: true });
+    expect(slots.count.text).toBe("1 word · 4 chars · 1 min read");
+    const callsAfterSeed = doc.getTextCalls;
+    for (let i = 0; i < 10; i++) {
+      flush(`${"w ".repeat(i + 2)}\n`);
+      vi.advanceTimersByTime(100);
+    }
+    expect(doc.getTextCalls).toBe(callsAfterSeed);
+    expect(slots.count.text).toBe("1 word · 4 chars · 1 min read");
+    // 100 ms of the 500 ms quiet period already elapsed after the last flush.
+    vi.advanceTimersByTime(399);
+    expect(doc.getTextCalls).toBe(callsAfterSeed);
+    vi.advanceTimersByTime(1);
+    expect(doc.getTextCalls).toBe(callsAfterSeed + 1);
+    expect(slots.count.text).toBe("11 words · 23 chars · 1 min read");
+    vi.advanceTimersByTime(5000);
+    expect(doc.getTextCalls).toBe(callsAfterSeed + 1);
+  });
+
+  it("skips scheduling for a same-version documentChanged", () => {
+    const { wiring, doc } = setup({ active: true });
+    const callsAfterSeed = doc.getTextCalls;
+    wiring.refreshCount();
+    // No timer is armed at all (the fire-time version check alone would also
+    // keep getText from running, so this is the assertion that pins the skip).
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(5000);
+    expect(doc.getTextCalls).toBe(callsAfterSeed);
+  });
+
+  it("the active edge shows the latest count at once and cancels the pending scan", () => {
+    const { slots, doc, flush, setActive } = setup({ active: false });
+    flush("a b c\n");
+    expect(slots.count.text).toBe("1 word · 4 chars · 1 min read");
+    setActive(true);
+    expect(slots.count.text).toBe("3 words · 6 chars · 1 min read");
+    const callsAfterEdge = doc.getTextCalls;
+    vi.advanceTimersByTime(5000);
+    expect(doc.getTextCalls).toBe(callsAfterEdge);
+  });
+
+  it("a hidden panel's count still catches up once the edits pause", () => {
+    const { slots, flush } = setup({ active: false });
+    flush("a b c d e\n");
+    vi.advanceTimersByTime(500);
+    expect(slots.count.text).toBe("5 words · 10 chars · 1 min read");
+  });
+
+  it("a pending scan does not fire after dispose", () => {
+    const { wiring, slots, doc, flush, markDisposed } = setup({ active: true });
+    flush("a b c\n");
+    const callsBeforeDispose = doc.getTextCalls;
+    markDisposed();
+    wiring.dispose();
+    vi.advanceTimersByTime(5000);
+    expect(doc.getTextCalls).toBe(callsBeforeDispose);
+    expect(slots.count.text).toBe("1 word · 4 chars · 1 min read");
+  });
+
+  it("a direct dispose (disposed flag not set) still drops the pending scan", () => {
+    const { wiring, doc, flush } = setup({ active: true });
+    flush("a b c\n");
+    const callsBeforeDispose = doc.getTextCalls;
+    wiring.dispose();
+    vi.advanceTimersByTime(5000);
+    expect(doc.getTextCalls).toBe(callsBeforeDispose);
+  });
+
+  it("the active edge clears the pending timer itself, not only via the fire-time version check", () => {
+    const { flush, setActive } = setup({ active: false });
+    flush("a b c\n");
+    expect(vi.getTimerCount()).toBe(1);
+    setActive(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a pending scan does not fire once the panel is disposed, even if wiring.dispose() never ran", () => {
+    // The panel sets its disposed flag before its disposables loop, and a
+    // throwing earlier disposable can skip caretWiring.dispose(): the fire-time
+    // isDisposed() check is then the only stop.
+    const { slots, doc, flush, markDisposed } = setup({ active: true });
+    flush("a b c\n");
+    const callsBeforeDispose = doc.getTextCalls;
+    markDisposed();
+    vi.advanceTimersByTime(5000);
+    expect(doc.getTextCalls).toBe(callsBeforeDispose);
+    expect(slots.count.text).toBe("1 word · 4 chars · 1 min read");
+  });
+
+  it("a throw from the deferred scan is contained and logged, not thrown from the timer", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { doc, flush } = setup({ active: true });
+    flush("a b c\n");
+    doc.getTextThrows = true;
+    expect(() => vi.advanceTimersByTime(500)).not.toThrow();
+    expect(errors).toHaveBeenCalledWith(
+      "[quoll] status bar: the debounced count refresh failed",
+      expect.any(Error)
+    );
+  });
+
+  it("dispose cancels the pending scan even when a status-bar slot throws on dispose", () => {
+    const { wiring, slots, doc, flush } = setup({ active: true });
+    // This wiring's dispose throws, so keep afterEach from calling it again.
+    created.splice(created.indexOf(wiring), 1);
+    slots.caret.dispose = (): void => {
+      throw new Error("slot dispose failed");
+    };
+    flush("a b c\n");
+    const callsBeforeDispose = doc.getTextCalls;
+    expect(() => wiring.dispose()).toThrow("slot dispose failed");
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(5000);
+    expect(doc.getTextCalls).toBe(callsBeforeDispose);
+  });
+});
