@@ -94,7 +94,7 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 | Link / strikethrough | `Cmd+K` / `Cmd+Shift+X` | `Ctrl+K` / `Ctrl+Shift+X` | yes |
 | Paste as plain text | `Cmd+Shift+V` | `Ctrl+Shift+V` | yes |
 | Switch between Quoll and the text editor | `Cmd+Option+E` | `Ctrl+Alt+E` | from the text editor only |
-| Toggle the task on the caret's line | `Cmd+L` | `Ctrl+L` | no |
+| Toggle the task on the caret's or selected line | `Cmd+L` | `Ctrl+L` | no |
 | Toggle the outline panel | `Cmd+Option+O` | `Ctrl+Alt+O` | no |
 | Find / next match | `Cmd+F` / `Cmd+G` or `F3` | `Ctrl+F` / `Ctrl+G` or `F3` | no |
 | Open the link at the caret | `Cmd+Enter` | `Ctrl+Enter` | no |

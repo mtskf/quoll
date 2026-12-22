@@ -965,8 +965,8 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // fence handler / upstream markup / default Enter still run. One
         // transaction → edit-sync path.
         listContinuationKeymap(),
-        // Mod-l toggles the GFM task-list checkbox on the caret's line — the
-        // keyboard path for the checkbox, which the inline Decoration.replace
+        // Mod-l toggles the GFM task-list checkbox on the caret's (or
+        // selected) line — the keyboard path for the checkbox, which the inline Decoration.replace
         // widget cannot provide (Chromium/VS Code does not Tab into it, so its
         // own Space/Enter handler is SR-cursor-only; see
         // task-checkbox-widget.ts / task-checkbox-command.ts). With the caret on
