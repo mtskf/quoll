@@ -163,22 +163,28 @@ export function findTaskMarkerOnLine(state: EditorState, pos: number): number | 
   return markerFrom;
 }
 
-/** Toggle the task-list checkbox on the caret's line. Returns `true` when a
- *  toggle was dispatched (so the keymap claims the chord), `false` when the
- *  caret is not on a task line OR a `toggleTaskCheckbox` guard aborted (read-only,
+/** Toggle the task-list checkbox on the caret's (or selected) line. Returns
+ *  `true` when a toggle was dispatched (so the keymap claims the chord), `false` when the
+ *  target is not a task line OR a `toggleTaskCheckbox` guard aborted (read-only,
  *  dead view) — so the chord passes through as a no-op on ordinary lines, same
  *  posture as the lint-fix / code-ref caret commands.
  *
- *  Uses the MAIN selection head only: a multi-range selection toggles the
- *  primary caret's line, matching the single-target mouse/widget path (KISS —
- *  multi-caret checkbox toggling is not a stated requirement). This command is
+ *  Targets ONE line, from the MAIN selection only: the line its head is on, or
+ *  the line before when a non-empty selection ends at its head on a line's very
+ *  start (that line is not selected). An empty caret always targets its own line.
+ *  One target matches the mouse/widget path (KISS — multi-caret checkbox
+ *  toggling is not a stated requirement). This command is
  *  the keyboard path that the Tab-unreachable inline `Decoration.replace` widget
  *  cannot provide (see task-checkbox-widget.ts): with the caret on the task
  *  line the source `[ ]` renders as editable text (the widget is suppressed),
  *  and this toggles that source through the normal edit-sync pipeline. */
 // Exported for tests.
 export const toggleTaskCheckboxAtCaret: Command = (view) => {
-  const markerFrom = findTaskMarkerOnLine(view.state, view.state.selection.main.head);
+  const { empty, head, to } = view.state.selection.main;
+  // Ranges are half-open and a whole-line selection takes the trailing newline,
+  // so look up the last selected position. Same rule as the lint-fix command.
+  const pos = !empty && head === to ? head - 1 : head;
+  const markerFrom = findTaskMarkerOnLine(view.state, pos);
   if (markerFrom === null) {
     return false;
   }
