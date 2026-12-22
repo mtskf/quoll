@@ -5,11 +5,13 @@ on:
     tags:
       - 'v*'
 
-# A pushed `v*` tag triggers a live release to the VS Code Marketplace via OIDC
-# Trusted Publishing and to Open VSX via OPENVSX_PAT.
+# A pushed `v*` tag builds a release, waits for approval, then publishes live to
+# the VS Code Marketplace via OIDC Trusted Publishing and to Open VSX via
+# OPENVSX_PAT. A tag runs the workflow of the commit it points at, so a tag on a
+# commit from before the gate job does not wait.
 #
-# Job chain: build → attest → publish-marketplace → publish-openvsx. The chain
-# keeps a failed Marketplace publish from reaching Open VSX. Use Re-run failed
+# Job chain: build → gate → attest → publish-marketplace → publish-openvsx. The
+# chain keeps a failed Marketplace publish from reaching Open VSX. Use Re-run failed
 # jobs, never Re-run all jobs. A failed-job retry reuses successful job outputs
 # and the artifact from the earlier attempt, so an Open VSX failure can retry
 # just that registry with the audited .vsix. Re-running all jobs after
@@ -49,13 +51,14 @@ jobs:
       # Reachability gate — the FIRST thing after checkout so nothing else runs
       # for an off-main tag. Branch protection does NOT cover tag refs, so a `v*`
       # tag pushed onto an unreviewed feature/WIP commit (with a bumped
-      # package.json) would otherwise publish that code LIVE to the Marketplace +
-      # Open VSX. Require the tagged commit ($GITHUB_SHA — a tag push points it at
-      # the tagged commit) to be reachable from origin/main, the only history that
-      # passes review, before ANY build or publish step. The default checkout is
-      # shallow (depth 1), so deepen main first. The explicit destination refspec
-      # writes refs/remotes/origin/main regardless of origin's configured fetch
-      # refspec, including the default wildcard from checkout's `git remote add`.
+      # package.json) would otherwise be one approval away from publishing that code
+      # LIVE to the Marketplace + Open VSX. Require the tagged commit ($GITHUB_SHA —
+      # a tag push points it at the tagged commit) to be reachable from
+      # origin/main, the only history that passes review, before ANY build or
+      # publish step. The default checkout is shallow (depth 1), so
+      # deepen main first. The explicit destination refspec writes
+      # refs/remotes/origin/main regardless of origin's configured fetch refspec,
+      # including the default wildcard from checkout's `git remote add`.
       # --unshallow gives merge-base main's full
       # ancestry to walk; the `|| fetch` fallback covers the already-complete case
       # (where --unshallow errors). If the fallback fetch fails too, `bash -e`
@@ -184,8 +187,9 @@ jobs:
       # allowlist (mirrors .vscodeignore) and fails the publish if
       # any internal file (docs/, .github/, .claude/, raw *.ts,
       # *.map, lockfiles, .env*, coverage, test fixtures) slipped
-      # into the bundle. Tag pushes go live to Marketplace + Open
-      # VSX — this is the last content gate before attest + publish.
+      # into the bundle. An approved tag push goes live to
+      # Marketplace + Open VSX — this is the last content gate before the
+      # approval, attest and publish.
       - name: Audit .vsix contents
         run: node scripts/audit-vsix.mjs extension.vsix
 
@@ -206,12 +210,27 @@ jobs:
             extension.vsix
             sbom.spdx.json
           if-no-files-found: error
-          # Keep the audited bytes available for retries. After expiry the
-          # download fails closed.
+          # Keep the audited bytes available for the approval wait and for
+          # retries. After expiry the download fails closed.
           retention-days: 7
 
-  attest:
+  # Holds the release until a required reviewer of the `release` environment
+  # approves it. It runs after build so that build and audit failures show before
+  # anyone is asked, and before attest because attest's OIDC grant can already
+  # mint a Marketplace credential. The reviewer rule and the `v*` tag policy live
+  # in the repo's environment settings. GitHub creates a missing environment
+  # without protection, so deleting or renaming it there removes the gate.
+  gate:
     needs: [build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions: {}
+    steps:
+      - name: Record approval
+        run: echo "Release approved."
+
+  attest:
+    needs: [build, gate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -253,7 +272,7 @@ jobs:
           sbom-path: sbom.spdx.json
 
   publish-marketplace:
-    needs: [build, attest]
+    needs: [build, gate, attest]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -296,7 +315,7 @@ jobs:
         run: scripts/publish-registry.sh marketplace extension.vsix "$EXPECTED_SHA256"
 
   publish-openvsx:
-    needs: [build, attest, publish-marketplace]
+    needs: [build, gate, attest, publish-marketplace]
     runs-on: ubuntu-latest
     permissions:
       contents: read

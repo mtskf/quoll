@@ -21,8 +21,8 @@
 //                  (release-note prose is human/Claude-authored).
 //   tag [--push]   Run `check`, then create an annotated tag `v<version>`.
 //                  Without --push: local only + prints the push command.
-//                  With --push: pushes to origin (this triggers publish.yml
-//                  — the real release).
+//                  With --push: pushes to origin (this triggers publish.yml,
+//                  which publishes once the release environment is approved).
 //
 // Zero new deps: Node built-ins + git only.
 
@@ -223,10 +223,14 @@ function runTag(push) {
 
   if (push) {
     git(["push", "origin", tag], { stdio: "inherit" });
-    console.log(`release tag: pushed ${tag} — publish.yml will now build and publish it.`);
+    console.log(
+      `release tag: pushed ${tag} — publish.yml will now build it, then wait for approval of the release environment before publishing.`
+    );
   } else {
     console.log(`release tag: created local annotated tag ${tag}.`);
-    console.log("To trigger the Marketplace + Open VSX release, run:");
+    console.log(
+      "To start the Marketplace + Open VSX release (it waits for approval before publishing), run:"
+    );
     console.log(`  git push origin ${tag}`);
   }
 }
