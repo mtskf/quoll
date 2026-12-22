@@ -351,7 +351,7 @@ const OPENERS = /[[<`'"]/g;
 /** The end of the raw URL whose scheme and host are `token[start, headEnd)`, as in
  *  GFM: up to whitespace or `<`, without trailing punctuation, an unmatched `)` or a
  *  character reference. A closing character also ends it when its opener is in
- *  `opened`. Linear: parentheses are counted once, not per trimmed character. */
+ *  `opened`. Linear in the URL, not the token: a token can hold many URLs. */
 function rawUrlEnd(
   token: string,
   start: number,
@@ -381,7 +381,7 @@ function rawUrlEnd(
       unmatched--;
       end--;
     } else if (last === ";") {
-      const amp = token.lastIndexOf("&", end - 1);
+      const amp = start + token.slice(start, end).lastIndexOf("&");
       if (amp < start || !/^&(?:#\d+|#x[a-f\d]+|\w+);$/i.test(token.slice(amp, end))) {
         return end;
       }
@@ -426,14 +426,15 @@ function escapeKeepingUrls(text: string, inCell: boolean): string {
     if (escapeText(token) === token && !/['">]/.test(token)) {
       return token;
     }
-    let out = "";
+    // Pieces, not one growing string: reading its end once per URL is quadratic.
+    const out: string[] = [];
     let from = 0;
     const addText = (to: number): void => {
       const piece = token.slice(from, to);
       for (const opener of piece.match(OPENERS) ?? []) {
         opened.add(opener);
       }
-      out += escapeText(piece);
+      out.push(escapeText(piece));
       from = to;
     };
     RAW_URL_HEAD.lastIndex = 0;
@@ -446,13 +447,13 @@ function escapeKeepingUrls(text: string, inCell: boolean): string {
       RAW_URL_HEAD.lastIndex = from;
       const source = urlSource(token.slice(head.index, from));
       // `!` before `[` would make an image.
-      if (source.startsWith("[") && out.endsWith("!")) {
-        out = `${out.slice(0, -1)}\\!`;
+      if (source.startsWith("[")) {
+        out.push((out.pop() ?? "").replace(/!$/, "\\!"));
       }
-      out += inCell ? source.replace(/(?<!\\)\|/g, "\\|") : source;
+      out.push(inCell ? source.replace(/(?<!\\)\|/g, "\\|") : source);
     }
     addText(token.length);
-    return out;
+    return out.join("");
   });
 }
 

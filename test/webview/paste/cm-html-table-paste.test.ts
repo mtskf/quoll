@@ -281,13 +281,15 @@ describe("htmlTableToGfm — raw URLs", () => {
 
   it.each([
     ["URLs", "https://a/]"],
+    ["URLs with a semicolon", "https://a/;]"],
+    ["URLs written with a label", "!www.a.b/c]"],
     ["quoted URLs", "'https://a/_'"],
     ["www. addresses", "_www.a.b/"],
     ["open brackets", "https://a/["],
     ["closing parentheses", ")"],
     ["character references", "&a;"],
   ])("converts a long run of %s in linear time", (_name, unit) => {
-    const text = `[https://e.test/_${unit.repeat(200_000 / unit.length)}`;
+    const text = `[https://e.test/_${unit.repeat(500_000 / unit.length)}`;
     const start = performance.now();
     expect(pasteText(text).cell).not.toBe("");
     expect(performance.now() - start).toBeLessThan(2_000);
