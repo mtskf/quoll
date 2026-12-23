@@ -24,13 +24,14 @@
 //    otherwise smuggle an active marker onto a later line. Escaping hits the
 //    inline-active characters (`` ` * _ [ ] < ~ = & | ``) and line-start block
 //    markers; scheme bytes (`:` `/` `.`) and alphanumerics are left alone, so a
-//    bare `http(s)://`/`www.` URL built only from those still autolinks. A URL
-//    that also carries an inline-active byte (`_`/`&`/`=` in a query string, say),
-//    or touches emphasis, code or a line break, is written as an explicit link to
-//    the same target; inside a link label it is escaped as plain text instead,
-//    because a link cannot hold another (see raw-url-text.ts). Pasted text
-//    therefore never activates a construct that the same text typed by hand would
-//    not. NOTE this escaping is precisely what makes the
+//    bare `http(s)://`/`www.` URL built only from those still autolinks. Pasted
+//    text therefore never activates a construct that the same text typed by hand
+//    would not, with ONE exception: a raw URL that its escapes, its neighbours or
+//    the editor's parser would damage is written as an explicit link to the target
+//    it shows, even where the parser would not link the bare form (a dotless or
+//    non-ASCII host). `splitRawUrls` in raw-url-text.ts says which URLs those are.
+//    Inside a link label such a URL is escaped as plain text instead, because a
+//    link cannot hold another. NOTE this escaping is precisely what makes the
 //    conversion unusable for a syntax-free fragment — Markdown the user typed by
 //    hand would come back as `\- \[ \]`. When `emittedMarkdownSyntax === false`,
 //    the coordinator uses the clipboard's plain or URI-list text when available;
