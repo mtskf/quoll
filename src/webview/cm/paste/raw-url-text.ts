@@ -30,8 +30,11 @@ export function escapeText(text: string): string {
 // The scheme, host and port of a raw URL. An `http(s)://` one must not follow an ASCII
 // letter or digit. A `www.` one must also not sit inside a path, another URL, an
 // email address or a longer name.
-const RAW_URL_HEAD =
-  /(?<![a-z\d])https?:\/\/(?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_.:%-]*@)?[\p{L}\p{N}][\p{L}\p{M}\p{N}_.%-]*(?::\d+)?|www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?/giu;
+const USER_INFO = String.raw`[\p{L}\p{M}\p{N}_.:%~!$&*+,;=-]*@`;
+// The lookahead keeps user information before an unreadable host from passing for a host.
+const HTTP_HEAD = String.raw`(?<![a-z\d])https?:\/\/(?:${USER_INFO}|(?!${USER_INFO}))[\p{L}\p{N}%][\p{L}\p{M}\p{N}_.%-]*(?::\d+)?`;
+const WWW_HEAD = String.raw`www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?`;
+const RAW_URL_HEAD = new RegExp(`${HTTP_HEAD}|${WWW_HEAD}`, "giu");
 
 /** GFM links a `www.` host only when at least two labels follow the `www.` and the
  *  last two have no `_`. */

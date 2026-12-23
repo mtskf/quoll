@@ -191,6 +191,11 @@ describe("htmlTableToGfm — raw URLs", () => {
     ["a trailing apostrophe", "https://e.test/?q=a_b'", "https://e.test/?q=a_b'"],
     ["a greater-than sign", "https://e.test/?q>a_b", "https://e.test/?q>a_b"],
     ["parentheses and a reference", "https://e.test/(a&lt;b)", "https://e.test/(a&lt;b)"],
+    [
+      "user information and an encoded host",
+      "https://user@%65xample.com/a_b",
+      "https://user@%65xample.com/a_b",
+    ],
     ["a host without a dot", "http://localhost:3000/a_b", "http://localhost:3000/a_b"],
     ["quotes around it", "'https://e.test/a_b'", "https://e.test/a_b"],
     ["an exclamation mark before it", "!https://e.test/a\\b", "https://e.test/a\\b"],

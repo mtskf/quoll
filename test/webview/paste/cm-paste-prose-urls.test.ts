@@ -117,11 +117,20 @@ describe("raw URLs in rich prose", () => {
     ["https://e.test:news/a_b", "https://e.test", ":news/a\\_b"],
     ["https://e.test:8443", "https://e.test:8443", ""],
     ["https://user:pw@e.test:8443/a_b", "https://user:pw@e.test:8443/a_b", ""],
+    ["https://user@%65xample.com/a_b", "https://user@%65xample.com/a_b", ""],
+    ["https://us+er:p$w@e.test/a_b", "https://us+er:p$w@e.test/a_b", ""],
   ])("reads only a number after the host of %s as its port", (text, url, rest) => {
     const md = convert(`<p><b>x</b>${text}</p>`);
     expect(md).toBe(`**x**<${url}>${rest}`);
     expect(linkTargets(md)).toEqual([url]);
   });
+
+  it.each(["https://user@-e.test/a", "https://user:pw@/a"])(
+    "does not take the user information of %s for a host",
+    (text) => {
+      expect(convert(`<p><b>x</b>${text}</p>`)).toBe(`**x**${text}`);
+    }
+  );
 
   it("links a query right after the longest host name and a port", () => {
     const labels = [63, 63, 63, 61].map((length) => "a".repeat(length));
