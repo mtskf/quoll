@@ -112,6 +112,22 @@ describe("raw URLs in rich prose", () => {
     assertStyleParity(html, md, "CommonMark");
   });
 
+  it("links a query right after the longest host name and a port", () => {
+    const labels = [63, 63, 63, 61].map((length) => "a".repeat(length));
+    const url = `https://${labels.join(".")}:8443?flag`;
+    expect(linkTargets(convert(`<p><b>x</b> ${url}</p>`))).toEqual([url]);
+  });
+
+  it.each(["www.first.last@e.test", "www.first.last+tag@e.test"])(
+    "does not link the www. in the email address %s",
+    (address) => {
+      const md = convert(`<p><b>x</b>mailto:${address}</p>`);
+      expect(md).toBe(`**x**mailto:${address}`);
+      expect(linkTargets(md)).toEqual([`mailto:${address}`]);
+      expect(convert(`<p><b>x</b>${address}</p>`)).toBe(`**x**${address}`);
+    }
+  );
+
   it("leaves a host bare before a question mark that ends the sentence", () => {
     expect(convert("<p><b>Is it</b> https://e.test?</p>")).toBe("**Is it** https://e.test?");
   });

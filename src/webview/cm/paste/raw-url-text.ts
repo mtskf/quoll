@@ -43,7 +43,10 @@ function isWwwHost(head: string): boolean {
 // A query or fragment right after the host. The editor's parser ends a bare URL before
 // it. Punctuation alone after the host ends the sentence instead. Bounded by the longest
 // host name, which keeps the search linear.
-const HOST_THEN_QUERY = /(?:https?:\/\/|www\.)[^/?#]{1,253}[?#][?!.,:;)]*[^?!.,:;)]/i;
+const HOST_THEN_QUERY = /(?:https?:\/\/|www\.)[^/?#]{1,253}(?::\d{1,5})?[?#][?!.,:;)]*[^?!.,:;)]/i;
+
+// The rest of an email address (its local part is at most 64 characters long).
+const EMAIL_REST = /[\w.+-]{0,64}@/y;
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const BACKTICKS = /`+/y;
@@ -218,7 +221,8 @@ export function splitRawUrls(
   let from = 0; // end of the last URL
   RAW_URL_HEAD.lastIndex = 0;
   for (let head = RAW_URL_HEAD.exec(token); head; head = RAW_URL_HEAD.exec(token)) {
-    if (/^www/i.test(head[0]) && !isWwwHost(head[0])) {
+    EMAIL_REST.lastIndex = RAW_URL_HEAD.lastIndex;
+    if (/^www/i.test(head[0]) && (!isWwwHost(head[0]) || EMAIL_REST.test(token))) {
       continue;
     }
     trackOpened(token, from, head.index, opened, before, after);
