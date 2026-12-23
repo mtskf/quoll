@@ -164,6 +164,9 @@ describe("raw URLs in rich prose", () => {
     ["https://e.test(@foo_bar)", "https://e.test"],
     ["https://e.test:80,bob_c@mail.test", "https://e.test:80"],
     ["https://e.test,see,bob_c@mail.test", "https://e.test"],
+    ["https://e.test,bob!tag@mail.test", "https://e.test"],
+    ["https://e.test:80,bob!tag@mail.test", "https://e.test:80"],
+    ["https://e.test;a.b~!$&'*+=c@mail.test".replace("&", "&amp;"), "https://e.test"],
   ])("ends the first URL of %s at its host", (text, target) => {
     const prose = `<p><b>x</b> ${text} y</p>`;
     for (const html of [
