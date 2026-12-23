@@ -136,6 +136,10 @@ describe("raw URLs in rich prose", () => {
     "https://me@corp.test:pw@e.test/a",
     "https://user.test:p'ass@e.test/a_b",
     "https://user.test:p(as)s@e.test/a_b",
+    "https://user.test:123!@e.test/a_b",
+    "https://user.test:123!x@e.test/a_b",
+    "https://user.test!name:pw@e.test/a_b",
+    "https://user.test,name:pw@e.test/a_b",
   ])("does not take the user information of %s for its host", (url) => {
     for (const html of [
       `<p><b>x</b> ${url} y</p>`,
@@ -159,6 +163,7 @@ describe("raw URLs in rich prose", () => {
     ["(https://e.test),bob_c@mail.test", "https://e.test"],
     ["https://e.test(@foo_bar)", "https://e.test"],
     ["https://e.test:80,bob_c@mail.test", "https://e.test:80"],
+    ["https://e.test,see,bob_c@mail.test", "https://e.test"],
   ])("ends the first URL of %s at its host", (text, target) => {
     const prose = `<p><b>x</b> ${text} y</p>`;
     for (const html of [

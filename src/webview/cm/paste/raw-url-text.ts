@@ -32,12 +32,12 @@ export function escapeText(text: string): string {
 // URL, an email address or a longer name.
 //
 // Any host may follow user information, so that a host this pattern cannot read never
-// leaves the user information to pass for one. Punctuation that separates a URL from an
-// address after it (`https://e.test,me@e.test`) is read as part of a password only, and
-// not after a port number.
+// leaves the user information to pass for one. The exception is an address or a handle
+// after the URL (`https://e.test,me@e.test`): a separator right after the host or port,
+// with no `:` between it and the `@`.
 const HOST_CHARS = String.raw`[\p{L}\p{M}\p{N}_.%-]*`;
-const PASSWORD = String.raw`:(?!\d+[!'(),;])[\p{L}\p{M}\p{N}_.:@%~!$&'()*+,;=-]*`;
-const USER_INFO = String.raw`[\p{L}\p{M}\p{N}_.@%~$&*+=-]*(?:${PASSWORD})?@`;
+const THEN_ADDRESS = String.raw`${HOST_CHARS}(?::\d+)?[,;()'][\p{L}\p{M}\p{N}_.%+,;()'-]*@`;
+const USER_INFO = String.raw`(?!${THEN_ADDRESS})[\p{L}\p{M}\p{N}_.:@%~!$&'()*+,;=-]*@`;
 const AFTER_USER_INFO = String.raw`${USER_INFO}(?:\[[\da-f:.]*\]|${HOST_CHARS})`;
 const HTTP_HOST = String.raw`(?:[\p{L}\p{N}]|%[\da-f]{2})${HOST_CHARS}`;
 const HTTP_HEAD = String.raw`(?<![a-z\d])https?:\/\/(?:${AFTER_USER_INFO}|${HTTP_HOST})(?::\d+)?`;
