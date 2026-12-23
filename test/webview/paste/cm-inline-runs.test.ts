@@ -12,15 +12,8 @@ import {
   type StyleMask,
   serializeInlineRuns,
 } from "../../../src/webview/cm/paste/inline-runs.js";
+import { escapeText } from "../../../src/webview/cm/paste/raw-url-text.js";
 import { assertStyleParity } from "./inline-style-oracle.js";
-
-// A byte-for-byte copy of the converter's private `escapeInline`
-// (src/webview/cm/paste/html-to-markdown.ts). The serializer takes the escaper as
-// an injected option, so these unit tests pin it with the same escaping the
-// converter passes in.
-function escapeInline(text: string): string {
-  return text.replace(/\\/g, "\\\\").replace(/[`*_[\]<~=&|]/g, "\\$&");
-}
 
 const ZWJ = String.fromCharCode(0x200d); // U+200D ZERO WIDTH JOINER
 
@@ -35,7 +28,7 @@ const code = (markdown: string, style: StyleMask = 0): InlineAtom => ({
 function run(atoms: readonly InlineAtom[], trimEdges = false) {
   return serializeInlineRuns(atoms, {
     trimEdges,
-    escapeText: escapeInline,
+    escapeText,
     repairBudget: { remaining: Number.POSITIVE_INFINITY },
   });
 }
@@ -120,21 +113,21 @@ it("balanced transitions need no repair budget", () => {
   expect(
     serializeInlineRuns([t("a", B), t("b", B | I), t("c", I)], {
       trimEdges: false,
-      escapeText: escapeInline,
+      escapeText,
       repairBudget: budget,
     }).markdown
   ).toBe("**a**&#8288;***b***&#8288;*c*");
   expect(
     serializeInlineRuns([t("a", I), t("b", B | I), t("c", B)], {
       trimEdges: false,
-      escapeText: escapeInline,
+      escapeText,
       repairBudget: budget,
     }).markdown
   ).toBe("*a*&#8288;***b***&#8288;**c**");
   expect(
     serializeInlineRuns([t("a", B | I), t("b", B), t("c", B | I)], {
       trimEdges: false,
-      escapeText: escapeInline,
+      escapeText,
       repairBudget: budget,
     }).markdown
   ).toBe("***a***&#8288;**b**&#8288;***c***");
@@ -286,7 +279,7 @@ describe("repair cap", () => {
   // Decision 1 full-region balance removes the old cascade; this fixture still needs two repairs.
   const cascade = [t("a", 0), t(".", B), t("a", 0)];
   const capped = (repairBudget: RepairBudget) => () =>
-    serializeInlineRuns(cascade, { trimEdges: false, escapeText: escapeInline, repairBudget });
+    serializeInlineRuns(cascade, { trimEdges: false, escapeText, repairBudget });
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -328,7 +321,7 @@ describe("repair cap", () => {
       const probe = { remaining: 1_000_000 };
       serializeInlineRuns(atoms, {
         trimEdges: false,
-        escapeText: escapeInline,
+        escapeText,
         repairBudget: probe,
       });
       return 1_000_000 - probe.remaining;
@@ -345,7 +338,7 @@ describe("repair cap", () => {
       const probe = { remaining: 1e9 };
       serializeInlineRuns(atoms, {
         trimEdges: false,
-        escapeText: escapeInline,
+        escapeText,
         repairBudget: probe,
       });
       return 1e9 - probe.remaining;

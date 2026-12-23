@@ -4,7 +4,6 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { gfmParser } from "../../../src/markdown/gfm-parser.js";
-import { decodeMarkdownDestination } from "../../../src/markdown/url-decode.js";
 import { MAX_HREF_LENGTH } from "../../../src/shared/protocol.js";
 import { createClipboardPaste } from "../../../src/webview/cm/paste/clipboard-paste.js";
 
@@ -12,6 +11,7 @@ import { decideTablePaste } from "../../../src/webview/cm/paste/html-table-paste
 import { htmlToMarkdown } from "../../../src/webview/cm/paste/html-to-markdown.js";
 import { htmlTableToGfm } from "../../../src/webview/cm/paste/index.js";
 import { renderCellInline } from "../../../src/webview/cm/table/cell-render.js";
+import { linkTargets } from "./link-targets.js";
 
 const IDSP = String.fromCharCode(0x3000);
 const NNBSP = String.fromCharCode(0x202f);
@@ -159,25 +159,6 @@ describe("htmlTableToGfm — cell escaping", () => {
     expect(out).not.toContain("1\\.5");
   });
 });
-
-/** Every link target the Markdown parser reads from `md`. A backslash is a
- *  literal URL character in an autolink, so one that reached the URL stays in the
- *  result; decodeMarkdownDestination alone would undo it and hide the damage.
- *  Character references count only in the `<…>` and `[…](…)` forms. */
-function linkTargets(md: string): string[] {
-  const targets: string[] = [];
-  gfmParser.parse(md).iterate({
-    enter: (node) => {
-      if (node.name === "URL") {
-        const url = md.slice(node.from, node.to);
-        const parent = node.node.parent?.name;
-        const decodes = (parent === "Autolink" || parent === "Link") && !url.includes("\\");
-        targets.push(decodes ? decodeMarkdownDestination(url) : url);
-      }
-    },
-  });
-  return targets;
-}
 
 /** Paste `text` as a cell and as a caption; return both Markdown strings. */
 function pasteText(text: string): { cell: string; caption: string } {

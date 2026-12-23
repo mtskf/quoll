@@ -1,0 +1,173 @@
+// @vitest-environment happy-dom
+// Raw URLs in pasted rich prose: re-parse the Markdown and read back the targets.
+import { Parser } from "commonmark";
+import { describe, expect, it } from "vitest";
+import { MAX_HREF_LENGTH } from "../../../src/shared/protocol.js";
+import { htmlToMarkdown } from "../../../src/webview/cm/paste/html-to-markdown.js";
+import { assertStyleParity } from "./inline-style-oracle.js";
+import { linkTargets } from "./link-targets.js";
+
+const convert = (html: string): string => htmlToMarkdown(html)?.markdown ?? "";
+
+const URL = "https://e.test/a_b?q=1&copy=2";
+const SRC = "https://e.test/a_b?q=1&amp;copy=2";
+const PLAIN = "https://e.test/a";
+
+/** Link destinations as an independent CommonMark parser reads them. */
+function commonmarkTargets(md: string): string[] {
+  const targets: string[] = [];
+  const walk = (node: ReturnType<Parser["parse"]>): void => {
+    if (node.type === "link") {
+      targets.push(node.destination ?? "");
+    }
+    for (let child = node.firstChild; child !== null; child = child.next) {
+      walk(child);
+    }
+  };
+  walk(new Parser().parse(md));
+  return targets;
+}
+
+describe("raw URLs in rich prose", () => {
+  it.each([
+    ["outside emphasis", `<b>x</b> see ${SRC} now`],
+    ["filling emphasis", `<b>${SRC}</b> x`],
+    ["inside emphasis", `<i>see ${SRC} now</i> x`],
+    ["filling emphasis between letters", `a<b>${SRC}</b>b`],
+    ["filling nested emphasis", `a<b><i>${SRC}</i></b><i>b</i>`],
+    ["right after emphasis", `<b>x</b>${SRC}`],
+    ["right after emphasis ending in punctuation", `<b>x:</b>${SRC}`],
+    ["right before emphasis", `${SRC}<b>x</b>`],
+    ["right before emphasis starting with punctuation", `${SRC}<b>(x)</b>`],
+    ["at the end of emphasis before a letter", `<b>see ${SRC}</b>x`],
+    ["in parentheses that emphasis fills", `x<b>(${SRC})</b>x`],
+    ["before a sentence's full stop", `<b>x</b> ${SRC}.`],
+    ["right after code", `<b><code>x</code></b>${SRC}`],
+    ["right before code", `${SRC}<code>x</code>`],
+    ["before a line break", `<b>x</b> ${SRC}<br>y`],
+    [
+      "split into spans of one style",
+      `<b>x</b> <span>https://e.</span>test/a<span>_b?q=1&amp;copy=2</span>`,
+    ],
+    ["in quotes that open in other text", `"<b>x</b> ${SRC}" <b>y</b>`],
+    ["after an exclamation mark", `<b>x!</b>${SRC}`],
+  ])("keeps the target of a URL %s", (_name, body) => {
+    const html = `<p>${body}</p>`;
+    const md = convert(html);
+    expect(linkTargets(md)).toEqual([URL]);
+    expect(commonmarkTargets(md)).toEqual([URL]);
+    assertStyleParity(html, md, "CommonMark");
+  });
+
+  it.each([
+    ["right before emphasis", `${PLAIN}<b>x</b>`],
+    ["filling emphasis before a letter", `<b>${PLAIN}</b>x`],
+    ["right after bold code", `<b><code>x</code></b>${PLAIN}`],
+    ["right before code", `${PLAIN}<code>x</code>`],
+    ["before a line break", `${PLAIN}<br>y`],
+    ["with a trailing slash before emphasis", `<b>${PLAIN}/</b>x`],
+  ])("keeps the target of a URL that needs no escape %s", (_name, body) => {
+    const html = `<p>${body}</p>`;
+    const md = convert(html);
+    const target = body.includes("/</b>") ? `${PLAIN}/` : PLAIN;
+    expect(linkTargets(md)).toEqual([target]);
+    assertStyleParity(html, md, "CommonMark");
+  });
+
+  it.each([
+    ["a heading", `<h2>${SRC} <b>x</b></h2>`],
+    ["a list item", `<ul><li><b>x</b> ${SRC}</li></ul>`],
+    ["a quote", `<blockquote><p>${SRC}</p></blockquote>`],
+    ["a link whose own target is rejected", `<p><b>x</b> <a href="javascript:x">${SRC}</a></p>`],
+  ])("keeps the target of a URL in %s", (_name, html) => {
+    expect(linkTargets(convert(html))).toEqual([URL]);
+  });
+
+  it.each([
+    ["www.e.test/a_b", "http://www.e.test/a_b"],
+    ["https://e.test/a|b", "https://e.test/a|b"],
+    ["https://e.test/?a=1&amp;copy;=2", "https://e.test/?a=1&copy;=2"],
+    ["https://e.test/a\\_b", "https://e.test/a\\_b"],
+    ["https://e.test/(a_b)", "https://e.test/(a_b)"],
+  ])("links %s, which a bare or <…> form would not carry", (src, target) => {
+    const html = `<p><b>x!</b>${src}<b>y</b></p>`;
+    const md = convert(html);
+    expect(linkTargets(md)).toEqual([target]);
+    assertStyleParity(html, md, "CommonMark");
+    // A raw pipe would add a cell when the text lands in a table row.
+    expect(md).not.toMatch(/(?<!\\)\|/);
+  });
+
+  it("reads a quote in its context, not at the edge of its styled text", () => {
+    // An inch mark, not an opening quote: the last `"` belongs to the URL.
+    expect(linkTargets(convert(`<p><b>5"</b> https://e.test/?q=a_b"</p>`))).toEqual([
+      'https://e.test/?q=a_b"',
+    ]);
+    // An opening quote whose text starts in another element.
+    expect(linkTargets(convert(`<p>"<b>x</b> https://e.test/?q=a_b"</p>`))).toEqual([
+      "https://e.test/?q=a_b",
+    ]);
+  });
+
+  it("keeps two URLs that touch at a style change apart", () => {
+    const md = convert(`<p>${SRC}<b>${SRC}</b></p>`);
+    expect(linkTargets(md)).toEqual([URL, URL]);
+  });
+
+  it("leaves a URL bare when nothing around it can join it", () => {
+    expect(convert(`<p><b>x</b> ${PLAIN} <b>${PLAIN}</b></p>`)).toBe(`**x** ${PLAIN} **${PLAIN}**`);
+    expect(convert(`<p><b>x</b> ${PLAIN}<br></p>`)).toBe(`**x** ${PLAIN}`);
+  });
+
+  it("leaves a URL too long to open as escaped text", () => {
+    const long = `https://e.test/a_${"b".repeat(MAX_HREF_LENGTH)}`;
+    expect(convert(`<p><b>x</b> ${long}</p>`)).toBe(`**x** ${long.replace("_", "\\_")}`);
+  });
+
+  it("does not count a linked URL as Markdown syntax of its own", () => {
+    expect(htmlToMarkdown(`<p>${SRC}</p>`)?.emittedMarkdownSyntax).toBe(false);
+  });
+});
+
+describe("raw URLs in a link label", () => {
+  it.each([
+    ["alone", SRC],
+    ["in a sentence", `see ${SRC} now`],
+    ["filling emphasis", `<b>${SRC}</b>`],
+    ["right before emphasis", `${SRC}<b>x</b>`],
+    ["right after bold code", `<b><code>x</code></b>${SRC}`],
+    ["right after emphasis ending in punctuation", `<b>x:</b>${SRC}`],
+    ["filling emphasis before a letter", `<b>${SRC}/</b>x`],
+    ["without anything to escape", PLAIN],
+    ["without anything to escape, right before emphasis", `${PLAIN}<b>x</b>`],
+    ["without a scheme", "www.e.test/a_b"],
+    ["with a character reference", "https://e.test/?a&amp;copy;=2"],
+    ["with brackets", "https://e.test/a[0]_b"],
+  ])("keeps the outer link and its text with a URL %s", (_name, label) => {
+    for (const html of [
+      `<p><a href="https://out.test/x">${label}</a></p>`,
+      `<p>a<b><a href="https://out.test/x">${label}</a></b>b</p>`,
+    ]) {
+      const md = convert(html);
+      expect(commonmarkTargets(md)).toEqual(["https://out.test/x"]);
+      assertStyleParity(html, md, "CommonMark");
+      // The editor's parser may see a bare URL in the label, but only a whole one.
+      expect(linkTargets(md).filter((url) => url !== PLAIN)).toEqual(["https://out.test/x"]);
+    }
+  });
+
+  it("leaves the usual URL-as-its-own-label link readable", () => {
+    expect(convert(`<p><a href="${PLAIN}">${PLAIN}</a></p>`)).toBe(`[${PLAIN}](${PLAIN})`);
+  });
+});
+
+it.each([
+  ["URLs", "[https://a/]"],
+  ["URLs that touch emphasis", "<b>https://a/_</b>https://a/"],
+  ["URLs written with a label", "!www.a.b/_ "],
+])("converts a long run of %s in linear time", (_name, unit) => {
+  const html = `<p>${unit.repeat(Math.floor(250_000 / unit.length))}</p>`;
+  const start = performance.now();
+  expect(htmlToMarkdown(html)).not.toBeNull();
+  expect(performance.now() - start).toBeLessThan(3_000);
+});
