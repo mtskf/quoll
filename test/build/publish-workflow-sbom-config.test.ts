@@ -348,7 +348,7 @@ describe("registry split layout", () => {
   const jobNames = [
     ...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/^ {2}(\S[^:\n]*):/gm),
   ].map((match) => match[1]);
-  const expectedJobs = ["build", "gate", "attest", "publish-marketplace", "publish-openvsx"];
+  const expectedJobs = ["build", "attest", "publish-marketplace", "publish-openvsx"];
   const buildJob = jobBlock(workflow, "build", label);
 
   function needs(job: string): string[] {
@@ -359,7 +359,7 @@ describe("registry split layout", () => {
     return flow[1].split(", ");
   }
 
-  it("declares exactly the build, gate, attest and registry jobs", () => {
+  it("declares exactly the build, attest and registry jobs", () => {
     expect(jobNames).toEqual(expectedJobs);
   });
 
@@ -370,44 +370,54 @@ describe("registry split layout", () => {
   });
 
   it.each([
-    { name: "attest", dependencies: ["build", "gate"] },
-    { name: "publish-marketplace", dependencies: ["build", "gate", "attest"] },
-    { name: "publish-openvsx", dependencies: ["build", "gate", "attest", "publish-marketplace"] },
-  ])("gates $name on its predecessors", ({ name, dependencies }) => {
+    { name: "attest", dependencies: ["build"], environment: [] },
+    {
+      name: "publish-marketplace",
+      dependencies: ["build", "attest"],
+      environment: ["environment"],
+    },
+    {
+      name: "publish-openvsx",
+      dependencies: ["build", "attest", "publish-marketplace"],
+      environment: ["environment"],
+    },
+  ])("gates $name on its predecessors", ({ name, dependencies, environment }) => {
     // Directly needing build makes its output available to every consumer.
-    // Directly needing gate keeps the approval if the chain is reordered.
-    // The preceding job's success is required for the next job to run.
+    // The preceding job's success is required for the next job to run. The exact
+    // key set also keeps `if` and `continue-on-error` off the job.
     const job = jobBlock(workflow, name, label);
-    expect(jobAttributeKeys(job)).toEqual(["needs", "permissions", "runs-on", "steps"]);
-    expect(needs(job)).toEqual(dependencies);
-    expectBlockSteps(job);
-  });
-
-  it("waits for approval in the release environment after build", () => {
-    // The reviewer rule lives in the repo's environment settings, so this pins
-    // the reference to it. A misspelt name would make GitHub create a new,
-    // unprotected environment and let the release through. The exact key set
-    // also keeps `if` and `continue-on-error` off the job.
-    const gate = jobBlock(workflow, "gate", label);
-    expect(jobAttributeKeys(gate)).toEqual([
-      "environment",
+    expect(jobAttributeKeys(job)).toEqual([
+      ...environment,
       "needs",
       "permissions",
       "runs-on",
       "steps",
     ]);
-    expect(needs(gate)).toEqual(["build"]);
-    expect(gate).toMatch(/^ {4}environment: release$/m);
+    expect(needs(job)).toEqual(dependencies);
+    expectBlockSteps(job);
   });
 
-  it("gives the gate no permissions, actions or secrets", () => {
-    const gate = jobBlock(workflow, "gate", label);
-    expect(gate).toMatch(/^ {4}permissions: \{\}$/m);
-    expectBlockSteps(gate);
-    expect(stepLabels(gate)).toEqual(["Record approval"]);
-    expect(stepBlock(gate, "Record approval", label).trimEnd()).toMatch(
-      /^ {8}run: echo "[^"$`]*"$/
-    );
+  it("requires the release environment for both publish jobs and no other", () => {
+    // Both registries' trusted publishers pin this name, and the reviewer rule
+    // lives in the repo's environment settings, so this pins the reference to
+    // them. On attest it would add an approval and an OIDC grant the registries
+    // accept.
+    const environments = jobNames.map((name) => [
+      name,
+      jobBlock(workflow, name, label).match(/^ {4}environment:.*$/gm) ?? [],
+    ]);
+    expect(environments).toEqual([
+      ["build", []],
+      ["attest", []],
+      ["publish-marketplace", ["    environment: release"]],
+      ["publish-openvsx", ["    environment: release"]],
+    ]);
+  });
+
+  it("references no secrets", () => {
+    // A secret is readable without the environment's approval. ovsx also prefers
+    // an OVSX_PAT over Trusted Publishing, even with --trusted-publishing.
+    expect(workflow).not.toMatch(/\bsecrets\b/i);
   });
 
   // The `permissions:` mapping opened at `indent`, as sorted `key: value`
@@ -438,7 +448,7 @@ describe("registry split layout", () => {
     { name: "build", permissions: ["contents: read"] },
     { name: "attest", permissions: ["attestations: write", "contents: read", "id-token: write"] },
     { name: "publish-marketplace", permissions: ["contents: read", "id-token: write"] },
-    { name: "publish-openvsx", permissions: ["contents: read"] },
+    { name: "publish-openvsx", permissions: ["contents: read", "id-token: write"] },
   ])("scopes $name to the permissions it uses", ({ name, permissions }) => {
     // Every step with id-token can mint an OIDC token for Trusted Publishing.
     expect(permissionsAt(jobBlock(workflow, name, label), 4)).toEqual(permissions);
@@ -551,9 +561,6 @@ describe("registry split layout", () => {
         expect(check).toMatch(
           /^ {8}run: echo "\$EXPECTED_SHA256 {2}extension\.vsix" \| sha256sum -c -$/m
         );
-      }
-      if (name === "publish-openvsx") {
-        expect(check).toMatch(/^ {10}OVSX_PAT: \$\{\{ secrets\.OPENVSX_PAT \}\}$/m);
       }
     }
   );

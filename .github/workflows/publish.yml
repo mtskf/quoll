@@ -5,12 +5,24 @@ on:
     tags:
       - 'v*'
 
-# A pushed `v*` tag builds a release, waits for approval, then publishes live to
-# the VS Code Marketplace via OIDC Trusted Publishing and to Open VSX via
-# OPENVSX_PAT. A tag runs the workflow of the commit it points at, so a tag on a
-# commit from before the gate job does not wait.
+# A pushed `v*` tag builds and attests a release, waits for approval, then
+# publishes live to the VS Code Marketplace and Open VSX via OIDC Trusted
+# Publishing.
 #
-# Job chain: build → gate → attest → publish-marketplace → publish-openvsx. The
+# Approval: both publish jobs run in the `release` environment, whose required
+# reviewer and `v*` tag policy live in the repo's environment settings. Each
+# publish job waits for its own approval unless GitHub releases it earlier.
+# GitHub creates a missing environment without protection, so deleting or
+# renaming it there removes the approval. The registries pin the same name.
+#
+# A tag runs the workflow of the commit it points at, so this file alone cannot
+# enforce the approval. The registries do: the Trusted Publishing registration
+# at each one names this repo, this workflow file and the `release` environment,
+# and a job outside that environment gets an OIDC token without the environment
+# claim, which they refuse. This holds only while both registrations pin the
+# environment. The maintainer sets that at each registry, outside this repo.
+#
+# Job chain: build → attest → publish-marketplace → publish-openvsx. The
 # chain keeps a failed Marketplace publish from reaching Open VSX. Use Re-run failed
 # jobs, never Re-run all jobs. A failed-job retry reuses successful job outputs
 # and the artifact from the earlier attempt, so an Open VSX failure can retry
@@ -20,12 +32,10 @@ on:
 # A registry that stored the upload but reported failure also retries red
 # on the duplicate version. Check the registry page, then bump the version.
 #
-# The workflow token stays read-only. Only attest (Sigstore signing) and
-# publish-marketplace (Trusted Publishing exchange) hold id-token: write.
-# The Trusted Publishing policy matches this workflow file, so any step with
-# an OIDC grant can mint a Marketplace credential. Keeping the grant out of
-# build keeps it away from the build tools and anchore/sbom-action. Open VSX
-# authenticates with its own token and needs only contents: read.
+# The workflow token stays read-only. Only attest (Sigstore signing) and the
+# publish jobs (Trusted Publishing exchange) hold id-token: write. Any step in a
+# publish job can mint a publish credential. Keeping the grant out of build
+# keeps it away from the build tools and anchore/sbom-action.
 # File-subject attestations need attestations: write. Registry storage records
 # would also need artifact-metadata: write.
 permissions:
@@ -142,7 +152,7 @@ jobs:
       # Ordering keeps SBOM generation before packaging. The action has no
       # packaged bytes to modify, and audit-vsix gates the exact .vsix before
       # build records its digest. Build has no id-token grant, so it cannot
-      # mint a Marketplace credential. The SBOM travels to attest in the
+      # mint a publish credential. The SBOM travels to attest in the
       # handoff artifact and remains available as the sbom-action artifact.
       #
       # `config:` is REQUIRED, not cosmetic: syft's package.json cataloger is
@@ -188,8 +198,8 @@ jobs:
       # any internal file (docs/, .github/, .claude/, raw *.ts,
       # *.map, lockfiles, .env*, coverage, test fixtures) slipped
       # into the bundle. An approved tag push goes live to
-      # Marketplace + Open VSX — this is the last content gate before the
-      # approval, attest and publish.
+      # Marketplace + Open VSX — this is the last content gate before
+      # attest, the approval and publish.
       - name: Audit .vsix contents
         run: node scripts/audit-vsix.mjs extension.vsix
 
@@ -214,23 +224,10 @@ jobs:
           # retries. After expiry the download fails closed.
           retention-days: 7
 
-  # Holds the release until a required reviewer of the `release` environment
-  # approves it. It runs after build so that build and audit failures show before
-  # anyone is asked, and before attest because attest's OIDC grant can already
-  # mint a Marketplace credential. The reviewer rule and the `v*` tag policy live
-  # in the repo's environment settings. GitHub creates a missing environment
-  # without protection, so deleting or renaming it there removes the gate.
-  gate:
-    needs: [build]
-    runs-on: ubuntu-latest
-    environment: release
-    permissions: {}
-    steps:
-      - name: Record approval
-        run: echo "Release approved."
-
+  # Runs before the approval. Its OIDC token carries no environment claim, so
+  # the registries refuse it (see the header).
   attest:
-    needs: [build, gate]
+    needs: [build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -272,13 +269,13 @@ jobs:
           sbom-path: sbom.spdx.json
 
   publish-marketplace:
-    needs: [build, gate, attest]
+    needs: [build, attest]
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write
     steps:
-      # Every step with this job's OIDC grant can mint a Marketplace credential.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -304,7 +301,7 @@ jobs:
       # (audience marketplace.visualstudio.com, via this job's
       # `id-token: write`) for a short-lived Marketplace credential. The
       # publisher's Trusted Publishing policy (owner mtskf, repo quoll, workflow
-      # publish.yml, no environment) decides who may publish, so this step
+      # publish.yml, environment release) decides who may publish, so this step
       # needs no long-lived PAT. Why now: Azure DevOps retires Global PATs on
       # 2027-01-27, which would have broken the VSCODE_PAT path. Needs
       # @vscode/vsce >= 4.1.0: 4.0.0's token exchange omits `api-version`, so
@@ -315,10 +312,12 @@ jobs:
         run: scripts/publish-registry.sh marketplace extension.vsix "$EXPECTED_SHA256"
 
   publish-openvsx:
-    needs: [build, gate, attest, publish-marketplace]
+    needs: [build, attest, publish-marketplace]
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -341,10 +340,11 @@ jobs:
         with:
           name: extension-vsix
 
-      # Pass the token through the environment to keep it out of process arguments.
-      # The script fails on an empty secret so this job can be retried after rotation.
+      # OIDC Trusted Publishing: ovsx exchanges this job's GitHub OIDC token for
+      # a short-lived Open VSX credential. The trusted publisher registered for
+      # mtskf.quoll (repo mtskf/quoll, workflow publish.yml, environment release)
+      # decides who may publish. Renaming this file breaks the match.
       - name: Publish to Open VSX
         env:
           EXPECTED_SHA256: ${{ needs.build.outputs.vsix-sha256 }}
-          OVSX_PAT: ${{ secrets.OPENVSX_PAT }}
         run: scripts/publish-registry.sh openvsx extension.vsix "$EXPECTED_SHA256"
