@@ -27,11 +27,11 @@ export function escapeText(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/[`*_[\]<~|&=]/g, "\\$&");
 }
 
-// The scheme and host of a raw URL. An `http(s)://` one must not follow an ASCII
+// The scheme, host and port of a raw URL. An `http(s)://` one must not follow an ASCII
 // letter or digit. A `www.` one must also not sit inside a path, another URL, an
 // email address or a longer name.
 const RAW_URL_HEAD =
-  /(?<![a-z\d])https?:\/\/[\p{L}\p{N}][\p{L}\p{M}\p{N}_.:@%-]*|www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?/giu;
+  /(?<![a-z\d])https?:\/\/(?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_.:%-]*@)?[\p{L}\p{N}][\p{L}\p{M}\p{N}_.%-]*(?::\d+)?|www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?/giu;
 
 /** GFM links a `www.` host only when at least two labels follow the `www.` and the
  *  last two have no `_`. */

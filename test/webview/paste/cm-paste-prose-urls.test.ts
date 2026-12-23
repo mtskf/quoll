@@ -112,6 +112,17 @@ describe("raw URLs in rich prose", () => {
     assertStyleParity(html, md, "CommonMark");
   });
 
+  it.each([
+    ["https://e.test:news", "https://e.test", ":news"],
+    ["https://e.test:news/a_b", "https://e.test", ":news/a\\_b"],
+    ["https://e.test:8443", "https://e.test:8443", ""],
+    ["https://user:pw@e.test:8443/a_b", "https://user:pw@e.test:8443/a_b", ""],
+  ])("reads only a number after the host of %s as its port", (text, url, rest) => {
+    const md = convert(`<p><b>x</b>${text}</p>`);
+    expect(md).toBe(`**x**<${url}>${rest}`);
+    expect(linkTargets(md)).toEqual([url]);
+  });
+
   it("links a query right after the longest host name and a port", () => {
     const labels = [63, 63, 63, 61].map((length) => "a".repeat(length));
     const url = `https://${labels.join(".")}:8443?flag`;
