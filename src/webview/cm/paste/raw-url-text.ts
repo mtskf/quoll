@@ -201,6 +201,18 @@ export function mayHoldRawUrl(text: string): boolean {
   return /https?:\/\/|www\./i.test(text);
 }
 
+/** Can a URL in this whitespace-free token stay bare, as far as the token itself goes?
+ *  Not when the token needs an escape, holds a quote or `>` that would join the URL, or
+ *  has a URL the editor's parser would cut short. */
+export function staysBare(token: string): boolean {
+  return (
+    escapeText(token) === token &&
+    !/['">]/.test(token) &&
+    !HOST_THEN_QUERY.test(token) &&
+    !HAS_USER_INFO.test(token)
+  );
+}
+
 export interface TextPart {
   readonly text: string;
   /** Write it with `urlSource`, not `escapeText`. */
@@ -212,24 +224,15 @@ export interface TextPart {
  *
  *  `prev` and `next` are the characters the token touches in separately written source
  *  (emphasis, code, a link, a line break), "" for none. That source would join a bare
- *  URL. A URL stays in the text when it touches nothing and its token needs no escape
- *  and holds no quote or `>` that would join it, unless it has user information or its
- *  query or fragment follows the host directly. So does a URL over the length Quoll
- *  opens: the renderer would refuse the link and show its source. */
+ *  URL. A URL stays in the text when it touches nothing and `staysBare`. So does a URL
+ *  over the length Quoll opens: the renderer would refuse the link and show its source. */
 export function splitRawUrls(
   token: string,
   opened: Opened,
   prev = "",
   next = ""
 ): readonly TextPart[] {
-  if (
-    prev === "" &&
-    next === "" &&
-    escapeText(token) === token &&
-    !/['">]/.test(token) &&
-    !HOST_THEN_QUERY.test(token) &&
-    !HAS_USER_INFO.test(token)
-  ) {
+  if (prev === "" && next === "" && staysBare(token)) {
     return [{ text: token, isUrl: false }];
   }
   const parts: TextPart[] = [];

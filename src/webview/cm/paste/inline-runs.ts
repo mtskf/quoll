@@ -20,6 +20,7 @@ import {
   mayHoldRawUrl,
   nothingOpened,
   splitRawUrls,
+  staysBare,
   urlSource,
 } from "./raw-url-text.js";
 
@@ -222,7 +223,7 @@ function splitUrlUnits(units: readonly Unit[], opts: InlineRunOptions): Unit[] {
     if (opts.inLabel) {
       // Styled: the editor's parser reads a marker between a bare URL and the `]` as
       // part of the URL.
-      const damaged = u.style !== 0 || prev + next !== "" || opts.escapeText(u.text) !== u.text;
+      const damaged = u.style !== 0 || prev + next !== "" || !staysBare(u.text);
       return [damaged && mayHoldRawUrl(u.text) ? { ...u, unlink: true } : u];
     }
     return splitRawUrls(u.text, opened, prev, next).map((part) =>

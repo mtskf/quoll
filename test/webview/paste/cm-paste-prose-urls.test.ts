@@ -243,6 +243,10 @@ describe("raw URLs in a link label", () => {
     ["without a scheme", "www.e.test/a_b"],
     ["with a character reference", "https://e.test/?a&amp;copy;=2"],
     ["with brackets", "https://e.test/a[0]_b"],
+    ["with a query right after the host", "https://e.test?flag"],
+    ["with a fragment right after the host", "https://e.test#section"],
+    ["with user information", "https://user.test@e.test/a"],
+    ["in quotes", '"https://e.test/b"'],
   ])("keeps the outer link and its text with a URL %s", (_name, label) => {
     for (const html of [
       `<p><a href="https://out.test/x">${label}</a></p>`,
