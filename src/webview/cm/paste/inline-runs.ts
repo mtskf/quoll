@@ -72,7 +72,8 @@ export interface InlineRunOptions {
 export interface InlineRunResult {
   readonly markdown: string;
   /** True iff the output contains an emphasis marker this serializer emitted.
-   *  Code and link syntax are flagged by the collector, which owns those gates. */
+   *  Code and link syntax are flagged by the collector, which owns those gates. A raw
+   *  URL written as a link is not flagged: the source had only its text. */
   readonly emittedSyntax: boolean;
 }
 

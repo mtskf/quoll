@@ -98,6 +98,24 @@ describe("raw URLs in rich prose", () => {
     expect(md).not.toMatch(/(?<!\\)\|/);
   });
 
+  it.each([
+    ["www. after a colon", "see:www.e.test/a_b", "http://www.e.test/a_b"],
+    ["www. after a colon, before emphasis", "see:www.e.test/a<b>x</b>", "http://www.e.test/a"],
+    ["a query right after the host", "https://e.test?flag", "https://e.test?flag"],
+    ["a fragment right after the host", "https://e.test#section", "https://e.test#section"],
+    ["a hashbang right after the host", "https://e.test#!/a", "https://e.test#!/a"],
+    ["a query right after a www. host", "www.e.test?flag", "http://www.e.test?flag"],
+  ])("links the whole of a URL with %s", (_name, body, target) => {
+    const html = `<p><b>See</b> ${body}</p>`;
+    const md = convert(html);
+    expect(linkTargets(md)).toEqual([target]);
+    assertStyleParity(html, md, "CommonMark");
+  });
+
+  it("leaves a host bare before a question mark that ends the sentence", () => {
+    expect(convert("<p><b>Is it</b> https://e.test?</p>")).toBe("**Is it** https://e.test?");
+  });
+
   it("reads a quote in its context, not at the edge of its styled text", () => {
     // An inch mark, not an opening quote: the last `"` belongs to the URL.
     expect(linkTargets(convert(`<p><b>5"</b> https://e.test/?q=a_b"</p>`))).toEqual([
@@ -165,6 +183,7 @@ it.each([
   ["URLs", "[https://a/]"],
   ["URLs that touch emphasis", "<b>https://a/_</b>https://a/"],
   ["URLs written with a label", "!www.a.b/_ "],
+  ["www. labels in one word", "www."],
 ])("converts a long run of %s in linear time", (_name, unit) => {
   const html = `<p>${unit.repeat(Math.floor(250_000 / unit.length))}</p>`;
   const start = performance.now();

@@ -31,7 +31,7 @@ export function escapeText(text: string): string {
 // letter or digit. A `www.` one must also not sit inside a path, another URL, an
 // email address or a longer name.
 const RAW_URL_HEAD =
-  /(?<![a-z\d])https?:\/\/[\p{L}\p{N}][\p{L}\p{M}\p{N}_.:@%-]*|www\.(?<![a-z\d/.:@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?/giu;
+  /(?<![a-z\d])https?:\/\/[\p{L}\p{N}][\p{L}\p{M}\p{N}_.:@%-]*|www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?/giu;
 
 /** GFM links a `www.` host only when at least two labels follow the `www.` and the
  *  last two have no `_`. */
@@ -39,6 +39,11 @@ function isWwwHost(head: string): boolean {
   const labels = head.replace(/\.?(?::\d+)?$/, "").split(".");
   return labels.length > 2 && labels.every(Boolean) && !/_/.test(labels.slice(-2).join());
 }
+
+// A query or fragment right after the host. The editor's parser ends a bare URL before
+// it. Punctuation alone after the host ends the sentence instead. Bounded by the longest
+// host name, which keeps the search linear.
+const HOST_THEN_QUERY = /(?:https?:\/\/|www\.)[^/?#]{1,253}[?#][?!.,:;)]*[^?!.,:;)]/i;
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const BACKTICKS = /`+/y;
@@ -188,15 +193,22 @@ export interface TextPart {
  *  `prev` and `next` are the characters the token touches in separately written source
  *  (emphasis, code, a link, a line break), "" for none. That source would join a bare
  *  URL. A URL stays in the text when it touches nothing and its token needs no escape
- *  and holds no quote or `>` that would join it. So does a URL over the length Quoll
- *  opens: the renderer would refuse the link and show its source. */
+ *  and holds no quote or `>` that would join it, unless its query or fragment follows
+ *  the host directly. So does a URL over the length Quoll opens: the renderer would
+ *  refuse the link and show its source. */
 export function splitRawUrls(
   token: string,
   opened: Opened,
   prev = "",
   next = ""
 ): readonly TextPart[] {
-  if (prev === "" && next === "" && escapeText(token) === token && !/['">]/.test(token)) {
+  if (
+    prev === "" &&
+    next === "" &&
+    escapeText(token) === token &&
+    !/['">]/.test(token) &&
+    !HOST_THEN_QUERY.test(token)
+  ) {
     return [{ text: token, isUrl: false }];
   }
   const parts: TextPart[] = [];

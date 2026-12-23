@@ -288,7 +288,7 @@ describe("htmlToMarkdown — inline constructs", () => {
   it("escapes pipes so pasted prose cannot fabricate a GFM table", () => {
     // A pipe line followed by a delimiter-shaped line (here split by <br>) would
     // otherwise parse as a GFM table header+delimiter — pasted prose must remain a
-    // paragraph. escapeInline must escape `|` (mirroring escapeCell) to prevent it.
+    // paragraph. escapeText (raw-url-text.ts) must escape `|` to prevent it.
     const md = convert("<p>h1 | h2<br>:-|:-</p>");
     expect(md).toBe("h1 \\| h2\\\n:-\\|:-");
     // Behavioural pin against Quoll's shipped GFM parser: no Table node forms.

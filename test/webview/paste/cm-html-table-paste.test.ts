@@ -269,6 +269,18 @@ describe("htmlTableToGfm — raw URLs", () => {
     }
   );
 
+  it("writes a URL whose only special character is a pipe with no raw pipe", () => {
+    const link = "[https\\://e\\.test/a\\|b](https://e.test/a&#124;b)";
+    const { cell, caption } = pasteText("https://e.test/a|b");
+    expect(cell.split("\n")).toEqual([`| ${link} | c |`, "| --- | --- |"]);
+    expect(caption.split("\n")[0]).toBe(link);
+    expect(linkTargets(cell)).toEqual(["https://e.test/a|b"]);
+    const host = document.createElement("div");
+    host.append(...renderCellInline(link));
+    expect(host.textContent).toBe("https://e.test/a|b");
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("https://e.test/a|b");
+  });
+
   it("keeps marks literal in the label of a URL that needs an encoded destination", () => {
     const { cell, caption } = pasteText("https://e.test/a^b^~c~:x:*d*&copy;=2");
     const nodes = new Set<string>();

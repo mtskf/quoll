@@ -8,7 +8,8 @@
 //  - `null` — nothing convertible. `decideRichPaste` returns null, and the
 //    clipboard's own text (if any) is pasted by `decideClipboardPaste`.
 //  - `emittedMarkdownSyntax === false` — the walk produced escaped text and line
-//    structure only. When `text/plain` or `text/uri-list` exists,
+//    structure only (a raw URL counts as text, even when it is written as a link to
+//    keep its target). When `text/plain` or `text/uri-list` exists,
 //    `decideClipboardPaste` inserts those clipboard bytes. This module's escaped
 //    rendering is used only when neither flavour exists (an HTML-only clipboard).
 //    See the `HtmlToMarkdownResult` docblock at the bottom.
@@ -782,8 +783,9 @@ function collectBlocks(parent: Element, depth: number, ctx: Ctx): readonly Block
  *
  *  `emittedMarkdownSyntax` is false when the walk produced escaped text and line
  *  structure only — no emphasis / link / code / heading / list / quote / table /
- *  rule. It does NOT mean the HTML flavour was redundant: line structure (a
- *  `<br>` hard break, `<div>`-per-line blocking) is information only that flavour
+ *  rule. A raw URL written as `<url>` or `[url](…)` to keep its target counts as text:
+ *  the clipboard's plain text holds the same URL undamaged. It does NOT mean the HTML
+ *  flavour was redundant: line structure (a `<br>` hard break, `<div>`-per-line blocking) is information only that flavour
  *  carries, and the caller's defer trades it away — deliberately, because escaped
  *  output would corrupt Markdown the user typed by hand, and because producers in
  *  practice mirror their block structure into `text/plain`. See the defer site in
