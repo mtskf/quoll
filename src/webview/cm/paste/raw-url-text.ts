@@ -36,11 +36,11 @@ export function escapeText(text: string): string {
 // after the URL (`https://e.test,me@e.test`): a separator right after the host or port,
 // with no `:` between it and the `@`.
 const HOST_CHARS = String.raw`[\p{L}\p{M}\p{N}_.%-]*`;
+const HTTP_HOST = String.raw`(?:[\p{L}\p{N}]|%[\da-f]{2})${HOST_CHARS}`;
 const USER_CHAR = String.raw`\p{L}\p{M}\p{N}_.%~!$&'()*+,;=-`;
-const THEN_ADDRESS = String.raw`${HOST_CHARS}(?::\d+)?[,;()'][${USER_CHAR}]*@`;
+const THEN_ADDRESS = String.raw`${HTTP_HOST}(?::\d+)?[,;()'][${USER_CHAR}]*@`;
 const USER_INFO = `(?!${THEN_ADDRESS})[:@${USER_CHAR}]*@`;
 const AFTER_USER_INFO = String.raw`${USER_INFO}(?:\[[\da-f:.]*\]|${HOST_CHARS})`;
-const HTTP_HOST = String.raw`(?:[\p{L}\p{N}]|%[\da-f]{2})${HOST_CHARS}`;
 const HTTP_HEAD = String.raw`(?<![a-z\d])https?:\/\/(?:${AFTER_USER_INFO}|${HTTP_HOST})(?::\d+)?`;
 const WWW_HEAD = String.raw`www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?`;
 const RAW_URL_HEAD = new RegExp(`${HTTP_HEAD}|${WWW_HEAD}`, "giu");

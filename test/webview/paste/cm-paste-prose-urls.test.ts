@@ -137,6 +137,7 @@ describe("raw URLs in rich prose", () => {
     "https://user.test:p'ass@e.test/a_b",
     "https://user.test:p(as)s@e.test/a_b",
     "https://user.test:123!@e.test/a_b",
+    "https://,bob!tag@e.test/a_b",
     "https://user.test:123!x@e.test/a_b",
     "https://user.test!name:pw@e.test/a_b",
     "https://user.test,name:pw@e.test/a_b",
