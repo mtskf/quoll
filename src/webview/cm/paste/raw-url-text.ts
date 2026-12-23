@@ -32,19 +32,26 @@ export function escapeText(text: string): string {
 // URL, an email address or a longer name.
 //
 // Any host may follow user information, so that a host this pattern cannot read never
-// leaves the user information to pass for one.
+// leaves the user information to pass for one. Punctuation that separates a URL from an
+// address after it (`https://e.test,me@e.test`) is read as part of a password only, and
+// not after a port number.
 const HOST_CHARS = String.raw`[\p{L}\p{M}\p{N}_.%-]*`;
-const AFTER_USER_INFO = String.raw`[\p{L}\p{M}\p{N}_.:@%~!$&'()*+,;=-]*@(?:\[[\da-f:.]*\]|${HOST_CHARS})`;
+const PASSWORD = String.raw`:(?!\d+[!'(),;])[\p{L}\p{M}\p{N}_.:@%~!$&'()*+,;=-]*`;
+const USER_INFO = String.raw`[\p{L}\p{M}\p{N}_.@%~$&*+=-]*(?:${PASSWORD})?@`;
+const AFTER_USER_INFO = String.raw`${USER_INFO}(?:\[[\da-f:.]*\]|${HOST_CHARS})`;
 const HTTP_HOST = String.raw`(?:[\p{L}\p{N}]|%[\da-f]{2})${HOST_CHARS}`;
 const HTTP_HEAD = String.raw`(?<![a-z\d])https?:\/\/(?:${AFTER_USER_INFO}|${HTTP_HOST})(?::\d+)?`;
 const WWW_HEAD = String.raw`www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?`;
 const RAW_URL_HEAD = new RegExp(`${HTTP_HEAD}|${WWW_HEAD}`, "giu");
 
+const TEXT_AFTER_HOST =
+  /(\.[a-z]{2,})(?![\p{Script=Latin}\p{M}])[^\p{ASCII}][^.:@]*(?::\d+)?\.*$/iu;
+
 /** `head` without the text that follows a host with no space (`https://e.testを`). A top
- *  level domain is all ASCII or all not, so a last label that starts in ASCII ends
- *  where the ASCII does. */
+ *  level domain does not mix ASCII with another script, so a last label that starts in
+ *  ASCII ends there. Accented Latin letters do go on (`.vermögensberatung`). */
 function trimHead(head: string): string {
-  return head.replace(/(\.[a-z]{2,})[^\p{ASCII}][^.:@]*(?::\d+)?$/iu, "$1");
+  return head.replace(TEXT_AFTER_HOST, "$1");
 }
 
 /** GFM links a `www.` host only when at least two labels follow the `www.` and the
@@ -59,7 +66,7 @@ function isWwwHost(head: string): boolean {
 const PARSER_HEAD = /(?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+(?::\d+)?/y;
 
 // User information, which the editor's parser takes for the host of a bare URL.
-const HAS_USER_INFO = /https?:\/\/[^/?#]*@/i;
+const HAS_USER_INFO = new RegExp(`https?://${USER_INFO}`, "iu");
 
 // The rest of an email address (its local part is at most 64 characters long).
 const EMAIL_REST = /[\w.+-]{0,64}@/y;

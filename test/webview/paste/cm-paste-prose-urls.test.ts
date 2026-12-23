@@ -151,6 +151,36 @@ describe("raw URLs in rich prose", () => {
     }
   });
 
+  it.each([
+    ["https://e.testを参照.", "https://e.test"],
+    ["https://e.testを参照a_b.", "https://e.test"],
+    ["https://e.test,bob@mail.test", "https://e.test"],
+    ["https://e.test,bob_c@mail.test", "https://e.test"],
+    ["(https://e.test),bob_c@mail.test", "https://e.test"],
+    ["https://e.test(@foo_bar)", "https://e.test"],
+    ["https://e.test:80,bob_c@mail.test", "https://e.test:80"],
+  ])("ends the first URL of %s at its host", (text, target) => {
+    const prose = `<p><b>x</b> ${text} y</p>`;
+    for (const html of [
+      prose,
+      `<p><b>x</b>${text}</p>`,
+      `<table><caption>${text}</caption><tr><td>a</td></tr></table>`,
+      `<table><tr><td>${text}</td></tr></table>`,
+    ]) {
+      expect(linkTargets(convert(html))[0]).toBe(target);
+    }
+    assertStyleParity(prose, convert(prose), "CommonMark");
+  });
+
+  it("does not make an image of a URL after an exclamation mark", () => {
+    const html = "<p><b>See</b> !www.e.test/a_b</p>";
+    const md = convert(html);
+    expect(md).toContain("](http://www.e.test/a_b)");
+    expect(linkTargets(md)).toEqual(["http://www.e.test/a_b"]);
+    expect(commonmarkTargets(md)).toEqual(["http://www.e.test/a_b"]);
+    assertStyleParity(html, md, "CommonMark");
+  });
+
   // The editor's parser would end these hosts early in a bare URL.
   it.each([
     "https://www.bücher.test/a",
@@ -158,6 +188,8 @@ describe("raw URLs in rich prose", () => {
     "https://a.b.例え.テスト:80/a",
     "https://www.e%2Dx.test/a",
     "https://e.test./a",
+    "https://e.vermögensberatung/a_b",
+    "https://e.vermögensberatung/a",
   ])("keeps the whole host of %s", (url) => {
     for (const html of [
       `<p><b>x</b> ${url} y</p>`,
