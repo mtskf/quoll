@@ -34,7 +34,7 @@ export function escapeText(text: string): string {
 // Any host may follow user information, so that a host this pattern cannot read never
 // leaves the user information to pass for one.
 const HOST_CHARS = String.raw`[\p{L}\p{M}\p{N}_.%-]*`;
-const AFTER_USER_INFO = String.raw`[\p{L}\p{M}\p{N}_.:@%~!$&*+,;=-]*@(?:\[[\da-f:.]*\]|${HOST_CHARS})`;
+const AFTER_USER_INFO = String.raw`[\p{L}\p{M}\p{N}_.:@%~!$&'()*+,;=-]*@(?:\[[\da-f:.]*\]|${HOST_CHARS})`;
 const HTTP_HOST = String.raw`(?:[\p{L}\p{N}]|%[\da-f]{2})${HOST_CHARS}`;
 const HTTP_HEAD = String.raw`(?<![a-z\d])https?:\/\/(?:${AFTER_USER_INFO}|${HTTP_HOST})(?::\d+)?`;
 const WWW_HEAD = String.raw`www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?`;

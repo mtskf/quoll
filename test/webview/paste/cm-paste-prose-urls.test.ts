@@ -134,6 +134,8 @@ describe("raw URLs in rich prose", () => {
     "https://user.test:pw@/a",
     "https://user.test@[::1]:8443/a",
     "https://me@corp.test:pw@e.test/a",
+    "https://user.test:p'ass@e.test/a_b",
+    "https://user.test:p(as)s@e.test/a_b",
   ])("does not take the user information of %s for its host", (url) => {
     for (const html of [
       `<p><b>x</b> ${url} y</p>`,
@@ -173,7 +175,7 @@ describe("raw URLs in rich prose", () => {
   });
 
   it.each(["www.first.last@e.test", "www.first.last+tag@e.test"])(
-    "does not link the www. in the email address %s",
+    "leaves the email address %s as it was typed",
     (address) => {
       const md = convert(`<p><b>x</b>mailto:${address}</p>`);
       expect(md).toBe(`**x**mailto:${address}`);
@@ -195,6 +197,16 @@ describe("raw URLs in rich prose", () => {
     expect(linkTargets(convert(`<p>"<b>x</b> https://e.test/?q=a_b"</p>`))).toEqual([
       "https://e.test/?q=a_b",
     ]);
+  });
+
+  it.each([
+    ["before", `${PLAIN}<a href="https://out.test/x">k</a>`, [PLAIN, "https://out.test/x"]],
+    ["after", `<a href="https://out.test/x">k</a>${PLAIN}`, ["https://out.test/x", PLAIN]],
+  ])("keeps both targets of a URL right %s a link", (_name, body, targets) => {
+    const html = `<p>${body}</p>`;
+    const md = convert(html);
+    expect(linkTargets(md)).toEqual(targets);
+    assertStyleParity(html, md, "CommonMark");
   });
 
   it("keeps two URLs that touch at a style change apart", () => {
