@@ -151,6 +151,35 @@ describe("raw URLs in rich prose", () => {
     }
   });
 
+  // The editor's parser would end these hosts early in a bare URL.
+  it.each([
+    "https://www.bücher.test/a",
+    "https://www.bücher.test",
+    "https://a.b.例え.テスト:80/a",
+    "https://www.e%2Dx.test/a",
+    "https://e.test./a",
+  ])("keeps the whole host of %s", (url) => {
+    for (const html of [
+      `<p><b>x</b> ${url} y</p>`,
+      `<table><caption>${url}</caption><tr><td>a</td></tr></table>`,
+      `<table><tr><td>${url}</td></tr></table>`,
+    ]) {
+      expect(linkTargets(convert(html))).toEqual([url]);
+    }
+    const label = `<p><a href="https://out.test/x">${url}</a></p>`;
+    expect(linkTargets(convert(label))).toEqual(["https://out.test/x"]);
+    assertStyleParity(label, convert(label), "CommonMark");
+  });
+
+  it.each([
+    "https://e.test.",
+    "https://e.testを参照",
+    "https://e.test/é?a#b",
+    "http://localhost/a",
+  ])("leaves %s bare", (text) => {
+    expect(convert(`<p><b>x</b> ${text} y</p>`)).toBe(`**x** ${text} y`);
+  });
+
   it.each([
     ["https://e.testを参照", "https://e.test"],
     ["https://e.test:80を参照", "https://e.test:80"],

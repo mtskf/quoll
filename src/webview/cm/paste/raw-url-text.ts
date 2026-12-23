@@ -54,10 +54,9 @@ function isWwwHost(head: string): boolean {
   return labels.length > 2 && labels.every(Boolean) && !/_/.test(labels.slice(-2).join());
 }
 
-// A query or fragment right after the host. The editor's parser ends a bare URL before
-// it. Punctuation alone after the host ends the sentence instead. Bounded by the longest
-// host name, which keeps the search linear.
-const HOST_THEN_QUERY = /(?:https?:\/\/|www\.)[^/?#]{1,253}(?::\d{1,5})?[?#][?!.,:;)]*[^?!.,:;)]/i;
+// The start of a bare URL as the editor's parser (@lezer/markdown) reads it. It goes on
+// after this only where a `/` follows.
+const PARSER_HEAD = /(?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+(?::\d+)?/y;
 
 // User information, which the editor's parser takes for the host of a bare URL.
 const HAS_USER_INFO = /https?:\/\/[^/?#]*@/i;
@@ -201,6 +200,37 @@ export function mayHoldRawUrl(text: string): boolean {
   return /https?:\/\/|www\./i.test(text);
 }
 
+/** The start and the end of the host of the next raw URL, from `RAW_URL_HEAD.lastIndex`. */
+function nextHead(token: string): { index: number; end: number } | null {
+  for (let head = RAW_URL_HEAD.exec(token); head; head = RAW_URL_HEAD.exec(token)) {
+    const start = trimHead(head[0]);
+    const end = head.index + start.length;
+    EMAIL_REST.lastIndex = end;
+    if (!/^www/i.test(start) || (isWwwHost(start) && !EMAIL_REST.test(token))) {
+      return { index: head.index, end };
+    }
+  }
+  return null;
+}
+
+/** Would the editor's parser link only the first part of a bare URL in `token`? */
+function parserCutsUrl(token: string): boolean {
+  RAW_URL_HEAD.lastIndex = 0;
+  for (let head = nextHead(token); head; head = nextHead(token)) {
+    const end = rawUrlEnd(token, head.index, head.end, nothingOpened());
+    PARSER_HEAD.lastIndex = head.index;
+    if (
+      PARSER_HEAD.test(token) &&
+      PARSER_HEAD.lastIndex < end &&
+      token[PARSER_HEAD.lastIndex] !== "/"
+    ) {
+      return true;
+    }
+    RAW_URL_HEAD.lastIndex = end;
+  }
+  return false;
+}
+
 /** Can a URL in this whitespace-free token stay bare, as far as the token itself goes?
  *  Not when the token needs an escape, holds a quote or `>` that would join the URL, or
  *  has a URL the editor's parser would cut short. */
@@ -208,8 +238,8 @@ export function staysBare(token: string): boolean {
   return (
     escapeText(token) === token &&
     !/['">]/.test(token) &&
-    !HOST_THEN_QUERY.test(token) &&
-    !HAS_USER_INFO.test(token)
+    !HAS_USER_INFO.test(token) &&
+    !parserCutsUrl(token)
   );
 }
 
@@ -241,15 +271,9 @@ export function splitRawUrls(
   let textFrom = 0; // start of the text not in `parts` yet
   let from = 0; // end of the last URL
   RAW_URL_HEAD.lastIndex = 0;
-  for (let head = RAW_URL_HEAD.exec(token); head; head = RAW_URL_HEAD.exec(token)) {
-    const start = trimHead(head[0]);
-    const headEnd = head.index + start.length;
-    EMAIL_REST.lastIndex = headEnd;
-    if (/^www/i.test(start) && (!isWwwHost(start) || EMAIL_REST.test(token))) {
-      continue;
-    }
+  for (let head = nextHead(token); head; head = nextHead(token)) {
     trackOpened(token, from, head.index, opened, before, after);
-    from = rawUrlEnd(token, head.index, headEnd, opened);
+    from = rawUrlEnd(token, head.index, head.end, opened);
     RAW_URL_HEAD.lastIndex = from;
     const url = token.slice(head.index, from);
     if (urlTarget(url).length > MAX_HREF_LENGTH) {
