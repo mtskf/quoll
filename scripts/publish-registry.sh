@@ -31,10 +31,5 @@ if [[ "$registry" == marketplace ]]; then
   exec pnpm exec vsce publish --oidc --no-dependencies --packagePath "$vsix"
 fi
 
-# An empty token would send the CLI to an interactive prompt on the runner.
-if [[ -z "${OVSX_PAT:-}" ]]; then
-  echo '::error::OPENVSX_PAT is unset or empty. Set it before retrying the Open VSX job.' >&2
-  exit 1
-fi
-
-exec pnpm exec ovsx publish "$vsix"
+# The flag makes a missing OIDC token an error instead of an interactive prompt.
+exec pnpm exec ovsx publish --trusted-publishing "$vsix"

@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const script = fileURLToPath(new URL("../../scripts/publish-registry.sh", import.meta.url));
-const token = "test-openvsx-token";
 const bytes = "audited VSIX fixture\n";
 const digest = createHash("sha256").update(bytes).digest("hex");
 
@@ -45,7 +44,6 @@ process.exitCode = process.env["MOCK_FAIL_" + registry] === "1" ? 1 : 0;
       env: {
         PATH: [root, process.env.PATH].join(delimiter),
         MOCK_LOG: log,
-        OVSX_PAT: token,
         ...overrides,
       },
     });
@@ -72,14 +70,9 @@ process.exitCode = process.env["MOCK_FAIL_" + registry] === "1" ? 1 : 0;
         argv: ["exec", "vsce", "publish", "--oidc", "--no-dependencies", "--packagePath", vsix],
         digest,
       },
-      { argv: ["exec", "ovsx", "publish", vsix], digest },
-      { argv: ["exec", "ovsx", "publish", vsix], digest },
+      { argv: ["exec", "ovsx", "publish", "--trusted-publishing", vsix], digest },
+      { argv: ["exec", "ovsx", "publish", "--trusted-publishing", vsix], digest },
     ]);
-    expect(
-      calls()
-        .flatMap(({ argv }) => argv)
-        .join("\n")
-    ).not.toContain(token);
   });
 
   it("fails red on a Marketplace publish failure without reaching Open VSX", () => {
@@ -95,12 +88,11 @@ process.exitCode = process.env["MOCK_FAIL_" + registry] === "1" ? 1 : 0;
   });
 
   it.each([
-    ["a digest mismatch", "marketplace", "0".repeat(64), token],
-    ["an empty digest", "marketplace", "", token],
-    ["an unknown registry", "unknown", digest, token],
-    ["an empty Open VSX token", "openvsx", digest, ""],
-  ])("rejects %s before calling a publisher", (_label, registry, expected, pat) => {
-    const result = publish(registry, expected, { OVSX_PAT: pat });
+    ["a digest mismatch", "marketplace", "0".repeat(64)],
+    ["an empty digest", "marketplace", ""],
+    ["an unknown registry", "unknown", digest],
+  ])("rejects %s before calling a publisher", (_label, registry, expected) => {
+    const result = publish(registry, expected);
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("::error::");
