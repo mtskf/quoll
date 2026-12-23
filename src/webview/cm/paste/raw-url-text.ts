@@ -27,14 +27,25 @@ export function escapeText(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/[`*_[\]<~|&=]/g, "\\$&");
 }
 
-// The scheme, host and port of a raw URL. An `http(s)://` one must not follow an ASCII
-// letter or digit. A `www.` one must also not sit inside a path, another URL, an
-// email address or a longer name.
-const USER_INFO = String.raw`[\p{L}\p{M}\p{N}_.:%~!$&*+,;=-]*@`;
-// The lookahead keeps user information before an unreadable host from passing for a host.
-const HTTP_HEAD = String.raw`(?<![a-z\d])https?:\/\/(?:${USER_INFO}|(?!${USER_INFO}))[\p{L}\p{N}%][\p{L}\p{M}\p{N}_.%-]*(?::\d+)?`;
+// The scheme, user information, host and port of a raw URL. An `http(s)://` one must not
+// follow an ASCII letter or digit. A `www.` one must also not sit inside a path, another
+// URL, an email address or a longer name.
+//
+// Any host may follow user information, so that a host this pattern cannot read never
+// leaves the user information to pass for one.
+const HOST_CHARS = String.raw`[\p{L}\p{M}\p{N}_.%-]*`;
+const AFTER_USER_INFO = String.raw`[\p{L}\p{M}\p{N}_.:@%~!$&*+,;=-]*@(?:\[[\da-f:.]*\]|${HOST_CHARS})`;
+const HTTP_HOST = String.raw`(?:[\p{L}\p{N}]|%[\da-f]{2})${HOST_CHARS}`;
+const HTTP_HEAD = String.raw`(?<![a-z\d])https?:\/\/(?:${AFTER_USER_INFO}|${HTTP_HOST})(?::\d+)?`;
 const WWW_HEAD = String.raw`www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?`;
 const RAW_URL_HEAD = new RegExp(`${HTTP_HEAD}|${WWW_HEAD}`, "giu");
+
+/** `head` without the text that follows a host with no space (`https://e.testを`). A top
+ *  level domain is all ASCII or all not, so a last label that starts in ASCII ends
+ *  where the ASCII does. */
+function trimHead(head: string): string {
+  return head.replace(/(\.[a-z]{2,})[^\p{ASCII}][^.:@]*(?::\d+)?$/iu, "$1");
+}
 
 /** GFM links a `www.` host only when at least two labels follow the `www.` and the
  *  last two have no `_`. */
@@ -47,6 +58,9 @@ function isWwwHost(head: string): boolean {
 // it. Punctuation alone after the host ends the sentence instead. Bounded by the longest
 // host name, which keeps the search linear.
 const HOST_THEN_QUERY = /(?:https?:\/\/|www\.)[^/?#]{1,253}(?::\d{1,5})?[?#][?!.,:;)]*[^?!.,:;)]/i;
+
+// User information, which the editor's parser takes for the host of a bare URL.
+const HAS_USER_INFO = /https?:\/\/[^/?#]*@/i;
 
 // The rest of an email address (its local part is at most 64 characters long).
 const EMAIL_REST = /[\w.+-]{0,64}@/y;
@@ -199,9 +213,9 @@ export interface TextPart {
  *  `prev` and `next` are the characters the token touches in separately written source
  *  (emphasis, code, a link, a line break), "" for none. That source would join a bare
  *  URL. A URL stays in the text when it touches nothing and its token needs no escape
- *  and holds no quote or `>` that would join it, unless its query or fragment follows
- *  the host directly. So does a URL over the length Quoll opens: the renderer would
- *  refuse the link and show its source. */
+ *  and holds no quote or `>` that would join it, unless it has user information or its
+ *  query or fragment follows the host directly. So does a URL over the length Quoll
+ *  opens: the renderer would refuse the link and show its source. */
 export function splitRawUrls(
   token: string,
   opened: Opened,
@@ -213,7 +227,8 @@ export function splitRawUrls(
     next === "" &&
     escapeText(token) === token &&
     !/['">]/.test(token) &&
-    !HOST_THEN_QUERY.test(token)
+    !HOST_THEN_QUERY.test(token) &&
+    !HAS_USER_INFO.test(token)
   ) {
     return [{ text: token, isUrl: false }];
   }
@@ -224,12 +239,14 @@ export function splitRawUrls(
   let from = 0; // end of the last URL
   RAW_URL_HEAD.lastIndex = 0;
   for (let head = RAW_URL_HEAD.exec(token); head; head = RAW_URL_HEAD.exec(token)) {
-    EMAIL_REST.lastIndex = RAW_URL_HEAD.lastIndex;
-    if (/^www/i.test(head[0]) && (!isWwwHost(head[0]) || EMAIL_REST.test(token))) {
+    const start = trimHead(head[0]);
+    const headEnd = head.index + start.length;
+    EMAIL_REST.lastIndex = headEnd;
+    if (/^www/i.test(start) && (!isWwwHost(start) || EMAIL_REST.test(token))) {
       continue;
     }
     trackOpened(token, from, head.index, opened, before, after);
-    from = rawUrlEnd(token, head.index, RAW_URL_HEAD.lastIndex, opened);
+    from = rawUrlEnd(token, head.index, headEnd, opened);
     RAW_URL_HEAD.lastIndex = from;
     const url = token.slice(head.index, from);
     if (urlTarget(url).length > MAX_HREF_LENGTH) {

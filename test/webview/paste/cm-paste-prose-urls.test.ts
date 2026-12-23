@@ -125,12 +125,46 @@ describe("raw URLs in rich prose", () => {
     expect(linkTargets(md)).toEqual([url]);
   });
 
-  it.each(["https://user@-e.test/a", "https://user:pw@/a"])(
-    "does not take the user information of %s for a host",
-    (text) => {
-      expect(convert(`<p><b>x</b>${text}</p>`)).toBe(`**x**${text}`);
+  // The editor's parser would take dotted user information in a bare URL for its host.
+  it.each([
+    "https://user.test@e.test/a",
+    "https://user.test@%65xample.com/a",
+    "https://user.test:pw@e.test:8443/a",
+    "https://user.test@-e.test/a",
+    "https://user.test:pw@/a",
+    "https://user.test@[::1]:8443/a",
+    "https://me@corp.test:pw@e.test/a",
+  ])("does not take the user information of %s for its host", (url) => {
+    for (const html of [
+      `<p><b>x</b> ${url} y</p>`,
+      `<p><b>x</b>${url}</p>`,
+      `<table><caption>${url}</caption><tr><td>a</td></tr></table>`,
+      `<table><tr><td>${url}</td></tr></table>`,
+    ]) {
+      const md = convert(html);
+      expect(linkTargets(md)).toEqual([url]);
+      if (html.startsWith("<p>")) {
+        assertStyleParity(html, md, "CommonMark");
+      }
     }
-  );
+  });
+
+  it.each([
+    ["https://e.testを参照", "https://e.test"],
+    ["https://e.test:80を参照", "https://e.test:80"],
+    ["www.e.testを参照", "http://www.e.test"],
+    ["https://例え.テスト/a", "https://例え.テスト/a"],
+    ["https://bücher.test/a", "https://bücher.test/a"],
+  ])("ends the host of %s before the text that follows it", (text, target) => {
+    const html = `<p><b>詳細</b>${text}</p>`;
+    const md = convert(html);
+    expect(linkTargets(md)).toEqual([target]);
+    assertStyleParity(html, md, "CommonMark");
+  });
+
+  it("leaves a placeholder host as text", () => {
+    expect(convert("<p><b>x</b> https://%s/a_b</p>")).toBe("**x** https://%s/a\\_b");
+  });
 
   it("links a query right after the longest host name and a port", () => {
     const labels = [63, 63, 63, 61].map((length) => "a".repeat(length));
