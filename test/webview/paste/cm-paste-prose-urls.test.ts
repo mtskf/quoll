@@ -138,6 +138,10 @@ describe("raw URLs in rich prose", () => {
     "https://user.test:p(as)s@e.test/a_b",
     "https://user.test:123!@e.test/a_b",
     "https://,bob!tag@e.test/a_b",
+    "https://user.test:123(foo)@e.test:8443/a_b",
+    "https://user.test:123,x@e.test/a_b",
+    "https://user.test,name@e.test:8443",
+    "https://user.test,name@e.test?a_b",
     "https://user.test:123!x@e.test/a_b",
     "https://user.test!name:pw@e.test/a_b",
     "https://user.test,name:pw@e.test/a_b",
@@ -166,6 +170,8 @@ describe("raw URLs in rich prose", () => {
     ["https://e.test:80,bob_c@mail.test", "https://e.test:80"],
     ["https://e.test,see,bob_c@mail.test", "https://e.test"],
     ["https://e.test,bob!tag@mail.test", "https://e.test"],
+    ["https://e.test,bob_c@mail.test?", "https://e.test"],
+    ["https://e.test(@foo_bar/baz)", "https://e.test"],
     ["https://e.test:80,bob!tag@mail.test", "https://e.test:80"],
     ["https://e.test;a.b~!$&'*+=c@mail.test".replace("&", "&amp;"), "https://e.test"],
   ])("ends the first URL of %s at its host", (text, target) => {
@@ -251,6 +257,21 @@ describe("raw URLs in rich prose", () => {
       expect(md).toBe(`**x**mailto:${address}`);
       expect(linkTargets(md)).toEqual([`mailto:${address}`]);
       expect(convert(`<p><b>x</b>${address}</p>`)).toBe(`**x**${address}`);
+    }
+  );
+
+  it.each(["www.first.last!tag@e.test", "www.first.last'tag@e.test", "www.first.last!#$%@e.test"])(
+    "does not write a link into the email address %s",
+    (address) => {
+      expect(convert(`<p><b>x</b>${address}</p>`)).toBe(`**x**${address}`);
+      expect(convert(`<p><b>x</b>mailto:${address}</p>`)).toBe(`**x**mailto:${address}`);
+    }
+  );
+
+  it.each(["www.e.test/@user_a", "www.e.test?q=@user", "www.e.test#@user_a"])(
+    "links the whole of %s, whose @ is not in an email address",
+    (url) => {
+      expect(linkTargets(convert(`<p><b>x</b>${url}</p>`))).toEqual([`http://${url}`]);
     }
   );
 
