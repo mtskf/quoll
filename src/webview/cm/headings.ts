@@ -72,10 +72,11 @@ export function headingText(raw: string): string {
 /** Inline nodes dropped before slugging. The contract is GITHUB PARITY — the
  *  slug should match the anchor GitHub would mint for the same heading — NOT
  *  "whatever Quoll happens to hide". Those two rules agree almost everywhere and
- *  the distinction only shows up in raw HTML, where GitHub wins: `HTMLTag` and
- *  `Comment` are dropped even though no Quoll decoration conceals them, because
+ *  where they differ GitHub wins. In raw HTML, `HTMLTag` and `Comment` are
+ *  dropped even though no Quoll decoration conceals them, because
  *  `# A <em>x</em> B` is `a-x-b` on GitHub and an anchor a reader copies from
- *  GitHub has to resolve here.
+ *  GitHub has to resolve here. Numeric references Quoll leaves visible as source
+ *  are the other case (below).
  *
  *  Parity is close, not exact: named entities are not decoded, so `# A &amp; B`
  *  slugs `a-amp-b` where GitHub resolves the entity first and drops the `&` as
@@ -127,7 +128,8 @@ const URL_DESTINATION_PARENTS = new Set(["Link", "Image"]);
  *
  *  "Markup" means SLUG_EXCLUDED_NODES plus the parent gate below — read that
  *  set's contract before adding to it. It is GitHub parity, not "what Quoll
- *  conceals"; the two diverge on raw HTML.
+ *  conceals"; the two diverge on raw HTML and on numeric references Quoll leaves
+ *  visible as source.
  *
  *  Returns the stitched text unslugged and untrimmed — the caller pipes it
  *  through slugifyHeadingText, which trims and collapses the whitespace the
