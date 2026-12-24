@@ -3,7 +3,7 @@
 // click calls `onToggle`, which the client wires to its collapse effect — never a document
 // change, so the source round-trips byte-identically.
 //
-// Icons: Lucide (https://lucide.dev, MIT) chevron-down / chevron-up, inlined as static SVG
+// Icons: Lucide (https://lucide.dev, see NOTICE) chevron-down / chevron-up, inlined as static SVG
 // via createElementNS — per the project's supply-chain default-deny we do not add the
 // `lucide` package for two static glyphs (and createElementNS avoids innerHTML, so there is
 // no CSP/inline-style concern). Same approach as fenced-code-copy-button-widget.ts.

@@ -69,7 +69,7 @@ export function matchesSwitchEditorChord(event: KeyboardEvent): boolean {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-/** Build the Lucide `file-code` (MIT) icon as an SVG DOM subtree —
+/** Build the Lucide `file-code` icon (see NOTICE) as an SVG DOM subtree —
  *  createElementNS, never innerHTML (the src/** no-innerHTML invariant, enforced
  *  by test/markdown/url-choke-point.test.ts). stroke=currentColor tracks
  *  --vscode-icon-foreground via the button's `color`. */

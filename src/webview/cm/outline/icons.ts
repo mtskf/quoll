@@ -1,4 +1,4 @@
-// Lucide icons (https://lucide.dev, MIT) for the outline sidebar, built as SVG
+// Lucide icons (https://lucide.dev, see NOTICE) for the outline sidebar, built as SVG
 // DOM subtrees — createElementNS, never innerHTML (the src/** no-innerHTML
 // invariant, enforced by test/markdown/url-choke-point.test.ts). Path data is
 // inlined so no dependency is added; stroke=currentColor makes each icon track

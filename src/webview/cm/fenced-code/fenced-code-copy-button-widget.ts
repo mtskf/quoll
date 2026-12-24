@@ -8,7 +8,7 @@
 // layout footprint"; the real-browser smoke (Task 5) confirms the open fence
 // line's height is unchanged with the button present.
 //
-// Icon: Lucide (https://lucide.dev, MIT) `copy` glyph, swapping to `check` on a
+// Icon: Lucide (https://lucide.dev, see NOTICE) `copy` glyph, swapping to `check` on a
 // successful copy. The two glyphs are INLINED as static SVG built via
 // createElementNS — per the project's supply-chain default-deny we don't add the
 // `lucide` package for two static icons (and createElementNS avoids innerHTML, so

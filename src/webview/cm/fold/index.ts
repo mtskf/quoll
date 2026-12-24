@@ -98,7 +98,7 @@ import { containWidgetRender } from "../widget-base.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-/** Lucide (https://lucide.dev, MIT) `chevron-down` glyph path. ONE icon for both
+/** Lucide (https://lucide.dev, see NOTICE) `chevron-down` glyph path. ONE icon for both
  *  fold states: expanded renders it as-is (points down); folded rotates the SAME
  *  SVG `-90deg` (points right) via the `--folded` class — no second path. Inlined
  *  via createElementNS per the project's supply-chain default-deny (we don't add
@@ -139,7 +139,7 @@ export function markerDOM(open: boolean): HTMLElement {
   return el;
 }
 
-/** Lucide (https://lucide.dev, MIT) `ellipsis` glyph: three horizontal dots at
+/** Lucide (https://lucide.dev, see NOTICE) `ellipsis` glyph: three horizontal dots at
  *  cx 5 / 12 / 19, cy 12, r 1 on a 24×24 grid. Lucide renders them as r=1 circles
  *  stroked at width 2 (the stroke fills the disc), so the dots inherit the SVG's
  *  `currentColor`. Inlined via createElementNS for the same supply-chain /

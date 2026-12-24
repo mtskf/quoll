@@ -60,7 +60,7 @@ export const PICKER_ICON_CLASS = "quoll-language-picker-icon";
 // Exported for tests.
 export const PICKER_CARET_CLASS = "quoll-language-picker-caret";
 
-// Lucide (https://lucide.dev, MIT) glyphs, INLINED as static SVG built via
+// Lucide (https://lucide.dev, see NOTICE) glyphs, INLINED as static SVG built via
 // createElementNS: per the project's supply-chain default-deny we don't add the
 // `lucide` package for two static icons, and createElementNS avoids innerHTML
 // (url-choke-point guard). The path constants are exported so the widget test can
