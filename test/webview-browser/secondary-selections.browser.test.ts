@@ -189,6 +189,45 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
     }
   });
 
+  it("moves the carets and line-break bands when only the font changes", async () => {
+    const doc = "ill till ill till ill till end\nill till ill till ill till end\nlast line\n";
+    const f = await open(doc, theme);
+    const caret = doc.indexOf(" end");
+    const lineBreak = doc.indexOf("\nlast");
+    await select(f, [caret, caret], [lineBreak, lineBreak + 1], [doc.length, doc.length]);
+    const lefts = () =>
+      [".cm-cursor", ".quoll-secondary-line-break"].map(
+        (drawn) => f.view.dom.querySelector(drawn)?.getBoundingClientRect().left ?? Number.NaN
+      );
+    // CodeMirror's cursor sits half its own width left of the position.
+    const expectInPlace = () => {
+      const [drawnCaret, drawnBreak] = lefts();
+      expect(Math.abs(drawnCaret - (f.view.coordsAtPos(caret)?.left ?? 0))).toBeLessThan(1.5);
+      expect(Math.abs(drawnBreak - (f.view.coordsAtPos(lineBreak)?.left ?? 0))).toBeLessThan(1.5);
+    };
+    expectInPlace();
+    const before = lefts();
+    f.send({
+      protocol: PROTOCOL_VERSION,
+      type: "editor-config",
+      lintGutter: false,
+      proseLint: false,
+      spellcheck: false,
+      fontFamily: "serif",
+      fontSize: "default",
+      lineHeight: "cozy",
+      contentWidth: "medium",
+    });
+    await expect
+      .poll(() => f.view.dom.style.getPropertyValue("--quoll-editor-font-family"))
+      .not.toBe("");
+    await settled();
+    expectInPlace();
+    for (const [i, left] of lefts().entries()) {
+      expect(Math.abs(left - before[i])).toBeGreaterThan(2);
+    }
+  });
+
   it("draws nothing of its own for a single selection", async () => {
     const doc = "first line\n\nsecond line\n";
     const f = await open(doc, theme);

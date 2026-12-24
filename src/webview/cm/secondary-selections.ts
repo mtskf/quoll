@@ -52,12 +52,16 @@ const fills = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations }
 );
 
+// The layers keep pixel positions, and a font change moves text without CodeMirror
+// reporting new geometry. Redrawing measures nothing for a single selection.
+const redrawAlways = () => true;
+
 // CodeMirror's own cursor classes bring its blinking, its hiding while the
 // editor is unfocused, and the caret colour from cm/theme.ts.
 const carets = layer({
   above: true,
   class: "cm-cursorLayer",
-  update: (update) => update.docChanged || update.selectionSet || update.viewportChanged,
+  update: redrawAlways,
   markers(view) {
     const { main, ranges } = view.state.selection;
     const { from, to } = view.viewport;
@@ -100,7 +104,7 @@ function lineBreakBands(view: EditorView): RectangleMarker[] {
 const lineBreaks = layer({
   above: true,
   class: "quoll-secondary-line-breaks",
-  update: (update) => update.docChanged || update.selectionSet || update.viewportChanged,
+  update: redrawAlways,
   markers: lineBreakBands,
 });
 
