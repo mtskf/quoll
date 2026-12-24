@@ -156,10 +156,13 @@ const theme = EditorView.theme({
     width: "0.3em",
   },
   // Forced colours (Windows contrast themes) drop gradients and replace colours.
+  // Set on the elements: a "&" key inside an at-rule compiles to nothing.
   "@media (forced-colors: active)": {
-    "&": { "--quoll-secondary-selection-fill": "Highlight !important" },
-    ".quoll-secondary-selection": { forcedColorAdjust: "none", color: "HighlightText" },
-    ".quoll-secondary-line-break": { forcedColorAdjust: "none" },
+    ".quoll-secondary-selection, .quoll-secondary-line-break": {
+      forcedColorAdjust: "none",
+      "--quoll-secondary-selection-fill": "Highlight",
+    },
+    ".quoll-secondary-selection": { color: "HighlightText" },
   },
 });
 

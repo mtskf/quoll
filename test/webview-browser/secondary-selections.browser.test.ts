@@ -185,8 +185,8 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
       throw new Error("No drawn caret");
     }
     const blink = f.win.getComputedStyle(caret.parentElement);
-    expect(blink.animationName).not.toBe("none");
-    expect(blink.animationIterationCount).toBe("infinite");
+    await expect.poll(() => blink.opacity, { timeout: 3000 }).toBe("0");
+    await expect.poll(() => blink.opacity, { timeout: 3000 }).toBe("1");
     const display = () => f.win.getComputedStyle(caret).display;
     expect(display()).toBe("block");
     f.view.contentDOM.blur();
@@ -236,22 +236,41 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
     expect(blue - red).toBeGreaterThan(20);
   });
 
-  it("keeps the secondary ranges visible in forced colours", async () => {
+  it("keeps the secondary ranges readable in forced colours, with and without focus", async () => {
     await emulateForcedColours("active");
     try {
       const f = await open("first line\n\nsecond line\n\nplain line\n", theme);
       expect(f.win.matchMedia("(forced-colors: active)").matches).toBe(true);
       await select(f, [12, 24], [0, 9]);
       const plain = await fillAt(f, 25);
-      expect(distance(await fillAt(f, 0), plain)).toBeGreaterThan(30);
-      expect(distance(await fillAt(f, 12), await fillAt(f, 0))).toBeLessThanOrEqual(8);
-      const band = f.view.dom.querySelector(".quoll-secondary-line-break");
-      if (!band) {
-        throw new Error("No line-break band");
+      const highlight = await fillAt(f, 0);
+      expect(distance(highlight, plain)).toBeGreaterThan(30);
+      const expectReadable = async () => {
+        expect(distance(await fillAt(f, 12), highlight)).toBeLessThanOrEqual(8);
+        const band = f.view.dom.querySelector(".quoll-secondary-line-break");
+        const start = f.view.coordsAtPos(12);
+        const end = f.view.coordsAtPos(22, -1);
+        if (!band || !start || !end) {
+          throw new Error("No line-break band or coordinates");
+        }
+        const image = await screenshot(f);
+        const { left, top } = band.getBoundingClientRect();
+        const inBand = { left: left + 1, right: left + 2, top: top + 4, bottom: top + 5 };
+        expect(distance(pixels(image, inBand)[0], highlight)).toBeLessThanOrEqual(8);
+        const text = { left: start.left, right: end.left, top: start.top, bottom: start.bottom };
+        const ink = pixels(image, text).filter((pixel) => distance(pixel, highlight) > 100);
+        expect(ink.length).toBeGreaterThan(50);
+      };
+      await expectReadable();
+      const outside = document.createElement("button");
+      document.body.append(outside);
+      try {
+        outside.focus();
+        await settled();
+        await expectReadable();
+      } finally {
+        outside.remove();
       }
-      const { left, top } = band.getBoundingClientRect();
-      const box = { left: left + 1, right: left + 2, top: top + 4, bottom: top + 5 };
-      expect(distance(pixels(await screenshot(f), box)[0], plain)).toBeGreaterThan(30);
     } finally {
       await emulateForcedColours("none");
     }
