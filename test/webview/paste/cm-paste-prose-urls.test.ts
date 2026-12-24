@@ -429,9 +429,12 @@ it.each([
   ["URLs that touch emphasis", 60_000, "<b>https://a/_</b>https://a/"],
   ["URLs written with a label", 250_000, "!www.a.b/_ "],
   ["www. labels in one word", 250_000, "www."],
-])("converts a long run of %s in linear time", (_name, length, unit) => {
-  const html = `<p>${unit.repeat(Math.floor(length / unit.length))}</p>`;
-  const start = performance.now();
+  ["www. labels that end in no host", 250_000, "www.", "_"],
+  ["scripts that change in one host", 100_000, ".aaか", "", "https://a"],
+  ["full stops in one host", 250_000, ".", "a", "www.a"],
+])("converts a long run of %s in linear time", (_name, length, unit, end = "", start = "") => {
+  const html = `<p>${start}${unit.repeat(Math.floor(length / unit.length))}${end}</p>`;
+  const from = performance.now();
   expect(htmlToMarkdown(html)).not.toBeNull();
-  expect(performance.now() - start).toBeLessThan(3_000);
+  expect(performance.now() - from).toBeLessThan(3_000);
 });

@@ -46,8 +46,11 @@ const DOMAIN = String.raw`(?:localhost|[\p{L}\p{M}\p{N}_%-]+\.${HOST_CHARS})`;
 const SUFFIX = String.raw`(?:\/|[?#][!\/&=_:~-]*[a-z\d%])`;
 const URL_GOES_ON = String.raw`(?:\[|${HOST_CHARS}:\d|(?:${DOMAIN}|(?<![,;()']@)${HOST_CHARS})${SUFFIX})`;
 const NOT_LATIN = String.raw`(?![\p{Script=Latin}\p{M}])[^\p{ASCII}]`;
-const HOST_ENDS = String.raw`(?:(?::\d+)?[,;()']|:\d+${NOT_LATIN}|(?=${NOT_LATIN})(?<=\.[a-z]{2,63}))`;
-const THEN_ADDRESS = `${HTTP_HOST}${HOST_ENDS}[${USER_CHAR}]*@(?!${URL_GOES_ON})`;
+const SCRIPT_CHANGE = String.raw`(?=${NOT_LATIN})(?<=\.[a-z]{2,63})`;
+const HOST_ENDS = String.raw`(?:(?::\d+)?[,;()']|:\d+${NOT_LATIN}|${SCRIPT_CHANGE})`;
+// Up to the first change of script only: trying each one in turn would be quadratic.
+const FIRST_HOST = String.raw`(?=[\p{L}\p{N}%])(?:(?!${SCRIPT_CHANGE})[\p{L}\p{M}\p{N}_.%-])+`;
+const THEN_ADDRESS = `${FIRST_HOST}${HOST_ENDS}[${USER_CHAR}]*@(?!${URL_GOES_ON})`;
 const IPV6 = String.raw`\[[\da-f.]*:[\da-f:.]*\]`;
 const USER_INFO = `(?!${THEN_ADDRESS})[:@${USER_CHAR}]*@`;
 const AFTER_USER_INFO = `${USER_INFO}(?:${IPV6}|${HOST_CHARS})`;
@@ -67,7 +70,7 @@ function trimHead(head: string): string {
 /** GFM links a `www.` host only when at least two labels follow the `www.` and the
  *  last two have no `_`. */
 function isWwwHost(head: string): boolean {
-  const labels = head.replace(/\.*(?::\d+)?$/, "").split(".");
+  const labels = head.replace(/(?<!\.)\.*(?::\d+)?$/, "").split(".");
   return labels.length > 2 && labels.every(Boolean) && !/_/.test(labels.slice(-2).join());
 }
 
@@ -75,10 +78,11 @@ function isWwwHost(head: string): boolean {
 // after this only where a `/` follows.
 const PARSER_HEAD = /(?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+(?::\d+)?/y;
 
-// All that the editor's parser links by itself: web URLs, then email addresses, which
-// can hold a `www.` it does not link.
+// What the editor's parser may link by itself: web URLs, whose labels are the group, then
+// email addresses, which can hold a `www.` it does not link. Each match takes in all the
+// labels, so that a long name is read once.
 const PARSER_LINK =
-  /(?<!\w)(?:(?:www\.|https?:\/\/)(?:[\w-]+\.)*[a-z\d-]+\.[a-z\d-]+(?![\w-]|\.[\w-])|(?:mailto:|xmpp:)?[\w.+-]{1,100}@[\w-]+\.[\w.-]+(?<![_-])(?![\w.-]))/gi;
+  /(?<!\w)(?:(?:www\.|https?:\/\/)([\w-]+(?:\.[\w-]+)*)|(?:mailto:|xmpp:)?[\w.+-]{1,100}@[\w-]+\.[\w.-]+(?<![_-])(?![\w.-]))/gi;
 
 // User information, which the editor's parser takes for the host of a bare URL.
 const HAS_USER_INFO = new RegExp(`https?://${USER_INFO}`, "iu");
@@ -241,8 +245,9 @@ function nextHead(token: string): { index: number; end: number } | null {
  *  (`/var/www.e.test/`, `www.me.you@e.test`)? It would link it, with the source that
  *  follows. */
 function parserLinksText(text: string): boolean {
-  for (const link of text.matchAll(PARSER_LINK)) {
-    if (/^(?:www\.|http)/.test(link[0]) && !link[0].includes("@")) {
+  for (const [link, labels] of text.matchAll(PARSER_LINK)) {
+    // It links two labels or more, the last two without a `_`, and only in lower case.
+    if (/^(?:www|http)/.test(link) && /(?:^|\.)[^._]+\.[^._]+$/.test(labels ?? "")) {
       return true;
     }
   }
