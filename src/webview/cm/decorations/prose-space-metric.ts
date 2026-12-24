@@ -186,6 +186,10 @@ export const proseSpaceMetric = ViewPlugin.fromClass(
               this.resyncQueued = false;
               if (!this.disposed) {
                 v.requestMeasure();
+                // A bare measure updates no plugin when only horizontal positions
+                // moved, so drawn layers (cm/secondary-selections.ts) would keep
+                // the old indent. An empty transaction reaches them.
+                v.dispatch({});
               }
             });
           }
