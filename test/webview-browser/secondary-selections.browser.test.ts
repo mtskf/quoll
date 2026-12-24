@@ -25,9 +25,10 @@ afterEach(() => {
 });
 
 async function open(doc: string, theme: keyof typeof THEMES): Promise<Fixture> {
-  await page.viewport(820, 400);
+  await page.viewport(820, 720);
   const f = await productionPasteFixture(doc);
   fixture = f;
+  f.frame.style.height = "700px";
   const { background, foreground } = THEMES[theme];
   const style = f.win.document.createElement("style");
   // A pure red caret cannot be mistaken for text or for a selection fill.
@@ -90,10 +91,15 @@ function pixels(image: ImageData, box: Box): number[][] {
 
 const distance = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
 
+/** Pixels of `a` with no like pixel in `b` at the same place or one pixel off. */
 function differing(a: ImageData, b: ImageData): number {
   const whole = { left: 0, top: 0, right: a.width, bottom: a.height };
+  const first = pixels(a, whole);
   const other = pixels(b, whole);
-  return pixels(a, whole).filter((pixel, i) => distance(pixel, other[i]) > 8).length;
+  const near = [0, -1, 1].flatMap((dy) => [0, -1, 1].map((dx) => dy * a.width + dx));
+  return first.filter(
+    (pixel, i) => !near.some((by) => other[i + by] && distance(pixel, other[i + by]) <= 8)
+  ).length;
 }
 
 describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) => {
@@ -119,31 +125,68 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
     }
   });
 
-  // Swapping which of two ranges is the main one swaps who paints each: the
-  // browser or Quoll. Were one not painted, or in another colour, its whole area
-  // would differ; the allowance covers edges a pixel off and glyph antialiasing.
+  // Of three ranges the browser paints the main one and Quoll the other two, so
+  // making each the main one in turn has every range painted by both. A range left
+  // out, of another colour or not as high would differ over much of its area. The
+  // allowance is for glyph antialiasing and the width of the line-break band.
   it.each([
-    ["prose", "a **bold** and `code` word"],
+    ["prose", "a **bold** word"],
+    ["inline code", "`inline code`"],
     ["a heading", "## A heading"],
     ["a code block", "```js\nconst a = 1;\n```"],
     ["blank lines", "a\n\n\n\n\nb"],
     ["a wrapped line", "word ".repeat(60).trim()],
-  ])("paints a secondary range over %s like the native selection", async (_name, block) => {
-    const doc = `${block}\n\nbetween\n\n${block}\n\nend\n`;
+  ])("paints secondary ranges over %s like the native selection", async (_name, block) => {
+    const doc = `${block}\n\n${block}\n\n${block}\n\nend\n`;
     const f = await open(doc, theme);
-    const second = doc.lastIndexOf(block);
-    const a: Span = [1, block.length - 1];
-    const b: Span = [second + 1, second + block.length - 1];
-    // A caret, not nothing, where `a` goes: it reveals the same Markdown markers.
-    await select(f, b, [1, 1]);
-    const onlyB = await screenshot(f);
-    await select(f, b, a);
-    const nativeA = await screenshot(f);
-    await select(f, a, b);
-    const nativeB = await screenshot(f);
-    const painted = differing(onlyB, nativeA);
-    expect(painted).toBeGreaterThan(200);
-    expect(differing(nativeA, nativeB)).toBeLessThan(painted);
+    const spans = [0, 1, 2].map((i): Span => {
+      const start = i * (block.length + 2);
+      return [start + 1, start + block.length - 1];
+    });
+    // Carets, not nothing, for the unpainted view: they reveal the same Markdown markers.
+    await select(f, ...spans.map(([from]): Span => [from, from]));
+    const unpainted = await screenshot(f);
+    const shots: ImageData[] = [];
+    for (const main of spans) {
+      await select(f, ...spans.filter((span) => span !== main), main);
+      shots.push(await screenshot(f));
+    }
+    const painted = differing(shots[0], unpainted) / 3;
+    expect(painted).toBeGreaterThan(50);
+    for (const [i, shot] of shots.entries()) {
+      const next = shots[(i + 1) % 3];
+      expect(differing(shot, next)).toBeLessThan(painted * 0.4);
+    }
+  });
+
+  it("greys the secondary ranges with the main one while the editor is unfocused", async () => {
+    const doc = "first line\n\nsecond line\n";
+    const f = await open(doc, theme);
+    await select(f, [12, 22], [0, 9]);
+    /** The fill just inside the start of the range at `pos`, above the glyphs. */
+    const fillAt = async (pos: number) => {
+      const at = f.view.coordsAtPos(pos);
+      if (!at) {
+        throw new Error(`No coordinates for ${pos}`);
+      }
+      const box = { left: at.left + 2, right: at.left + 3, top: at.top, bottom: at.top + 1 };
+      return pixels(await screenshot(f), box)[0];
+    };
+    const active = await fillAt(12);
+    expect(distance(active, await fillAt(0))).toBeLessThanOrEqual(8);
+
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      outside.focus();
+      await settled();
+      const inactive = await fillAt(12);
+      expect(distance(inactive, active)).toBeGreaterThan(30);
+      // The browser's grey is a platform colour; ours only has to be close to it.
+      expect(distance(inactive, await fillAt(0))).toBeLessThan(30);
+    } finally {
+      outside.remove();
+    }
   });
 
   it("draws nothing of its own for a single selection", async () => {

@@ -105,16 +105,24 @@ const lineBreaks = layer({
 });
 
 const theme = EditorView.theme({
-  // `Highlight` is the colour the browser paints the main selection with. The
-  // fill is one line box high, centred, whatever the font's own height; the
+  // The colours the browser paints the main selection with: `Highlight`, and
+  // while the editor is unfocused a grey that CSS has no name for (measured in
+  // Chromium).
+  "&": { "--quoll-secondary-selection-fill": "rgb(197 197 197 / 0.6)" },
+  "&.cm-focused": { "--quoll-secondary-selection-fill": "Highlight" },
+  // The fill is one line box high, centred, whatever the font's own height; the
   // padding only makes room for it. Whole pixels: a fractional padding moves the
   // text by a pixel. Chromium 124 has no round(), so there the fill is lower.
   ".quoll-secondary-selection": {
-    background: "linear-gradient(Highlight, Highlight) center / 100% 1lh repeat-x",
+    background:
+      "linear-gradient(var(--quoll-secondary-selection-fill) 0 0) center / 100% 1lh repeat-x",
     paddingBlock: "round(up, (1lh - 1em) / 2, 1px)",
   },
   ".quoll-secondary-line-breaks": { pointerEvents: "none" },
-  ".quoll-secondary-line-break": { backgroundColor: "Highlight", width: "0.3em" },
+  ".quoll-secondary-line-break": {
+    backgroundColor: "var(--quoll-secondary-selection-fill)",
+    width: "0.3em",
+  },
 });
 
 // Highest precedence makes the mark the innermost element, so it paints over the
