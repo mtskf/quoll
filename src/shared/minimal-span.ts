@@ -30,7 +30,8 @@ const BLOCK_SIZE = 1024;
  *  code units. `suffix` never reaches back past `prefix` on either side, so
  *  `from = prefix` and `to = oldLen - suffix` always form a non-negative span
  *  even when the two shared runs overlap (e.g. "aaa" -> "aa").
- *  `blockSize` (>= 1) is a parameter only so tests can pin small blocks. */
+ *  `blockSize` must be a positive integer (a code-unit count, not checked). It is
+ *  a parameter only so tests can pin small blocks; production callers omit it. */
 export function commonAffixLengths(
   oldText: string,
   newText: string,
