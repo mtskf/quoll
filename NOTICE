@@ -74,6 +74,12 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+The icons taken from earlier releases (cat and file-code in media/icons/, and
+menu and settings in the bundle) were published under the same ISC terms with
+this copyright notice:
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
 Lucide's license lists the following of these icons as derived from the
 Feather project, under the MIT License reproduced below: check, chevron-down,
 chevron-right, chevron-up, ellipsis (listed under its former name,
