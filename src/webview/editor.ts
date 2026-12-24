@@ -77,6 +77,7 @@ import { quollMarkdownLanguage } from "./cm/markdown.js";
 import { quollOutline } from "./cm/outline/index.js";
 import { quollUpdateConfigSink, updateConfigSinkFor } from "./cm/outline/update-config-sink.js";
 import { createClipboardPaste } from "./cm/paste/index.js";
+import { quollSecondarySelections } from "./cm/secondary-selections.js";
 import {
   computeReseedChange,
   quollDocumentEol,
@@ -704,6 +705,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // without it. The orchestrator regression test enables the facet
         // explicitly; production needs the SAME contract.
         EditorState.allowMultipleSelections.of(true),
+        quollSecondarySelections,
         history(),
         keymap.of([...quollDefaultKeymap, ...historyKeymap]),
         // In-editor find & replace over the raw-Markdown text canonical
