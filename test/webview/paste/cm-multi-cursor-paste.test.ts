@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { history, undo } from "@codemirror/commands";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { frontmatterBlockField } from "../../../src/webview/cm/frontmatter/index.js";
 import { quollMarkdownLanguage } from "../../../src/webview/cm/markdown.js";
 import { createClipboardPaste } from "../../../src/webview/cm/paste/clipboard-paste.js";
 import { type ClipboardFlavours, firePasteAt } from "../helpers/clipboard-double.js";
@@ -14,6 +15,7 @@ afterEach(() => {
     view.destroy();
   });
   views.length = 0;
+  vi.restoreAllMocks();
 });
 
 type Range = readonly [anchor: number, head: number];
@@ -21,7 +23,7 @@ type Range = readonly [anchor: number, head: number];
 function mount(
   doc: string,
   ranges: readonly Range[],
-  options: { readOnly?: boolean; canWrite?: boolean } = {}
+  options: { readOnly?: boolean; canWrite?: boolean; extensions?: Extension } = {}
 ) {
   const post = vi.fn();
   const onFailure = vi.fn();
@@ -42,6 +44,7 @@ function mount(
         EditorState.allowMultipleSelections.of(true),
         EditorState.readOnly.of(options.readOnly ?? false),
         paste.extension,
+        options.extensions ?? [],
       ],
     }),
   });
@@ -186,4 +189,62 @@ it("a paste carrying a File keeps converting at the main selection", async () =>
   await vi.waitFor(() => expect(mounted.post).toHaveBeenCalledTimes(1));
   mounted.paste.resolve(mounted.post.mock.calls[0][0].requestId, null);
   expect(docOf(mounted)).toBe("one\n\n**X**\n\ntwo");
+});
+
+it("an HTML table lands as its plain text at both cursors", () => {
+  const mounted = mount("one\ntwo", LINE_ENDS);
+  firePasteAt(mounted.view.contentDOM, {
+    text: "A B",
+    html: "<table><tr><th>A</th></tr><tr><td>B</td></tr></table>",
+  });
+  expect(docOf(mounted)).toBe("oneA B\ntwoA B");
+  expect(rangesOf(mounted)).toEqual([
+    [6, 6],
+    [13, 13],
+  ]);
+});
+
+it("a text-only paste at one cursor changes nothing when canWrite is false but the state is writable", () => {
+  const mounted = mount("one", [[0, 3]], { canWrite: false });
+  firePasteAt(mounted.view.contentDOM, { text: "X" });
+  expect(docOf(mounted)).toBe("one");
+  expect(rangesOf(mounted)).toEqual([[0, 3]]);
+});
+
+it("an empty plain paste reports failure instead of deleting both selections", () => {
+  const ranges: readonly Range[] = [
+    [0, 3],
+    [4, 7],
+  ];
+  const mounted = mount("one\ntwo", ranges);
+  mounted.paste.pastePlain(mounted.view, "");
+  expect(docOf(mounted)).toBe("one\ntwo");
+  expect(rangesOf(mounted)).toEqual(ranges);
+  expect(mounted.onFailure).toHaveBeenCalledOnce();
+});
+
+it("a plain paste vetoed by collapsed frontmatter reports failure and changes nothing", () => {
+  const doc = "---\na: 1\n---\nBody";
+  const ranges: readonly Range[] = [
+    [0, 0],
+    [doc.length, doc.length],
+  ];
+  const mounted = mount(doc, ranges, { extensions: frontmatterBlockField });
+  mounted.paste.pastePlain(mounted.view, "X");
+  expect(docOf(mounted)).toBe(doc);
+  expect(rangesOf(mounted)).toEqual(ranges);
+  expect(mounted.onFailure).toHaveBeenCalledOnce();
+});
+
+it("a plain paste whose transaction throws reports failure", () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const mounted = mount("one\ntwo", LINE_ENDS, {
+    extensions: EditorState.transactionFilter.of(() => {
+      throw new Error("filter failed");
+    }),
+  });
+  mounted.paste.pastePlain(mounted.view, "X");
+  expect(docOf(mounted)).toBe("one\ntwo");
+  expect(mounted.onFailure).toHaveBeenCalledOnce();
+  expect(error).toHaveBeenCalledOnce();
 });

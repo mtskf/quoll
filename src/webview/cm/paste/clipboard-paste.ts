@@ -71,26 +71,34 @@ function decideClipboardPaste(
 }
 
 /** Insert `text` at every range as one undo step. Like CodeMirror's own paste, hand out
- *  one line per range when the counts match, and the whole text to each otherwise. */
-function insertAtEachRange(view: EditorView, text: string) {
+ *  one line per range when the counts match, and the whole text to each otherwise.
+ *  False when there is nothing to insert or a transaction filter (such as collapsed
+ *  frontmatter) changed the edit; the document is then untouched. */
+function insertAtEachRange(view: EditorView, text: string): boolean {
   const { state } = view;
   const insert = state.toText(text);
+  if (!insert.length) {
+    return false;
+  }
   const byLine = insert.lines === state.selection.ranges.length;
   let line = 1;
-  view.dispatch(
-    state.changeByRange(({ from, to }) => {
-      const piece = byLine ? state.toText(insert.line(line++).text) : insert;
-      return {
-        changes: { from, to, insert: piece },
-        range: EditorSelection.cursor(from + piece.length),
-      };
-    }),
-    {
-      userEvent: "input.paste",
-      scrollIntoView: true,
-      annotations: isolateHistory.of("full"),
-    }
-  );
+  const edit = state.changeByRange(({ from, to }) => {
+    const piece = byLine ? state.toText(insert.line(line++).text) : insert;
+    return {
+      changes: { from, to, insert: piece },
+      range: EditorSelection.cursor(from + piece.length),
+    };
+  });
+  const tr = state.update(edit, {
+    userEvent: "input.paste",
+    scrollIntoView: true,
+    annotations: isolateHistory.of("full"),
+  });
+  if (!tr.newDoc.eq(edit.changes.apply(state.doc))) {
+    return false;
+  }
+  view.dispatch(tr);
+  return true;
 }
 
 /** Single clipboard owner; File drops share its coordinator and transport. */
@@ -163,8 +171,16 @@ export function createClipboardPaste(options: {
         return;
       }
       if (view.state.selection.ranges.length > 1) {
-        if (writable(view)) {
-          insertAtEachRange(view, text);
+        if (!writable(view)) {
+          return;
+        }
+        try {
+          if (!insertAtEachRange(view, text)) {
+            options.onFailure();
+          }
+        } catch (err) {
+          console.error("[quoll] multi-cursor paste failed", { err });
+          options.onFailure();
         }
         return;
       }
