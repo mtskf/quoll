@@ -322,10 +322,14 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
     ["right-to-left letters", "abc \u05d0\u05d1\u05d2\u05d3"],
     ["a number after right-to-left letters", "\u05d0\u05d1\u05d2\u05d3 12"],
     ["wrapped right-to-left text", `abc ${"\u05d0\u05d1\u05d2\u05d3 ".repeat(50)}\u05d0\u05d1`],
+    // Past 4096 characters CodeMirror no longer works out the direction of a line.
+    ["a very long line", `${"word ".repeat(900)}\u05d0\u05d1\u05d2\u05d3`],
   ])("puts the line-break band after the last row of %s", async (_name, line) => {
     const doc = `${line}\nend\n`;
     const f = await open(doc, theme);
     await select(f, [line.length, line.length + 1], [doc.length, doc.length]);
+    f.view.dispatch({ scrollIntoView: true });
+    await settled();
     const band = f.view.dom.querySelector(".quoll-secondary-line-break")?.getBoundingClientRect();
     const text = f.win.document.createRange();
     text.selectNodeContents(f.view.contentDOM.querySelector(".cm-line") ?? f.view.contentDOM);

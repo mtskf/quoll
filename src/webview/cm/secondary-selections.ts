@@ -2,7 +2,6 @@ import { EditorSelection, type Extension, type Line, Prec, type Range } from "@c
 import {
   Decoration,
   type DecorationSet,
-  Direction,
   EditorView,
   layer,
   RectangleMarker,
@@ -72,11 +71,16 @@ const carets = layer({
   },
 });
 
+// Right-to-left scripts and direction marks. CodeMirror's `bidiSpans` cannot say,
+// since it reports any line over 4096 characters as left to right.
+const RIGHT_TO_LEFT =
+  /[\u0590-\u08ff\u200f\u202b\u202e\u2067\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
 /** How far right of the end of `line` the text of that visual row reaches. The
  *  end is not the rightmost point when the row has right-to-left text. */
 function textPastLineEnd(view: EditorView, line: Line): number {
   const end = view.coordsAtPos(line.to, -1);
-  if (!end || view.bidiSpans(line).every((span) => span.dir === Direction.LTR)) {
+  if (!end || !RIGHT_TO_LEFT.test(line.text)) {
     return 0;
   }
   let { right } = end;
