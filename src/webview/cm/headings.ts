@@ -79,8 +79,8 @@ export function headingText(raw: string): string {
  *
  *  Parity is close, not exact: named entities are not decoded, so `# A &amp; B`
  *  slugs `a-amp-b` where GitHub resolves the entity first and drops the `&` as
- *  punctuation. Numeric references are decoded with the same decoder as the
- *  display widget, so their slugs match what Quoll shows.
+ *  punctuation. Numeric references are all decoded, as GitHub does — including
+ *  the controls and bidi marks whose references Quoll leaves visible as source.
  *
  *  Membership measured against the real Lezer GFM tree: `HeaderMark` covers the
  *  opener AND the closing `#` run (which is why headingSlugSource needs no ATX
@@ -153,9 +153,10 @@ export function headingSlugSource(
     from,
     to,
     enter: (node) => {
-      // Numeric references render as their character (numeric-entity-reveal),
-      // so the slug uses it too. `node.from >= cursor` skips an entity inside an
-      // already-dropped range (a link title or destination).
+      // Decode every numeric reference for GitHub parity, even one that
+      // numeric-entity-reveal leaves visible as source. `node.from >= cursor`
+      // skips an entity inside an already-dropped range (a link title or
+      // destination).
       if (node.name === "Entity") {
         if (node.from >= cursor && node.to <= to) {
           const decoded = decodeNumericEntity(state.doc.sliceString(node.from, node.to));
