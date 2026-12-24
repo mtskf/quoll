@@ -318,15 +318,28 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
     }
   });
 
-  it("puts the line-break band past the text when the line ends right to left", async () => {
-    const doc = "abc \u05d0\u05d1\u05d2\u05d3\nend\n";
+  it.each([
+    ["right-to-left letters", "abc \u05d0\u05d1\u05d2\u05d3"],
+    ["a number after right-to-left letters", "\u05d0\u05d1\u05d2\u05d3 12"],
+    ["wrapped right-to-left text", `abc ${"\u05d0\u05d1\u05d2\u05d3 ".repeat(50)}\u05d0\u05d1`],
+  ])("puts the line-break band after the last row of %s", async (_name, line) => {
+    const doc = `${line}\nend\n`;
     const f = await open(doc, theme);
-    await select(f, [8, 9], [doc.length, doc.length]);
-    const band = f.view.dom.querySelector(".quoll-secondary-line-break");
+    await select(f, [line.length, line.length + 1], [doc.length, doc.length]);
+    const band = f.view.dom.querySelector(".quoll-secondary-line-break")?.getBoundingClientRect();
     const text = f.win.document.createRange();
     text.selectNodeContents(f.view.contentDOM.querySelector(".cm-line") ?? f.view.contentDOM);
-    const gap = (band?.getBoundingClientRect().left ?? 0) - text.getBoundingClientRect().right;
-    expect(Math.abs(gap)).toBeLessThan(1.5);
+    const rects = [...text.getClientRects()];
+    const bottom = Math.max(...rects.map((rect) => rect.bottom));
+    const lastRow = rects.filter((rect) => rect.bottom > bottom - 5);
+    expect(rects.length > lastRow.length).toBe(line.length > 100);
+    if (!band) {
+      throw new Error("No line-break band");
+    }
+    const right = Math.max(...lastRow.map((rect) => rect.right));
+    expect(Math.abs(band.left - right)).toBeLessThan(1.5);
+    expect(band.top).toBeLessThan(bottom);
+    expect(band.bottom).toBeGreaterThan(bottom);
   });
 
   it("draws nothing of its own for a single selection", async () => {

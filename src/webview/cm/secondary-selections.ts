@@ -1,7 +1,8 @@
-import { EditorSelection, type Extension, Prec, type Range } from "@codemirror/state";
+import { EditorSelection, type Extension, type Line, Prec, type Range } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
+  Direction,
   EditorView,
   layer,
   RectangleMarker,
@@ -71,6 +72,24 @@ const carets = layer({
   },
 });
 
+/** How far right of the end of `line` the text of that visual row reaches. The
+ *  end is not the rightmost point when the row has right-to-left text. */
+function textPastLineEnd(view: EditorView, line: Line): number {
+  const end = view.coordsAtPos(line.to, -1);
+  if (!end || view.bidiSpans(line).every((span) => span.dir === Direction.LTR)) {
+    return 0;
+  }
+  let { right } = end;
+  for (let pos = line.to - 1; pos >= line.from; pos--) {
+    const char = view.coordsForChar(pos);
+    if (char && char.bottom < (end.top + end.bottom) / 2) {
+      break; // the row above
+    }
+    right = Math.max(right, char?.right ?? right);
+  }
+  return right - end.left;
+}
+
 /** A band where a selected line break is, as the native selection has. Without
  *  it a selected blank line would show nothing at all. */
 function lineBreakBands(view: EditorView): RectangleMarker[] {
@@ -84,12 +103,12 @@ function lineBreakBands(view: EditorView): RectangleMarker[] {
         continue;
       }
       const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
-      const end = EditorSelection.cursor(line.to, 1);
+      const end = EditorSelection.cursor(line.to, -1);
       for (const { left, top, height } of RectangleMarker.forRange(view, "", end)) {
         bands.push(
           new RectangleMarker(
             "quoll-secondary-line-break",
-            left,
+            left + textPastLineEnd(view, line),
             top - (lineHeight - height) / 2,
             null,
             lineHeight
