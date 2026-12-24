@@ -570,17 +570,12 @@ describe("clipboard plain fallback", () => {
   });
 
   it("stays inert in a read-only editor on the defer path too", () => {
-    // The defer returns BEFORE the handler's own canWrite() check, so read-only
-    // safety on this path is inherited from CM's builtin paste handler, which
-    // early-returns on view.state.readOnly.
+    // The handler checks canWrite and readOnly before it decides or defers, so a
+    // deferred paste never reaches CM's builtin handler, which checks readOnly only.
     //
-    // What this test does NOT pin: the EditorState.readOnly ↔ opts.canWrite
-    // coupling that makes the inheritance sound. `mount` derives both from one
-    // flag, so a divergence between them is not constructible here and this test
-    // would stay green if they came apart. That coupling is owned by the
-    // `editableComp` reconfiguration in editor.ts and belongs with it. What this
-    // DOES pin is the end state a user can observe: a read-only document does not
-    // accept a deferred paste.
+    // `mount` derives both flags from one, so this pins only the end state a user can
+    // observe: a read-only document does not accept a deferred paste. The case where
+    // the two flags differ is pinned in cm-multi-cursor-paste.test.ts.
     const view = mount("", false);
     firePaste(view, { html: CHECKLIST_HTML, text: CHECKLIST_PLAIN });
     expect(view.state.doc.toString()).toBe("");
