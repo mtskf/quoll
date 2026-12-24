@@ -119,11 +119,12 @@ const SLUG_EXCLUDED_NODES = new Set([
 const URL_DESTINATION_PARENTS = new Set(["Link", "Image"]);
 
 /** The heading at `[from, to)` with its inline MARKUP ranges removed and the
- *  gaps stitched back together and numeric references decoded (named entities
- *  remain literal) — the text to slug. This, not the raw
- *  source, is what the fragment-link resolver slugs, so `# A [link](b)` is
- *  addressable as `#a-link` (GitHub's answer, and also what a reader of a Quoll
- *  document sees once the syntax is hidden) instead of `#a-linkb`.
+ *  gaps stitched back together and numeric `Entity` nodes in the retained content
+ *  decoded (named entities, and references inside inline code, remain literal) —
+ *  the text to slug. This, not the raw source, is what the fragment-link
+ *  resolver slugs, so `# A [link](b)` is addressable as `#a-link` (GitHub's
+ *  answer, and also what a reader of a Quoll document sees once the syntax is
+ *  hidden) instead of `#a-linkb`.
  *  headingText cannot do this job: markup removal is a TREE question, and the
  *  outline wants the source text anyway.
  *
