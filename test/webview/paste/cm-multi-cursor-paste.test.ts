@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { history, undo } from "@codemirror/commands";
-import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import { EditorSelection, EditorState, type Extension, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -247,4 +247,46 @@ it("a plain paste whose transaction throws reports failure", () => {
   expect(docOf(mounted)).toBe("one\ntwo");
   expect(mounted.onFailure).toHaveBeenCalledOnce();
   expect(error).toHaveBeenCalledOnce();
+});
+
+it("a vetoed plain paste reports failure even when it would not change the text", () => {
+  // The first range starts at the end of the collapsed block, so the edit is vetoed.
+  const doc = "---\na: 1\n---\nBody\nx\nBody\n";
+  const ranges: readonly Range[] = [
+    [12, 18],
+    [19, 25],
+  ];
+  const mounted = mount(doc, ranges, { extensions: frontmatterBlockField });
+  expect(ranges.map(([from, to]) => doc.slice(from, to))).toEqual(["\nBody\n", "\nBody\n"]);
+  mounted.paste.pastePlain(mounted.view, "\nBody\n");
+  expect(docOf(mounted)).toBe(doc);
+  expect(rangesOf(mounted)).toEqual(ranges);
+  expect(mounted.onFailure).toHaveBeenCalledOnce();
+});
+
+it("a normal paste vetoed by collapsed frontmatter changes nothing and stays silent", () => {
+  const doc = "---\na: 1\n---\nBody";
+  const ranges: readonly Range[] = [
+    [0, 0],
+    [doc.length, doc.length],
+  ];
+  const mounted = mount(doc, ranges, { extensions: frontmatterBlockField });
+  firePasteAt(mounted.view.contentDOM, { text: "X", html: "<p><strong>rich</strong></p>" });
+  expect(docOf(mounted)).toBe(doc);
+  expect(rangesOf(mounted)).toEqual(ranges);
+  expect(mounted.onFailure).not.toHaveBeenCalled();
+});
+
+it("a dispatch that throws after the edit is adopted reports once and never reinserts", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const mounted = mount("one\ntwo", LINE_ENDS);
+  const { view, paste } = mounted;
+  const dispatch = vi.spyOn(view, "dispatch").mockImplementation((...specs: unknown[]) => {
+    view.update(specs as Transaction[]);
+    throw new Error("listener failed");
+  });
+  paste.pastePlain(view, "X");
+  expect(docOf(mounted)).toBe("oneX\ntwoX");
+  expect(dispatch).toHaveBeenCalledOnce();
+  expect(mounted.onFailure).toHaveBeenCalledOnce();
 });

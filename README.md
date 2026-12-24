@@ -81,7 +81,7 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 - **Workspace path suggestions** — type `](` to browse files relative to the document, or `![](` to browse images. Choose a folder to continue inside it.
 - **Image paste & drop** — pasted or dropped images save under `./assets/` and insert a relative link.
 - **Plain paste** — `Ctrl/Cmd+Shift+V` pastes the clipboard as plain text, with no link wrapping, list re-indent or rich conversion.
-- **Paste at several cursors** — every cursor gets the plain text, without conversion; if the clipboard has one line per cursor, each gets its own line. A paste that includes files goes to the main cursor only.
+- **Paste at several cursors** — every cursor gets the plain text, without conversion; if the clipboard has one line per cursor, each gets its own line. Whole lines copied in Quoll without a selection go in once per line instead. A paste that includes files goes to the main cursor only.
 - **Switch between rich and text** — flip between Quoll and the built-in text editor with `Ctrl/Cmd+Alt+E`, carrying your caret across.
 - **Markdown lint & spellcheck** — lint findings show as inline underlines and in the **Problems** panel, and native spellcheck is on. A gutter dot and prose-style hints are opt-in. `Ctrl/Cmd+.` applies the suggested fix at the caret.
 - **Tune the reading surface** — font family, size, line height, and column width, from the outline panel's Settings popover or `settings.json`.

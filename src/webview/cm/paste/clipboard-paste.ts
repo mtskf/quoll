@@ -94,7 +94,8 @@ function insertAtEachRange(view: EditorView, text: string): boolean {
     scrollIntoView: true,
     annotations: isolateHistory.of("full"),
   });
-  if (!tr.newDoc.eq(edit.changes.apply(state.doc))) {
+  // Replacing text with the same text hides a veto from the document comparison.
+  if (tr.changes.empty || !tr.newDoc.eq(edit.changes.apply(state.doc))) {
     return false;
   }
   view.dispatch(tr);
