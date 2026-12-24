@@ -84,7 +84,7 @@ function lineBreakBands(view: EditorView): RectangleMarker[] {
         continue;
       }
       const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
-      const end = EditorSelection.cursor(line.to, -1);
+      const end = EditorSelection.cursor(line.to, 1);
       for (const { left, top, height } of RectangleMarker.forRange(view, "", end)) {
         bands.push(
           new RectangleMarker(

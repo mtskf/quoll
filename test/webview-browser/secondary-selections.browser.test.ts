@@ -318,6 +318,17 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
     }
   });
 
+  it("puts the line-break band past the text when the line ends right to left", async () => {
+    const doc = "abc \u05d0\u05d1\u05d2\u05d3\nend\n";
+    const f = await open(doc, theme);
+    await select(f, [8, 9], [doc.length, doc.length]);
+    const band = f.view.dom.querySelector(".quoll-secondary-line-break");
+    const text = f.win.document.createRange();
+    text.selectNodeContents(f.view.contentDOM.querySelector(".cm-line") ?? f.view.contentDOM);
+    const gap = (band?.getBoundingClientRect().left ?? 0) - text.getBoundingClientRect().right;
+    expect(Math.abs(gap)).toBeLessThan(1.5);
+  });
+
   it("draws nothing of its own for a single selection", async () => {
     const doc = "first line\n\nsecond line\n";
     const f = await open(doc, theme);
