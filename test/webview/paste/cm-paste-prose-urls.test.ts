@@ -148,6 +148,7 @@ describe("raw URLs in rich prose", () => {
     "https://user.test:123(foo)@[::1]:8443/a_b",
     "https://user.test,name@[::1]",
     "https://user.test,name@localhost/a_b",
+    "https://user.test,name@intranet/a_b",
     "https://user.test,name@intranet:8080/a_b",
     "https://user.test:123!x@e.test/a_b",
     "https://user.test!name:pw@e.test/a_b",
@@ -181,6 +182,9 @@ describe("raw URLs in rich prose", () => {
     ["(https://e.test,bob_c@mail.test?!)", "https://e.test"],
     ["“https://e.test,bob_c@mail.test?”", "https://e.test"],
     ["https://e.test,bob_c@mail.test?です", "https://e.test"],
+    ["https://e.testかinfo@mail.test", "https://e.test"],
+    ["https://e.testまたはbob_c@mail.testへ", "https://e.test"],
+    ["https://e.test:80かinfo@mail.test", "https://e.test:80"],
     ["「https://e.test,bob_c@mail.test?」", "https://e.test"],
     ["`https://e.test,bob_c@mail.test?`", "https://e.test"],
     ['"https://e.test,bob_c@mail.test?"', "https://e.test"],
@@ -264,53 +268,70 @@ describe("raw URLs in rich prose", () => {
   });
 
   it.each(["www.first.last@e.test", "www.first.last+tag@e.test"])(
-    "leaves the email address %s as it was typed",
+    "keeps the mail link of mailto:%s",
     (address) => {
       const md = convert(`<p><b>x</b>mailto:${address}</p>`);
       expect(md).toBe(`**x**mailto:${address}`);
       expect(linkTargets(md)).toEqual([`mailto:${address}`]);
-      expect(convert(`<p><b>x</b>${address}</p>`)).toBe(`**x**${address}`);
     }
   );
 
-  it.each(["www.first.last!tag@e.test", "www.first.last'tag@e.test", "www.first.last!#$%@e.test"])(
-    "does not write a link into the email address %s",
-    (address) => {
-      expect(convert(`<p><b>x</b>${address}</p>`)).toBe(`**x**${address}`);
-      expect(convert(`<p><b>x</b>mailto:${address}</p>`)).toBe(`**x**mailto:${address}`);
-    }
-  );
-
-  it.each(["mailto:www.first.last/tag@e.test", "mailto:www.first.last?cc=a@e.test"])(
-    "does not write a web link into %s",
-    (address) => {
-      const md = convert(`<p><b>x</b>${address}</p>`);
-      expect(md).not.toContain("http");
-      expect(md.replace(/\\/g, "")).toBe(`**x**${address}`);
-    }
-  );
-
+  // The scanner reads no URL here, but the editor's parser would.
   it.each([
-    ["mailto:www.first.last/tag@e.test", "<b>y</b>"],
-    ["mailto:www.first.last/t_g@e.test", "<b>y</b>"],
-    ["mailto:www.first.last/tag@e.test", "<code>y</code>"],
-    ["xmpp:www.first.last/tag@e.test", "<b>y</b>"],
-  ])("keeps the address %s apart from %s after it", (address, next) => {
-    const html = `<p>${address}${next}</p>`;
-    const md = convert(html);
-    expect(linkTargets(md)).toEqual([]);
-    expect(md.replace(/\\/g, "")).toBe(
-      `${address}${next.replace(/<\/?b>/g, "**").replace(/<\/?code>/g, "`")}`
-    );
-    assertStyleParity(html, md, "CommonMark");
-    for (const alone of [
-      `<p><b>x</b> ${address} y</p>`,
-      `<table><tr><td>${address}</td></tr></table>`,
+    "/var/www.e.test/",
+    "/var/www.e.test/log_a",
+    "old-www.e.test/a_b",
+    "cdn.www.e.test/a",
+    "www.first.last@e.test",
+    "www.first.last+tag@e.test",
+    "www.first.last!tag@e.test",
+    "www.first.last'tag@e.test",
+    "www.first.last!#$%@e.test",
+    "mailto:www.first.last!tag@e.test",
+    "mailto:www.first.last/tag@e.test",
+    "mailto:www.first.last/t_g@e.test",
+    "mailto:www.first.last?cc=a@e.test",
+    "xmpp:www.first.last/tag@e.test",
+  ])("keeps %s plain text", (text) => {
+    for (const html of [
+      `<p><b>x</b> ${text} y</p>`,
+      `<p>${text}<b>site</b></p>`,
+      `<p>${text}<code>y</code></p>`,
+      `<p>${text}<br>y</p>`,
+      `<table><caption>${text}</caption><tr><td>a</td></tr></table>`,
+      `<table><tr><td>${text}</td></tr></table>`,
     ]) {
-      expect(convert(alone)).not.toContain("http");
-      expect(linkTargets(convert(alone))).toEqual([]);
+      const md = convert(html);
+      expect(linkTargets(md)).toEqual([]);
+      if (html.startsWith("<p>")) {
+        assertStyleParity(html, md, "CommonMark");
+      }
     }
   });
+
+  it("keeps the link of a mail address with www. in it", () => {
+    expect(convert("<p><b>x</b> me@www.e.test y</p>")).toBe("**x** me@www.e.test y");
+    expect(convert("<p><b>x</b> me.www.a.b@e.test y</p>")).toBe("**x** me.www.a.b@e.test y");
+  });
+
+  it("leaves a www. host bare before an ellipsis", () => {
+    expect(convert("<p><b>x</b> www.e.test... y</p>")).toBe("**x** www.e.test... y");
+  });
+
+  it.each(["https://[::1]:8443/a_b", "https://[2001:db8::1]/a_b", "https://[::1]"])(
+    "keeps the target of %s",
+    (url) => {
+      for (const html of [
+        `<p><b>x</b> ${url} y</p>`,
+        `<p>${url}<b>y</b></p>`,
+        `<table><tr><td>${url}</td></tr></table>`,
+      ]) {
+        expect(linkTargets(convert(html))).toEqual([url]);
+      }
+      const prose = `<p><b>x</b> ${url} y</p>`;
+      assertStyleParity(prose, convert(prose), "CommonMark");
+    }
+  );
 
   it.each(["www.e.test/@user_a", "www.e.test?q=@user", "www.e.test#@user_a"])(
     "links the whole of %s, whose @ is not in an email address",
@@ -356,7 +377,9 @@ describe("raw URLs in rich prose", () => {
 
   it("leaves a URL too long to open as escaped text", () => {
     const long = `https://e.test/a_${"b".repeat(MAX_HREF_LENGTH)}`;
-    expect(convert(`<p><b>x</b> ${long}</p>`)).toBe(`**x** ${long.replace("_", "\\_")}`);
+    const md = convert(`<p><b>x</b> ${long}</p>`);
+    expect(md.replace(/\\/g, "")).toBe(`**x** ${long}`);
+    expect(linkTargets(md)).toEqual([]);
   });
 
   it("does not count a linked URL as Markdown syntax of its own", () => {

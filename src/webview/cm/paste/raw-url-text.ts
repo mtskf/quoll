@@ -33,26 +33,29 @@ export function escapeText(text: string): string {
 //
 // Any host may follow user information, so that a host this pattern cannot read never
 // leaves the user information to pass for one. The exception is an address or a handle
-// after the URL (`https://e.test,me@e.test`): a separator right after the host or port,
-// with no `:` between it and the `@`, and neither an IPv6 host nor a port, path, query or
-// fragment after the `@`. A query or fragment starts with an ASCII letter or digit,
-// after no more than route marks (`#!/a`), so that what ends or follows the sentence
-// (`?”`, `?です`) is not one.
+// after the URL (`https://e.test,me@e.test`): a separator, or text in another script,
+// right after the host or port, with no `:` between it and the `@`, and neither an IPv6
+// host nor a port, path, query or fragment after the `@`. A query or fragment starts
+// with an ASCII letter or digit, after no more than route marks (`#!/a`), so that what
+// ends or follows the sentence (`?”`, `?です`) is not one. A path after a name with no
+// dot does not count right after a separator and `@` (`(@types/node)`).
 const HOST_CHARS = String.raw`[\p{L}\p{M}\p{N}_.%-]*`;
 const HTTP_HOST = String.raw`(?:[\p{L}\p{N}]|%[\da-f]{2})${HOST_CHARS}`;
 const USER_CHAR = String.raw`\p{L}\p{M}\p{N}_.%~!$&'()*+,;=-`;
 const DOMAIN = String.raw`(?:localhost|[\p{L}\p{M}\p{N}_%-]+\.${HOST_CHARS})`;
 const SUFFIX = String.raw`(?:\/|[?#][!\/&=_:~-]*[a-z\d%])`;
-const URL_GOES_ON = String.raw`(?:\[|${HOST_CHARS}:\d|${DOMAIN}${SUFFIX})`;
-const THEN_ADDRESS = String.raw`${HTTP_HOST}(?::\d+)?[,;()'][${USER_CHAR}]*@(?!${URL_GOES_ON})`;
+const URL_GOES_ON = String.raw`(?:\[|${HOST_CHARS}:\d|(?:${DOMAIN}|(?<![,;()']@)${HOST_CHARS})${SUFFIX})`;
+const NOT_LATIN = String.raw`(?![\p{Script=Latin}\p{M}])[^\p{ASCII}]`;
+const HOST_ENDS = String.raw`(?:(?::\d+)?[,;()']|:\d+${NOT_LATIN}|(?=${NOT_LATIN})(?<=\.[a-z]{2,63}))`;
+const THEN_ADDRESS = `${HTTP_HOST}${HOST_ENDS}[${USER_CHAR}]*@(?!${URL_GOES_ON})`;
+const IPV6 = String.raw`\[[\da-f.]*:[\da-f:.]*\]`;
 const USER_INFO = `(?!${THEN_ADDRESS})[:@${USER_CHAR}]*@`;
-const AFTER_USER_INFO = String.raw`${USER_INFO}(?:\[[\da-f:.]*\]|${HOST_CHARS})`;
-const HTTP_HEAD = String.raw`(?<![a-z\d])https?:\/\/(?:${AFTER_USER_INFO}|${HTTP_HOST})(?::\d+)?`;
+const AFTER_USER_INFO = `${USER_INFO}(?:${IPV6}|${HOST_CHARS})`;
+const HTTP_HEAD = String.raw`(?<![a-z\d])https?:\/\/(?:${AFTER_USER_INFO}|${IPV6}|${HTTP_HOST})(?::\d+)?`;
 const WWW_HEAD = String.raw`www\.(?<![a-z\d/.@\\-]_*www\.)[\p{L}\p{M}\p{N}_.-]+(?::\d+)?`;
 const RAW_URL_HEAD = new RegExp(`${HTTP_HEAD}|${WWW_HEAD}`, "giu");
 
-const TEXT_AFTER_HOST =
-  /(\.[a-z]{2,})(?![\p{Script=Latin}\p{M}])[^\p{ASCII}][^.:@]*(?::\d+)?\.*$/iu;
+const TEXT_AFTER_HOST = new RegExp(String.raw`(\.[a-z]{2,})${NOT_LATIN}[^.:@]*(?::\d+)?\.*$`, "iu");
 
 /** `head` without the text that follows a host with no space (`https://e.testを`). A top
  *  level domain does not mix ASCII with another script, so a last label that starts in
@@ -64,13 +67,18 @@ function trimHead(head: string): string {
 /** GFM links a `www.` host only when at least two labels follow the `www.` and the
  *  last two have no `_`. */
 function isWwwHost(head: string): boolean {
-  const labels = head.replace(/\.?(?::\d+)?$/, "").split(".");
+  const labels = head.replace(/\.*(?::\d+)?$/, "").split(".");
   return labels.length > 2 && labels.every(Boolean) && !/_/.test(labels.slice(-2).join());
 }
 
 // The start of a bare URL as the editor's parser (@lezer/markdown) reads it. It goes on
 // after this only where a `/` follows.
 const PARSER_HEAD = /(?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+(?::\d+)?/y;
+
+// All that the editor's parser links by itself: web URLs, then email addresses, which
+// can hold a `www.` it does not link.
+const PARSER_LINK =
+  /(?<!\w)(?:(?:www\.|https?:\/\/)(?:[\w-]+\.)*[a-z\d-]+\.[a-z\d-]+(?![\w-]|\.[\w-])|(?:mailto:|xmpp:)?[\w.+-]{1,100}@[\w-]+\.[\w.-]+(?<![_-])(?![\w.-]))/gi;
 
 // User information, which the editor's parser takes for the host of a bare URL.
 const HAS_USER_INFO = new RegExp(`https?://${USER_INFO}`, "iu");
@@ -216,58 +224,61 @@ export function mayHoldRawUrl(text: string): boolean {
   return /https?:\/\/|www\./i.test(text);
 }
 
-/** The next raw URL from `RAW_URL_HEAD.lastIndex`: its start and the end of its host. Or
- *  (`isUrl` false) the start and the end of the local part of an email address that the
- *  editor's parser would read as a URL with a path. */
-function nextHead(token: string): { index: number; end: number; isUrl: boolean } | null {
+/** The start and the end of the host of the next raw URL, from `RAW_URL_HEAD.lastIndex`. */
+function nextHead(token: string): { index: number; end: number } | null {
   for (let head = RAW_URL_HEAD.exec(token); head; head = RAW_URL_HEAD.exec(token)) {
     const start = trimHead(head[0]);
     const end = head.index + start.length;
     EMAIL_REST.lastIndex = end;
-    if (/^www/i.test(start) && !isWwwHost(start)) {
-      continue;
-    }
-    if (!/^www/i.test(start) || !EMAIL_REST.test(token)) {
-      return { index: head.index, end, isUrl: true };
-    }
-    if (token[end] === "/") {
-      return { index: head.index, end: EMAIL_REST.lastIndex, isUrl: false };
+    if (!/^www/i.test(start) || (isWwwHost(start) && !EMAIL_REST.test(token))) {
+      return { index: head.index, end };
     }
   }
   return null;
 }
 
-/** Would the editor's parser link only the first part of a bare URL in `token`, or a part
- *  of an email address? */
-function parserMisreadsUrl(token: string): boolean {
-  RAW_URL_HEAD.lastIndex = 0;
-  for (let head = nextHead(token); head; head = nextHead(token)) {
-    if (!head.isUrl) {
+/** Would the editor's parser read a web URL in `text`, which holds none for the scanner
+ *  (`/var/www.e.test/`, `www.me.you@e.test`)? It would link it, with the source that
+ *  follows. */
+function parserLinksText(text: string): boolean {
+  for (const link of text.matchAll(PARSER_LINK)) {
+    if (/^(?:www\.|http)/.test(link[0]) && !link[0].includes("@")) {
       return true;
     }
-    const end = rawUrlEnd(token, head.index, head.end, nothingOpened());
-    PARSER_HEAD.lastIndex = head.index;
-    if (
-      PARSER_HEAD.test(token) &&
-      PARSER_HEAD.lastIndex < end &&
-      token[PARSER_HEAD.lastIndex] !== "/"
-    ) {
-      return true;
-    }
-    RAW_URL_HEAD.lastIndex = end;
   }
   return false;
 }
 
+/** Would the editor's parser read other URLs in a bare `token` than the scanner does? */
+function parserMisreadsToken(token: string): boolean {
+  let from = 0;
+  RAW_URL_HEAD.lastIndex = 0;
+  for (let head = nextHead(token); head; head = nextHead(token)) {
+    const end = rawUrlEnd(token, head.index, head.end, nothingOpened());
+    PARSER_HEAD.lastIndex = head.index;
+    if (
+      (PARSER_HEAD.test(token) &&
+        PARSER_HEAD.lastIndex < end &&
+        token[PARSER_HEAD.lastIndex] !== "/") ||
+      parserLinksText(token.slice(from, head.index))
+    ) {
+      return true;
+    }
+    from = end;
+    RAW_URL_HEAD.lastIndex = end;
+  }
+  return parserLinksText(token.slice(from));
+}
+
 /** Can a URL in this whitespace-free token stay bare, as far as the token itself goes?
  *  Not when the token needs an escape, holds a quote or `>` that would join the URL, or
- *  has a URL the editor's parser would misread. */
+ *  reads differently to the editor's parser. */
 export function staysBare(token: string): boolean {
   return (
     escapeText(token) === token &&
     !/['">]/.test(token) &&
     !HAS_USER_INFO.test(token) &&
-    !parserMisreadsUrl(token)
+    !parserMisreadsToken(token)
   );
 }
 
@@ -277,6 +288,10 @@ export interface TextPart {
   readonly isUrl: boolean;
   /** Text to write with `escapeUrlText`: the parser would read a URL in it. */
   readonly unlink?: boolean;
+}
+
+function textPart(text: string): TextPart {
+  return { text, isUrl: false, unlink: parserLinksText(text) };
 }
 
 /** Split a whitespace-free token into text and the raw URLs that need an explicit link,
@@ -302,15 +317,6 @@ export function splitRawUrls(
   let from = 0; // end of the last URL
   RAW_URL_HEAD.lastIndex = 0;
   for (let head = nextHead(token); head; head = nextHead(token)) {
-    if (!head.isUrl) {
-      parts.push(
-        { text: token.slice(textFrom, head.index), isUrl: false },
-        { text: token.slice(head.index, head.end), isUrl: false, unlink: true }
-      );
-      textFrom = head.end;
-      RAW_URL_HEAD.lastIndex = head.end;
-      continue;
-    }
     trackOpened(token, from, head.index, opened, before, after);
     from = rawUrlEnd(token, head.index, head.end, opened);
     RAW_URL_HEAD.lastIndex = from;
@@ -319,14 +325,14 @@ export function splitRawUrls(
       continue;
     }
     if (head.index > textFrom) {
-      parts.push({ text: token.slice(textFrom, head.index), isUrl: false });
+      parts.push(textPart(token.slice(textFrom, head.index)));
     }
     parts.push({ text: url, isUrl: true });
     textFrom = from;
   }
   trackOpened(token, from, token.length, opened, before, after);
   if (textFrom < token.length) {
-    parts.push({ text: token.slice(textFrom), isUrl: false });
+    parts.push(textPart(token.slice(textFrom)));
   }
   return parts;
 }

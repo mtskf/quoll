@@ -299,13 +299,19 @@ describe("htmlTableToGfm — raw URLs", () => {
   });
 
   it.each([
-    ["/var/www.example.com/access_log", "/var/www.example.com/access\\_log"],
-    ["ftp://www.e.test/a_b", "ftp://www.e.test/a\\_b"],
-    ["old-www.e.test/a_b", "old-www.e.test/a\\_b"],
+    ["/var/www.example.com/access_log", "/var/www\\.example\\.com/access\\_log"],
+    ["ftp://www.e.test/a_b", "ftp\\://www\\.e\\.test/a\\_b"],
+    ["old-www.e.test/a_b", "old-www\\.e\\.test/a\\_b"],
     ["x_www.e.test/a_b", "x\\_www.e.test/a\\_b"],
     ["www.my_file", "www.my\\_file"],
   ])("does not link the www. in %s", (text, cell) => {
-    expect(pasteText(text).cell).toContain(`| ${cell} |`);
+    const md = pasteText(text).cell;
+    expect(md).toContain(`| ${cell} |`);
+    expect(linkTargets(md)).toEqual([]);
+    const host = document.createElement("div");
+    host.append(...renderCellInline(cell));
+    expect(host.textContent).toBe(text);
+    expect(host.querySelector("a")).toBeNull();
   });
 
   it("escapes the text around a URL", () => {
