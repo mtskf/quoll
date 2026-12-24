@@ -86,6 +86,7 @@ describe("raw URLs in rich prose", () => {
   it.each([
     ["www.e.test/a_b", "http://www.e.test/a_b"],
     ["https://e.test/a|b", "https://e.test/a|b"],
+    ["mailto:www.e.test/a_b", "http://www.e.test/a_b"],
     ["https://e.test/?a=1&amp;copy;=2", "https://e.test/?a=1&copy;=2"],
     ["https://e.test/a\\_b", "https://e.test/a\\_b"],
     ["https://e.test/(a_b)", "https://e.test/(a_b)"],
@@ -142,6 +143,12 @@ describe("raw URLs in rich prose", () => {
     "https://user.test:123,x@e.test/a_b",
     "https://user.test,name@e.test:8443",
     "https://user.test,name@e.test?a_b",
+    "https://user.test,name@e.test#!/a_b",
+    "https://user.test,name@e.test#/a_b",
+    "https://user.test:123(foo)@[::1]:8443/a_b",
+    "https://user.test,name@[::1]",
+    "https://user.test,name@localhost/a_b",
+    "https://user.test,name@intranet:8080/a_b",
     "https://user.test:123!x@e.test/a_b",
     "https://user.test!name:pw@e.test/a_b",
     "https://user.test,name:pw@e.test/a_b",
@@ -171,6 +178,8 @@ describe("raw URLs in rich prose", () => {
     ["https://e.test,see,bob_c@mail.test", "https://e.test"],
     ["https://e.test,bob!tag@mail.test", "https://e.test"],
     ["https://e.test,bob_c@mail.test?", "https://e.test"],
+    ["(https://e.test,bob_c@mail.test?!)", "https://e.test"],
+    ['"https://e.test,bob_c@mail.test?"', "https://e.test"],
     ["https://e.test(@foo_bar/baz)", "https://e.test"],
     ["https://e.test:80,bob!tag@mail.test", "https://e.test:80"],
     ["https://e.test;a.b~!$&'*+=c@mail.test".replace("&", "&amp;"), "https://e.test"],
@@ -265,6 +274,15 @@ describe("raw URLs in rich prose", () => {
     (address) => {
       expect(convert(`<p><b>x</b>${address}</p>`)).toBe(`**x**${address}`);
       expect(convert(`<p><b>x</b>mailto:${address}</p>`)).toBe(`**x**mailto:${address}`);
+    }
+  );
+
+  it.each(["mailto:www.first.last/tag@e.test", "mailto:www.first.last?cc=a@e.test"])(
+    "does not write a web link into %s",
+    (address) => {
+      const md = convert(`<p><b>x</b>${address}</p>`);
+      expect(md).not.toContain("http");
+      expect(md.replace(/\\/g, "")).toBe(`**x**${address}`);
     }
   );
 

@@ -34,12 +34,14 @@ export function escapeText(text: string): string {
 // Any host may follow user information, so that a host this pattern cannot read never
 // leaves the user information to pass for one. The exception is an address or a handle
 // after the URL (`https://e.test,me@e.test`): a separator right after the host or port,
-// with no `:` between it and the `@`, and no URL's port, path, query or fragment after
-// the domain that follows.
+// with no `:` between it and the `@`, and neither an IPv6 host nor a port, path, query or
+// fragment after the `@`. Punctuation that ends the sentence is not a query.
 const HOST_CHARS = String.raw`[\p{L}\p{M}\p{N}_.%-]*`;
 const HTTP_HOST = String.raw`(?:[\p{L}\p{N}]|%[\da-f]{2})${HOST_CHARS}`;
 const USER_CHAR = String.raw`\p{L}\p{M}\p{N}_.%~!$&'()*+,;=-`;
-const URL_GOES_ON = String.raw`[\p{L}\p{M}\p{N}_%-]+\.${HOST_CHARS}(?::\d|\/|[?#][\p{L}\p{N}])`;
+const DOMAIN = String.raw`(?:localhost|[\p{L}\p{M}\p{N}_%-]+\.${HOST_CHARS})`;
+const SUFFIX = String.raw`(?:\/|[?#][?#!.,:;)'"\]>]*[^?#!.,:;)'"\]>])`;
+const URL_GOES_ON = String.raw`(?:\[|${HOST_CHARS}:\d|${DOMAIN}${SUFFIX})`;
 const THEN_ADDRESS = String.raw`${HTTP_HOST}(?::\d+)?[,;()'][${USER_CHAR}]*@(?!${URL_GOES_ON})`;
 const USER_INFO = `(?!${THEN_ADDRESS})[:@${USER_CHAR}]*@`;
 const AFTER_USER_INFO = String.raw`${USER_INFO}(?:\[[\da-f:.]*\]|${HOST_CHARS})`;
@@ -72,8 +74,9 @@ const PARSER_HEAD = /(?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+(?::\d+)?/y;
 const HAS_USER_INFO = new RegExp(`https?://${USER_INFO}`, "iu");
 
 // The rest of an email address (its local part is at most 64 characters long). A `/`, `?`
-// or `#` right after a host belongs to a URL (`www.e.test/@me`).
-const EMAIL_REST = /(?![/?#])[\w.!#$%&'*+/=?^`{|}~-]{0,64}@/y;
+// or `#` right after a host belongs to a URL (`www.e.test/@me`), but not after `mailto:`.
+const EMAIL_REST =
+  /(?:(?![/?#])|(?<=(?:mailto|xmpp):www\.[^/?#@:]{1,253}))[\w.!#$%&'*+/=?^`{|}~-]{0,64}@/iy;
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const BACKTICKS = /`+/y;
