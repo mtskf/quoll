@@ -108,16 +108,39 @@ const lineBreaks = layer({
   markers: lineBreakBands,
 });
 
+const WINDOW_FOCUSED = "data-quoll-window-focused";
+
+// The browser greys its selection when the whole webview loses focus, not when
+// focus moves to a button in it or when a read-only document cannot take focus.
+// So the fill follows the window, where CodeMirror's `.cm-focused` would not.
+const windowFocus = ViewPlugin.define((view) => {
+  const { ownerDocument } = view.dom;
+  const win = ownerDocument.defaultView;
+  const set = (focused: boolean) => view.dom.toggleAttribute(WINDOW_FOCUSED, focused);
+  const onFocus = () => set(true);
+  const onBlur = () => set(false);
+  set(ownerDocument.hasFocus());
+  win?.addEventListener("focus", onFocus);
+  win?.addEventListener("blur", onBlur);
+  return {
+    destroy() {
+      win?.removeEventListener("focus", onFocus);
+      win?.removeEventListener("blur", onBlur);
+      set(false);
+    },
+  };
+});
+
 // Off macOS the browser also recolours the selected text, since `Highlight` can be
 // a strong colour there; on macOS it leaves the text as it is.
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 const theme = EditorView.theme({
   // The colours the browser paints the main selection with: `Highlight`, and
-  // while the editor is unfocused a grey that CSS has no name for (measured in
+  // while the window is unfocused a grey that CSS has no name for (measured in
   // Chromium).
   "&": { "--quoll-secondary-selection-fill": "rgb(197 197 197 / 0.6)" },
-  "&.cm-focused": { "--quoll-secondary-selection-fill": "Highlight" },
+  [`&[${WINDOW_FOCUSED}]`]: { "--quoll-secondary-selection-fill": "Highlight" },
   // The fill is one line box high, centred, whatever the font's own height; the
   // padding only makes room for it. Whole pixels: a fractional padding moves the
   // text by a pixel. Chromium 124 has no round(), so there the fill is lower.
@@ -126,14 +149,26 @@ const theme = EditorView.theme({
       "linear-gradient(var(--quoll-secondary-selection-fill) 0 0) center / 100% 1lh repeat-x",
     paddingBlock: "round(up, (1lh - 1em) / 2, 1px)",
   },
-  "&.cm-focused .quoll-secondary-selection": IS_MAC ? {} : { color: "HighlightText" },
+  [`&[${WINDOW_FOCUSED}] .quoll-secondary-selection`]: IS_MAC ? {} : { color: "HighlightText" },
   ".quoll-secondary-line-breaks": { pointerEvents: "none" },
   ".quoll-secondary-line-break": {
     backgroundColor: "var(--quoll-secondary-selection-fill)",
     width: "0.3em",
   },
+  // Forced colours (Windows contrast themes) drop gradients and replace colours.
+  "@media (forced-colors: active)": {
+    "&": { "--quoll-secondary-selection-fill": "Highlight !important" },
+    ".quoll-secondary-selection": { forcedColorAdjust: "none", color: "HighlightText" },
+    ".quoll-secondary-line-break": { forcedColorAdjust: "none" },
+  },
 });
 
 // Highest precedence makes the mark the innermost element, so it paints over the
 // backgrounds of inline code and highlights.
-export const quollSecondarySelections: Extension = [Prec.highest(fills), carets, lineBreaks, theme];
+export const quollSecondarySelections: Extension = [
+  Prec.highest(fills),
+  carets,
+  lineBreaks,
+  windowFocus,
+  theme,
+];

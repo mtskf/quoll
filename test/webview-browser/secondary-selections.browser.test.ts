@@ -4,7 +4,7 @@
 
 import type { EditorSelection } from "@codemirror/state";
 import { afterEach, describe, expect, it } from "vitest";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { PROTOCOL_VERSION } from "../../src/shared/protocol.js";
 import { settled } from "./helpers/frames.js";
 import { productionPasteFixture } from "./helpers/production-paste-fixture.js";
@@ -102,6 +102,24 @@ function differing(a: ImageData, b: ImageData): number {
   ).length;
 }
 
+async function emulateForcedColours(value: "active" | "none") {
+  // Vitest leaves the session type to the provider; this is Playwright's `send`.
+  const session = cdp() as unknown as { send(method: string, params: object): Promise<unknown> };
+  await session.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "forced-colors", value }],
+  });
+}
+
+/** The fill just inside the start of the range at `pos`, above the glyphs. */
+async function fillAt(f: Fixture, pos: number): Promise<number[]> {
+  const at = f.view.coordsAtPos(pos);
+  if (!at) {
+    throw new Error(`No coordinates for ${pos}`);
+  }
+  const box = { left: at.left + 2, right: at.left + 3, top: at.top, bottom: at.top + 1 };
+  return pixels(await screenshot(f), box)[0];
+}
+
 describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) => {
   it("shows a caret at every cursor", async () => {
     const doc = "first line\n\nsecond line\n\nthird line\n";
@@ -159,33 +177,83 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
     }
   });
 
-  it("greys the secondary ranges with the main one while the editor is unfocused", async () => {
-    const doc = "first line\n\nsecond line\n";
-    const f = await open(doc, theme);
+  it("blinks the drawn carets, and hides them while the editor is unfocused", async () => {
+    const f = await open("first line\n\nsecond line\n", theme);
+    await select(f, [12, 12], [0, 0]);
+    const caret = f.view.dom.querySelector(".cm-cursor");
+    if (!caret?.parentElement) {
+      throw new Error("No drawn caret");
+    }
+    const blink = f.win.getComputedStyle(caret.parentElement);
+    expect(blink.animationName).not.toBe("none");
+    expect(blink.animationIterationCount).toBe("infinite");
+    const display = () => f.win.getComputedStyle(caret).display;
+    expect(display()).toBe("block");
+    f.view.contentDOM.blur();
+    await expect.poll(display).toBe("none");
+    f.view.focus();
+    await expect.poll(display).toBe("block");
+  });
+
+  it("follows the browser's active and inactive colours as focus moves", async () => {
+    const f = await open("first line\n\nsecond line\n", theme);
     await select(f, [12, 22], [0, 9]);
-    /** The fill just inside the start of the range at `pos`, above the glyphs. */
-    const fillAt = async (pos: number) => {
-      const at = f.view.coordsAtPos(pos);
-      if (!at) {
-        throw new Error(`No coordinates for ${pos}`);
-      }
-      const box = { left: at.left + 2, right: at.left + 3, top: at.top, bottom: at.top + 1 };
-      return pixels(await screenshot(f), box)[0];
-    };
-    const active = await fillAt(12);
-    expect(distance(active, await fillAt(0))).toBeLessThanOrEqual(8);
+    const active = await fillAt(f, 12);
+    expect(distance(active, await fillAt(f, 0))).toBeLessThanOrEqual(8);
+
+    const inside = f.win.document.createElement("button");
+    f.win.document.body.append(inside);
+    inside.focus();
+    await expect.poll(() => f.view.hasFocus).toBe(false);
+    await settled();
+    expect(distance(await fillAt(f, 0), active)).toBeLessThanOrEqual(8);
+    expect(distance(await fillAt(f, 12), active)).toBeLessThanOrEqual(8);
 
     const outside = document.createElement("button");
     document.body.append(outside);
     try {
       outside.focus();
       await settled();
-      const inactive = await fillAt(12);
+      const inactive = await fillAt(f, 12);
       expect(distance(inactive, active)).toBeGreaterThan(30);
       // The browser's grey is a platform colour; ours only has to be close to it.
-      expect(distance(inactive, await fillAt(0))).toBeLessThan(30);
+      expect(distance(inactive, await fillAt(f, 0))).toBeLessThan(30);
     } finally {
       outside.remove();
+    }
+    f.view.focus();
+    await settled();
+    expect(distance(await fillAt(f, 12), active)).toBeLessThanOrEqual(8);
+  });
+
+  it("uses the active colour in a read-only document", async () => {
+    const f = await open("first line\n\nsecond line\n", theme);
+    await f.readOnly();
+    await select(f, [0, 9], [12, 22]);
+    expect(f.view.hasFocus).toBe(false);
+    // Read-only content is dimmed, so look for the hue: the inactive colour is a grey.
+    const [red, , blue] = await fillAt(f, 0);
+    expect(blue - red).toBeGreaterThan(20);
+  });
+
+  it("keeps the secondary ranges visible in forced colours", async () => {
+    await emulateForcedColours("active");
+    try {
+      const f = await open("first line\n\nsecond line\n\nplain line\n", theme);
+      expect(f.win.matchMedia("(forced-colors: active)").matches).toBe(true);
+      await select(f, [12, 24], [0, 9]);
+      const plain = await fillAt(f, 25);
+      expect(distance(await fillAt(f, 0), plain)).toBeGreaterThan(30);
+      expect(distance(await fillAt(f, 12), await fillAt(f, 0))).toBeLessThanOrEqual(8);
+      const band = f.view.dom.querySelector(".quoll-secondary-line-break");
+      if (!band) {
+        throw new Error("No line-break band");
+      }
+      const { left, top } = band.getBoundingClientRect();
+      const box = { left: left + 1, right: left + 2, top: top + 4, bottom: top + 5 };
+      expect(distance(pixels(await screenshot(f), box)[0], plain)).toBeGreaterThan(30);
+    } finally {
+      await emulateForcedColours("none");
     }
   });
 
