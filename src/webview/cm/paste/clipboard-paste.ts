@@ -1,4 +1,5 @@
-import { type EditorState, Prec } from "@codemirror/state";
+import { isolateHistory } from "@codemirror/commands";
+import { EditorSelection, type EditorState, Prec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import type { WebviewToHost } from "../../../shared/protocol.js";
@@ -29,11 +30,18 @@ export function snapshotClipboard(data: DataTransfer | null) {
   };
 }
 
-/** First applicable representation owns its complete replacement range. */
+/** First applicable representation owns its complete replacement range.
+ *
+ *  A decision covers one range, so several cursors get none: CodeMirror's own paste
+ *  then puts the text at every range, unconverted. A paste with Files still decides,
+ *  because it needs the coordinator, which works on the main selection. */
 function decideClipboardPaste(
   snapshot: ReturnType<typeof snapshotClipboard>,
   state: EditorState
 ): PasteDecision | null {
+  if (state.selection.ranges.length > 1 && !snapshot.files.length) {
+    return null;
+  }
   const table = decideTablePaste(state, snapshot.html.value);
   if (table) {
     return table;
@@ -62,6 +70,29 @@ function decideClipboardPaste(
   return null;
 }
 
+/** Insert `text` at every range as one undo step. Like CodeMirror's own paste, hand out
+ *  one line per range when the counts match, and the whole text to each otherwise. */
+function insertAtEachRange(view: EditorView, text: string) {
+  const { state } = view;
+  const insert = state.toText(text);
+  const byLine = insert.lines === state.selection.ranges.length;
+  let line = 1;
+  view.dispatch(
+    state.changeByRange(({ from, to }) => {
+      const piece = byLine ? state.toText(insert.line(line++).text) : insert;
+      return {
+        changes: { from, to, insert: piece },
+        range: EditorSelection.cursor(from + piece.length),
+      };
+    }),
+    {
+      userEvent: "input.paste",
+      scrollIntoView: true,
+      annotations: isolateHistory.of("full"),
+    }
+  );
+}
+
 /** Single clipboard owner; File drops share its coordinator and transport. */
 export function createClipboardPaste(options: {
   canWrite: () => boolean;
@@ -76,6 +107,7 @@ export function createClipboardPaste(options: {
     });
   const transport = createImageFileTransport({ post: options.post });
   let capturedFiles: readonly File[] = [];
+  const writable = (view: EditorView) => options.canWrite() && !view.state.readOnly;
   const coordinator = createPasteOperationCoordinator({
     canWrite: options.canWrite,
     onFailure: options.onFailure,
@@ -100,6 +132,11 @@ export function createClipboardPaste(options: {
       Prec.high(
         EditorView.domEventHandlers({
           paste(event, view) {
+            // Before delegating: CodeMirror's own paste checks readOnly but not canWrite.
+            if (!writable(view)) {
+              event.preventDefault();
+              return true;
+            }
             const snapshot = snapshotClipboard(event.clipboardData);
             const text = snapshot.plain.value || snapshot.uri.value;
             const decided = decideClipboardPaste(snapshot, view.state);
@@ -107,9 +144,6 @@ export function createClipboardPaste(options: {
               return false;
             }
             event.preventDefault();
-            if (!options.canWrite() || view.state.readOnly) {
-              return true;
-            }
             if (!snapshot.files.length && !text && !decided) {
               options.onFailure();
               return true;
@@ -126,6 +160,12 @@ export function createClipboardPaste(options: {
     ],
     pastePlain(view: EditorView, text: string) {
       if (!view.hasFocus) {
+        return;
+      }
+      if (view.state.selection.ranges.length > 1) {
+        if (writable(view)) {
+          insertAtEachRange(view, text);
+        }
         return;
       }
       const { from, to } = view.state.selection.main;
