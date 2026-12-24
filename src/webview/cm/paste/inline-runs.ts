@@ -11,9 +11,11 @@
 // makes the marker layout a function of the styled text alone, independent of
 // how the producer happened to nest its tags.
 //
-// Pipeline: atoms → units (text split at whitespace runs) → effective style per
-// unit (neutral units take the intersection with their neighbours) → marker
-// emission.
+// Pipeline: atoms → units (text split at whitespace runs, then at raw URLs) →
+// effective style per unit (neutral units take the intersection with their
+// neighbours) → marker emission.
+
+import { nothingOpened, partSource, splitRawUrls, staysBare } from "./raw-url-text.js";
 
 export const BOLD = 1;
 export const ITALIC = 2;
@@ -53,9 +55,10 @@ export interface RepairBudget {
 export interface InlineRunOptions {
   /** Trim leading/trailing folded spaces and break units (a block's edges). */
   readonly trimEdges: boolean;
-  /** Escapes a text unit so it renders literally (the converter's `escapeInline`,
-   *  injected so this module has no import from the converter). */
+  /** Escapes a text unit so it renders literally. */
   readonly escapeText: (s: string) => string;
+  /** The atoms are a link's label, which cannot hold a link of its own. */
+  readonly inLabel?: boolean;
   /** Charged by each repair; running out throws `InlineRepairCapExceeded`. */
   readonly repairBudget: RepairBudget;
 }
@@ -63,12 +66,17 @@ export interface InlineRunOptions {
 export interface InlineRunResult {
   readonly markdown: string;
   /** True iff the output contains an emphasis marker this serializer emitted.
-   *  Code and link syntax are flagged by the collector, which owns those gates. */
+   *  Code and link syntax are flagged by the collector, which owns those gates. A raw
+   *  URL written as a link is not flagged: the source had only its text. */
   readonly emittedSyntax: boolean;
 }
 
 type Unit =
-  | { kind: "text"; text: string; style: StyleMask; neutral: boolean }
+  /** `bare`: a raw URL or email address to write as it is, not escaped. */
+  | { kind: "text"; text: string; style: StyleMask; neutral: boolean; bare?: boolean }
+  /** A raw URL written as an explicit link, emitted verbatim. Opaque and non-neutral,
+   *  with punctuation at both edges, like a code span. */
+  | { kind: "url"; markdown: string; style: StyleMask }
   | { kind: "code"; markdown: string; style: StyleMask }
   | { kind: "break"; style: StyleMask }
   /** Repair (c)'s `&#N;`, standing in for one code point of a text unit and
@@ -106,7 +114,7 @@ export function foldBreaksToSpaces(atoms: readonly InlineAtom[]): InlineAtom[] {
  *  constructor for text units and demotion remainders, which re-derive neutrality
  *  from their own text instead of inheriting the parent's: a lone joiner left
  *  behind must not carry markers on its own. */
-function textUnit(text: string, style: StyleMask): Unit {
+function textUnit(text: string, style: StyleMask): Extract<Unit, { kind: "text" }> {
   const neutral = WHITESPACE_RUN.test(text) || INVISIBLE_TOKEN.test(text);
   return { kind: "text", text, style, neutral };
 }
@@ -119,7 +127,11 @@ function linkUnit(
 ): LinkUnit {
   // `trimEdges: false`: label-edge spaces are not block edges; the converter has
   // always kept them (`[ x ](u)`).
-  const inner = serializeInlineRuns(foldBreaksToSpaces(label), { ...opts, trimEdges: false });
+  const inner = serializeInlineRuns(foldBreaksToSpaces(label), {
+    ...opts,
+    trimEdges: false,
+    inLabel: true,
+  });
   return {
     kind: "link",
     label,
@@ -130,9 +142,24 @@ function linkUnit(
   };
 }
 
+/** Join neighbouring text atoms of one style, so that a URL the source split into
+ *  several elements is read as one. */
+function joinText(atoms: readonly InlineAtom[]): InlineAtom[] {
+  const joined: InlineAtom[] = [];
+  for (const atom of atoms) {
+    const last = joined.at(-1);
+    if (atom.kind === "text" && last?.kind === "text" && last.style === atom.style) {
+      joined[joined.length - 1] = { ...last, text: last.text + atom.text };
+    } else {
+      joined.push(atom);
+    }
+  }
+  return joined;
+}
+
 function toUnits(atoms: readonly InlineAtom[], opts: InlineRunOptions): Unit[] {
   const units: Unit[] = [];
-  for (const atom of atoms) {
+  for (const atom of joinText(atoms)) {
     switch (atom.kind) {
       case "text":
         // Split folded spaces from other whitespace so edge trimming can peel them.
@@ -154,6 +181,49 @@ function toUnits(atoms: readonly InlineAtom[], opts: InlineRunOptions): Unit[] {
     }
   }
   return units;
+}
+
+/** The character a text unit touches on one side, or "" at an edge or a space. A hard
+ *  break touches only the text before it (its backslash would join a URL), and reads as
+ *  the newline it stands for. */
+function touching(u: Unit | undefined, side: "prev" | "next"): string {
+  switch (u?.kind) {
+    case undefined:
+      return "";
+    case "text":
+      return WHITESPACE_RUN.test(u.text) ? "" : (u.text.at(side === "prev" ? -1 : 0) ?? "");
+    case "break":
+      return side === "prev" ? "" : "\n";
+    case "code":
+      return "`";
+    default:
+      return side === "prev" ? ")" : "[";
+  }
+}
+
+/** Turn each raw URL into a `url` unit, unless it stays bare. A URL ends where the style
+ *  changes: the markers go there. In a link label it stays text, which its escapes keep
+ *  from linking. Runs after edge trimming, so that a dropped break does not count as a
+ *  neighbour. */
+function splitUrlUnits(units: readonly Unit[], opts: InlineRunOptions): Unit[] {
+  const opened = nothingOpened();
+  return units.flatMap((u, i): Unit[] => {
+    if (u.kind !== "text" || u.neutral) {
+      return [u];
+    }
+    const prev = touching(units[i - 1], "prev");
+    const next = touching(units[i + 1], "next");
+    if (opts.inLabel) {
+      // Styled: the editor's parser reads a marker between a bare URL and the `]` as
+      // part of the URL.
+      return [{ ...u, bare: u.style === 0 && staysBare(u.text, prev, next) }];
+    }
+    return splitRawUrls(u.text, opened, prev, next).map((part) =>
+      part.kind === "link"
+        ? { kind: "url", markdown: partSource(part), style: u.style }
+        : { ...textUnit(part.text, u.style), bare: part.kind === "bare" }
+    );
+  });
 }
 
 function isNeutral(u: Unit): boolean {
@@ -218,8 +288,9 @@ function effectiveStyles(units: readonly Unit[]): StyleMask[] {
 function render(u: Unit, opts: InlineRunOptions): string {
   switch (u.kind) {
     case "text":
-      return opts.escapeText(u.text);
+      return u.bare ? u.text : opts.escapeText(u.text);
     case "code":
+    case "url":
       return u.markdown;
     case "entity":
       return u.text;
@@ -228,6 +299,11 @@ function render(u: Unit, opts: InlineRunOptions): string {
     case "link":
       return `[${u.labelMarkdown}](${u.destination})`;
   }
+}
+
+/** Is `u` written as `[…](…)`? */
+function startsWithBracket(u: Unit): boolean {
+  return u.kind === "link" || (u.kind === "url" && u.markdown.startsWith("["));
 }
 
 const MARKER: Record<number, string> = { [BOLD]: "**", [ITALIC]: "*", [BOLD | ITALIC]: "***" };
@@ -283,11 +359,12 @@ function emit(
       marker(target, i, true);
       active = target;
     }
-    // Merging can put a literal exclamation immediately before a link.
-    if (u.kind === "link" && out.endsWith("!")) {
-      out = `${out.slice(0, -1)}\\!`;
-    }
-    out += render(u, opts);
+    const source = render(u, opts);
+    // A literal exclamation immediately before a link would make it an image. Checked
+    // on the short source: reading the end of `out` once per link is quadratic.
+    const makesImage =
+      source.endsWith("!") && styles[i + 1] === target && startsWithBracket(units[i + 1]);
+    out += makesImage ? `${source.slice(0, -1)}\\!` : source;
   });
   if (active) {
     marker(active, units.length, false);
@@ -393,7 +470,7 @@ function demotePunctuation(
     return null;
   }
   const demoted: Unit = { kind: "text", text: ch, style: u.style, neutral: true };
-  const remaining: Unit[] = rest === "" ? [] : [textUnit(rest, u.style)];
+  const remaining: Unit[] = rest === "" ? [] : [{ ...u, ...textUnit(rest, u.style) }];
   return edge === "end" ? [...remaining, demoted] : [demoted, ...remaining];
 }
 
@@ -419,8 +496,9 @@ function transferLinkStyle(
  *  span's backtick, an all-punctuation run, an entity), so change the OTHER side —
  *  replace the word char next to the group with a decimal reference to its code
  *  point. `&` is punctuation, so the group then flanks. The word side is always a
- *  text unit (code spans, links, breaks and entities present punctuation at their
- *  edges); anything else is left alone. */
+ *  text unit (code spans, URLs, links, breaks and entities present punctuation at their
+ *  edges); anything else is left alone. The rest of a `bare` unit is not bare: a parser
+ *  would read another address in it. */
 function encodeWordNeighbour(
   units: readonly Unit[],
   idx: number,
@@ -438,7 +516,7 @@ function encodeWordNeighbour(
     text: `&#${ch.codePointAt(0) as number};`,
     style: u.style,
   };
-  const remaining: Unit[] = rest === "" ? [] : [{ ...u, text: rest }];
+  const remaining: Unit[] = rest === "" ? [] : [{ ...u, text: rest, bare: false }];
   return edge === "start" ? [entity, ...remaining] : [...remaining, entity];
 }
 
@@ -513,6 +591,7 @@ function unitCharCount(units: readonly Unit[]): number {
         n += u.text.length;
         break;
       case "code":
+      case "url":
         n += u.markdown.length;
         break;
       case "break":
@@ -540,6 +619,7 @@ export function serializeInlineRuns(
   if (opts.trimEdges) {
     units = trimUnits(units);
   }
+  units = splitUrlUnits(units, opts);
   for (;;) {
     const styles = effectiveStyles(units);
     const emission = emit(units, styles, opts);

@@ -4,7 +4,6 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { gfmParser } from "../../../src/markdown/gfm-parser.js";
-import { decodeMarkdownDestination } from "../../../src/markdown/url-decode.js";
 import { MAX_HREF_LENGTH } from "../../../src/shared/protocol.js";
 import { createClipboardPaste } from "../../../src/webview/cm/paste/clipboard-paste.js";
 
@@ -12,6 +11,7 @@ import { decideTablePaste } from "../../../src/webview/cm/paste/html-table-paste
 import { htmlToMarkdown } from "../../../src/webview/cm/paste/html-to-markdown.js";
 import { htmlTableToGfm } from "../../../src/webview/cm/paste/index.js";
 import { renderCellInline } from "../../../src/webview/cm/table/cell-render.js";
+import { linkTargets } from "./link-targets.js";
 
 const IDSP = String.fromCharCode(0x3000);
 const NNBSP = String.fromCharCode(0x202f);
@@ -160,25 +160,6 @@ describe("htmlTableToGfm — cell escaping", () => {
   });
 });
 
-/** Every link target the Markdown parser reads from `md`. A backslash is a
- *  literal URL character in an autolink, so one that reached the URL stays in the
- *  result; decodeMarkdownDestination alone would undo it and hide the damage.
- *  Character references count only in the `<…>` and `[…](…)` forms. */
-function linkTargets(md: string): string[] {
-  const targets: string[] = [];
-  gfmParser.parse(md).iterate({
-    enter: (node) => {
-      if (node.name === "URL") {
-        const url = md.slice(node.from, node.to);
-        const parent = node.node.parent?.name;
-        const decodes = (parent === "Autolink" || parent === "Link") && !url.includes("\\");
-        targets.push(decodes ? decodeMarkdownDestination(url) : url);
-      }
-    },
-  });
-  return targets;
-}
-
 /** Paste `text` as a cell and as a caption; return both Markdown strings. */
 function pasteText(text: string): { cell: string; caption: string } {
   const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -210,6 +191,11 @@ describe("htmlTableToGfm — raw URLs", () => {
     ["a trailing apostrophe", "https://e.test/?q=a_b'", "https://e.test/?q=a_b'"],
     ["a greater-than sign", "https://e.test/?q>a_b", "https://e.test/?q>a_b"],
     ["parentheses and a reference", "https://e.test/(a&lt;b)", "https://e.test/(a&lt;b)"],
+    [
+      "user information and an encoded host",
+      "https://user@%65xample.com/a_b",
+      "https://user@%65xample.com/a_b",
+    ],
     ["a host without a dot", "http://localhost:3000/a_b", "http://localhost:3000/a_b"],
     ["quotes around it", "'https://e.test/a_b'", "https://e.test/a_b"],
     ["an exclamation mark before it", "!https://e.test/a\\b", "https://e.test/a\\b"],
@@ -288,6 +274,18 @@ describe("htmlTableToGfm — raw URLs", () => {
     }
   );
 
+  it("writes a URL whose only special character is a pipe with no raw pipe", () => {
+    const link = "[https\\://e\\.test/a\\|b](https://e.test/a&#124;b)";
+    const { cell, caption } = pasteText("https://e.test/a|b");
+    expect(cell.split("\n")).toEqual([`| ${link} | c |`, "| --- | --- |"]);
+    expect(caption.split("\n")[0]).toBe(link);
+    expect(linkTargets(cell)).toEqual(["https://e.test/a|b"]);
+    const host = document.createElement("div");
+    host.append(...renderCellInline(link));
+    expect(host.textContent).toBe("https://e.test/a|b");
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("https://e.test/a|b");
+  });
+
   it("keeps marks literal in the label of a URL that needs an encoded destination", () => {
     const { cell, caption } = pasteText("https://e.test/a^b^~c~:x:*d*&copy;=2");
     const nodes = new Set<string>();
@@ -301,13 +299,19 @@ describe("htmlTableToGfm — raw URLs", () => {
   });
 
   it.each([
-    ["/var/www.example.com/access_log", "/var/www.example.com/access\\_log"],
-    ["ftp://www.e.test/a_b", "ftp://www.e.test/a\\_b"],
-    ["old-www.e.test/a_b", "old-www.e.test/a\\_b"],
+    ["/var/www.example.com/access_log", "/var/www\\.example\\.com/access\\_log"],
+    ["ftp://www.e.test/a_b", "ftp\\://www\\.e\\.test/a\\_b"],
+    ["old-www.e.test/a_b", "old-www\\.e\\.test/a\\_b"],
     ["x_www.e.test/a_b", "x\\_www.e.test/a\\_b"],
     ["www.my_file", "www.my\\_file"],
   ])("does not link the www. in %s", (text, cell) => {
-    expect(pasteText(text).cell).toContain(`| ${cell} |`);
+    const md = pasteText(text).cell;
+    expect(md).toContain(`| ${cell} |`);
+    expect(linkTargets(md)).toEqual([]);
+    const host = document.createElement("div");
+    host.append(...renderCellInline(cell));
+    expect(host.textContent).toBe(text);
+    expect(host.querySelector("a")).toBeNull();
   });
 
   it("escapes the text around a URL", () => {

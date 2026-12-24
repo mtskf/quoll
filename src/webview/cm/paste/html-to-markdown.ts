@@ -8,7 +8,8 @@
 //  - `null` — nothing convertible. `decideRichPaste` returns null, and the
 //    clipboard's own text (if any) is pasted by `decideClipboardPaste`.
 //  - `emittedMarkdownSyntax === false` — the walk produced escaped text and line
-//    structure only. When `text/plain` or `text/uri-list` exists,
+//    structure only (a raw URL counts as text, even when it is written as a link to
+//    keep its target). When `text/plain` or `text/uri-list` exists,
 //    `decideClipboardPaste` inserts those clipboard bytes. This module's escaped
 //    rendering is used only when neither flavour exists (an HTML-only clipboard).
 //    See the `HtmlToMarkdownResult` docblock at the bottom.
@@ -22,14 +23,12 @@
 //    block's first line — because a `<br>` or a text-node newline could
 //    otherwise smuggle an active marker onto a later line. Escaping hits the
 //    inline-active characters (`` ` * _ [ ] < ~ = & | ``) and line-start block
-//    markers; scheme bytes (`:` `/` `.`) and alphanumerics are left alone, so a
-//    bare `http(s)://`/`www.` URL built only from those still autolinks. A URL
-//    that also carries an inline-active byte (`_`/`&`/`=` in a query string, say)
-//    has it escaped to stay literal — safety over fidelity (table cells keep such
-//    a URL, see escapeKeepingUrls in html-table-to-gfm.ts): it may curtail the bare
-//    autolink but can never activate an unintended construct. Pasted text
-//    therefore never activates a construct that the same text typed by hand would
-//    not. NOTE this escaping is precisely what makes the
+//    markers. Pasted text therefore never activates a construct that the same text
+//    typed by hand would not, with ONE exception: a raw URL is written as an
+//    explicit link to the target it shows, even where the parser would not link the
+//    bare form (a dotless or non-ASCII host). Only a plain URL on its own stays
+//    bare (raw-url-text.ts). Inside a link label a URL is escaped as text instead,
+//    because a link cannot hold another. NOTE this escaping is precisely what makes the
 //    conversion unusable for a syntax-free fragment — Markdown the user typed by
 //    hand would come back as `\- \[ \]`. When `emittedMarkdownSyntax === false`,
 //    the coordinator uses the clipboard's plain or URI-list text when available;
@@ -66,6 +65,7 @@ import {
   type StyleMask,
   serializeInlineRuns,
 } from "./inline-runs.js";
+import { escapeText } from "./raw-url-text.js";
 
 const TEXT_NODE = 3;
 const ELEMENT_NODE = 1;
@@ -125,23 +125,11 @@ function count(ctx: Ctx, s: string): string {
   return s;
 }
 
-/** Backslash-escape Markdown-inline-active characters (the SAME set as escapeText
- *  in html-table-to-gfm.ts) so text renders literally. `\` first so later escapes
- *  are not doubled. `<` escaped so literal `<tag>`-looking text cannot become
- *  inline raw HTML / an autolink. `|` escaped because an unescaped pipe plus a
- *  following delimiter-shaped line (`h1 | h2` then `:-|:-`, e.g. via a `<br>`)
- *  forms a GFM table — pasted prose must not fabricate a block table. `>` is NOT
- *  escaped here (inert mid-line — handled at line start by escapeMarkers),
- *  matching the table converter's proven policy. */
-function escapeInline(text: string): string {
-  return text.replace(/\\/g, "\\\\").replace(/[`*_[\]<~=&|]/g, "\\$&");
-}
-
 /** Escape block-start-only markers at EVERY line start (multiline) so a `- `,
  *  `# `, `> `, `+ `, or `1.`/`1)` at the head of ANY line — including a line
  *  produced by a `<br>` hard break — renders as literal text rather than opening
  *  a heading / blockquote / list / etc. `*`/`` ` ``/`_`/`~`/`=`/`<`/`&` are
- *  already escaped everywhere by escapeInline; only `#`/`>`/`+`/`-` and the
+ *  already escaped everywhere by escapeText; only `#`/`>`/`+`/`-` and the
  *  ordered-list marker are line-start-sensitive. */
 function escapeMarkers(text: string): string {
   return text
@@ -252,9 +240,9 @@ function styleCancelsEmphasis(el: Element, prop: keyof typeof EMPHASIS_CANCELLED
  *  unknown inline elements recurse transparently. `depth` guards against
  *  call-stack exhaustion on pathological nesting. Leaves are counted where they
  *  are read — a text leaf counts its collapsed UNESCAPED text (escaping happens
- *  later, in the serializer; it at most doubles the text, and the final output
- *  length check stays authoritative). Emphasis tags only change the style mask:
- *  markers, their placement and the visually-empty case are the serializer's job. */
+ *  later, in the serializer; the final output length check stays authoritative).
+ *  Emphasis tags only change the style mask: markers, their placement and the
+ *  visually-empty case are the serializer's job. */
 // Exported for tests.
 export function collectInline(
   node: Node,
@@ -390,7 +378,7 @@ function inlineMarkdown(
   }
   const runAtoms = mode === "heading" ? foldBreaksToSpaces(atoms) : atoms;
   const result = serializeInlineRuns(runAtoms, {
-    escapeText: escapeInline,
+    escapeText,
     trimEdges: true,
     repairBudget: ctx.repair,
   });
@@ -405,7 +393,7 @@ function inlineMarkdown(
  *  emptiness gate. */
 function labelText(label: readonly InlineAtom[], ctx: Ctx): string {
   return serializeInlineRuns(foldBreaksToSpaces(label), {
-    escapeText: escapeInline,
+    escapeText,
     trimEdges: false,
     repairBudget: ctx.repair,
   }).markdown;
@@ -793,8 +781,9 @@ function collectBlocks(parent: Element, depth: number, ctx: Ctx): readonly Block
  *
  *  `emittedMarkdownSyntax` is false when the walk produced escaped text and line
  *  structure only — no emphasis / link / code / heading / list / quote / table /
- *  rule. It does NOT mean the HTML flavour was redundant: line structure (a
- *  `<br>` hard break, `<div>`-per-line blocking) is information only that flavour
+ *  rule. A raw URL written as `<url>` or `[url](…)` to keep its target counts as text:
+ *  the clipboard's plain text holds the same URL undamaged. It does NOT mean the HTML
+ *  flavour was redundant: line structure (a `<br>` hard break, `<div>`-per-line blocking) is information only that flavour
  *  carries, and the caller's defer trades it away — deliberately, because escaped
  *  output would corrupt Markdown the user typed by hand, and because producers in
  *  practice mirror their block structure into `text/plain`. See the defer site in
