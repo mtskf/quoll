@@ -82,6 +82,12 @@ describe("numeric entity reveal", () => {
       "&#x7F;",
       "&#x85;",
       "&#x9F;",
+      "&#x61C;",
+      "&#1564;",
+      "&#x200E;",
+      "&#8206;",
+      "&#x200F;",
+      "&#8207;",
       "&#x2028;",
       "&#x2029;",
       "&#x202A;",
@@ -90,7 +96,18 @@ describe("numeric entity reveal", () => {
       "&#x2067;",
       "&#x2069;",
     ];
-    const allowed = ["&#x20;", "&#xA0;", "&#x2027;", "&#x202F;", "&#x2065;", "&#x206A;"];
+    const allowed = [
+      "&#x20;",
+      "&#xA0;",
+      "&#x61B;",
+      "&#x61D;",
+      "&#x200D;",
+      "&#x2010;",
+      "&#x2027;",
+      "&#x202F;",
+      "&#x2065;",
+      "&#x206A;",
+    ];
     for (const raw of excluded) {
       expect(entries(context(`x ${raw} y`)), raw).toEqual([]);
     }

@@ -161,7 +161,7 @@ describe("findHeadingBySlug", () => {
     expect(findHeadingBySlug(after, staleTree, "second-heading")).toBeNull();
   });
 
-  it("indexes the RENDERED heading content, so a link's destination is not in the slug", () => {
+  it("indexes the markup-stripped heading text, so a link's destination is not in the slug", () => {
     const doc = "# A [link](b)\n\nbody\n";
     expect(lookup(doc, "a-link")).toBe(0);
     expect(lookup(doc, "a-linkb")).toBeNull();

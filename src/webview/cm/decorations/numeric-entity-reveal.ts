@@ -8,14 +8,10 @@ import { NumericEntityWidget } from "./numeric-entity-widget.js";
 import { intersectsAnySelection, REVEAL_MARK } from "./shared.js";
 import type { DecorationProvider } from "./types.js";
 
+// Controls, line/paragraph separators and bidi controls stay as source text. Other
+// invisible characters (e.g. U+2060) are deliberately still replaced.
 function displayable(text: string): boolean {
-  const cp = text.codePointAt(0) ?? 0;
-  return !(
-    cp <= 0x1f ||
-    (cp >= 0x7f && cp <= 0x9f) ||
-    (cp >= 0x2028 && cp <= 0x202e) ||
-    (cp >= 0x2066 && cp <= 0x2069)
-  );
+  return !/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(text);
 }
 
 function isInsideImage(node: SyntaxNode): boolean {

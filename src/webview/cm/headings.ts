@@ -7,10 +7,11 @@
 // @lezer/common direct-dep import surface — see decorations/types.ts).
 //
 // Also owns the heading-TEXT primitives: headingText (strip the ATX syntax from
-// a raw slice — the outline's reader), headingSlugSource (the heading's RENDERED
-// content, markup nodes removed — the fragment-link resolver's reader) and
-// slugifyHeadingText (GitHub-style anchor slug, applied to either). All three
-// are total; only headingSlugSource needs the tree and the document.
+// a raw slice — the outline's reader), headingSlugSource (the heading's text with
+// markup nodes removed and numeric Entity nodes decoded, as GitHub slugs it — the
+// fragment-link resolver's reader) and slugifyHeadingText (GitHub-style anchor
+// slug, applied to either). All three are total; only headingSlugSource needs the
+// tree and the document.
 
 import type { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
@@ -42,8 +43,9 @@ export function collectHeadings(tree: Tree): { level: number; from: number; to: 
  *  optional closing `#` run from a heading's node-span text, then trim.
  *  Sole consumer: outline/build-outline.ts, which wants the heading's SOURCE
  *  text — an outline row shows the Markdown the user typed. The fragment-link
- *  resolver deliberately does NOT share it; it reads the rendered content via
- *  headingSlugSource below (see that function for why the two must differ).
+ *  resolver deliberately does NOT share it; it reads the markup-stripped,
+ *  numeric-reference-decoded text via headingSlugSource below (see that function
+ *  for why the two must differ).
  *  It still lives here rather than in build-outline.ts because it is the
  *  string half of this module's heading vocabulary.
  *
@@ -72,15 +74,17 @@ export function headingText(raw: string): string {
 /** Inline nodes dropped before slugging. The contract is GITHUB PARITY — the
  *  slug should match the anchor GitHub would mint for the same heading — NOT
  *  "whatever Quoll happens to hide". Those two rules agree almost everywhere and
- *  the distinction only shows up in raw HTML, where GitHub wins: `HTMLTag` and
- *  `Comment` are dropped even though no Quoll decoration conceals them, because
+ *  where they differ GitHub wins. In raw HTML, `HTMLTag` and `Comment` are
+ *  dropped even though no Quoll decoration conceals them, because
  *  `# A <em>x</em> B` is `a-x-b` on GitHub and an anchor a reader copies from
- *  GitHub has to resolve here.
+ *  GitHub has to resolve here. Numeric references Quoll leaves visible as source
+ *  are the other case (below).
  *
  *  Parity is close, not exact: named entities are not decoded, so `# A &amp; B`
  *  slugs `a-amp-b` where GitHub resolves the entity first and drops the `&` as
- *  punctuation. Numeric references are decoded with the same decoder as the
- *  display widget, so their slugs match what Quoll shows.
+ *  punctuation. Numeric references the parser sees as `Entity` nodes in retained
+ *  content are decoded, as on GitHub — including the controls and bidi marks
+ *  whose references Quoll leaves visible as source. Inline code stays literal.
  *
  *  Membership measured against the real Lezer GFM tree: `HeaderMark` covers the
  *  opener AND the closing `#` run (which is why headingSlugSource needs no ATX
@@ -117,17 +121,19 @@ const SLUG_EXCLUDED_NODES = new Set([
 const URL_DESTINATION_PARENTS = new Set(["Link", "Image"]);
 
 /** The heading at `[from, to)` with its inline MARKUP ranges removed and the
- *  gaps stitched back together and numeric references decoded (named entities
- *  remain literal) — the text to slug. This, not the raw
- *  source, is what the fragment-link resolver slugs, so `# A [link](b)` is
- *  addressable as `#a-link` (GitHub's answer, and also what a reader of a Quoll
- *  document sees once the syntax is hidden) instead of `#a-linkb`.
+ *  gaps stitched back together and numeric `Entity` nodes in the retained content
+ *  decoded (named entities, and references inside inline code, remain literal) —
+ *  the text to slug. This, not the raw source, is what the fragment-link
+ *  resolver slugs, so `# A [link](b)` is addressable as `#a-link` (GitHub's
+ *  answer, and also what a reader of a Quoll document sees once the syntax is
+ *  hidden) instead of `#a-linkb`.
  *  headingText cannot do this job: markup removal is a TREE question, and the
  *  outline wants the source text anyway.
  *
  *  "Markup" means SLUG_EXCLUDED_NODES plus the parent gate below — read that
  *  set's contract before adding to it. It is GitHub parity, not "what Quoll
- *  conceals"; the two diverge on raw HTML.
+ *  conceals"; the two diverge on raw HTML and on numeric references Quoll leaves
+ *  visible as source.
  *
  *  Returns the stitched text unslugged and untrimmed — the caller pipes it
  *  through slugifyHeadingText, which trims and collapses the whitespace the
@@ -153,9 +159,10 @@ export function headingSlugSource(
     from,
     to,
     enter: (node) => {
-      // Numeric references render as their character (numeric-entity-reveal),
-      // so the slug uses it too. `node.from >= cursor` skips an entity inside an
-      // already-dropped range (a link title or destination).
+      // Decode a numeric `Entity` for GitHub parity, even one that
+      // numeric-entity-reveal leaves visible as source (inline code has no
+      // Entity nodes, so it stays literal). `node.from >= cursor` skips an
+      // entity inside an already-dropped range (a link title or destination).
       if (node.name === "Entity") {
         if (node.from >= cursor && node.to <= to) {
           const decoded = decodeNumericEntity(state.doc.sliceString(node.from, node.to));
