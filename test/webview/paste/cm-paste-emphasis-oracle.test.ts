@@ -6,7 +6,9 @@ import { htmlToMarkdown } from "../../../src/webview/cm/paste/html-to-markdown.j
 import { HEAVY_FIXTURE_TIMEOUT_MS } from "../../shared/heavy-fixture-timeout.js";
 import {
   assertStyleParity,
+  codeSpansByParser,
   commonmarkStyledChars,
+  htmlCodeSpans,
   markdownStyledChars,
 } from "./inline-style-oracle.js";
 
@@ -283,6 +285,56 @@ const STYLES = [
   (x: string) => `<i>${x}</i>`,
   (x: string) => `<b><i>${x}</i></b>`,
 ];
+
+describe("code spans beside a backtick", () => {
+  it.each([
+    ["<code>a</code><code>https://e.test/a</code>", "`a`&#8288;`https://e.test/a`"],
+    ["x`<code>https://e.test/a</code>", "x&#96;`https://e.test/a`"],
+    ["x``<code>a</code>", "x\\`&#96;`a`"],
+    ["<code>a</code>`<code>b</code>", "`a`&#96;`b`"],
+    ["<b><code>a</code><code>b</code></b>", "**`a`&#8288;`b`**"],
+    ['<a href="u"><code>a</code><code>b</code></a>', "[`a`&#8288;`b`](u)"],
+    // Emphasis markers or other text already keep the backticks apart.
+    ["<b><code>a</code></b><code>b</code>", "**`a`**`b`"],
+    ["<code>a</code> <code>b</code>", "`a` `b`"],
+    ["<code>a</code>`x", "`a`\\`x"],
+  ])("%s", (html, expected) => {
+    expect(htmlToMarkdown(html)?.markdown).toBe(expected);
+  });
+
+  it("keep their number and content in both parsers", () => {
+    const runs = [
+      ...["a", "https://e.test/a", "`", "a``b"].map((body) => `<code>${body}</code>`),
+      "<b><code>a</code></b>",
+      "<i><code>a</code></i>",
+      '<a href="u"><code>a</code><code>b</code></a>',
+      "`",
+      "x`",
+      "x\\`",
+      "`x",
+      "<b>x`</b>",
+      "<br>",
+    ];
+    const cases = runs.flatMap((run) => [
+      `<code>a</code>${run}<code>b</code>`,
+      ...runs.map((next) => run + next),
+    ]);
+    for (const html of cases) {
+      const spans = htmlCodeSpans(html);
+      if (spans.length === 0) {
+        continue; // plain text: nothing to convert
+      }
+      const markdown = htmlToMarkdown(html)?.markdown ?? "";
+      expect(codeSpansByParser(markdown), `${html} -> ${markdown}`).toEqual({
+        Lezer: spans,
+        CommonMark: spans,
+      });
+      if (!html.includes("<br>")) {
+        roundTrip(html);
+      }
+    }
+  });
+});
 
 /** Every sequence of 1..maxRuns runs, each a (style, text) pair. */
 function corpus(texts: readonly string[], maxRuns: number): string[] {
