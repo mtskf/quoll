@@ -274,6 +274,7 @@ describe("raw URLs in rich prose", () => {
     "old-www.e.test/a_b",
     "cdn.www.e.test/a",
     "www.first.last@e.test",
+    "https://-e.test/a",
     "mailto:www.first.last@e.test",
   ])("keeps %s plain text", (text) => {
     for (const html of [
@@ -308,12 +309,67 @@ describe("raw URLs in rich prose", () => {
     ["(see https://e.test/a_b),c", "https://e.test/a_b"],
     ["(see) https://e.test/a_b)c", "https://e.test/a_b)c"],
     ["（https://e.test/a）を", "https://e.test/a"],
+    ["'https://e.test/a_b'を", "https://e.test/a_b"],
+    ["'https://e.test/a_b'.", "https://e.test/a_b"],
+    ["'https://e.test/a_b',次", "https://e.test/a_b"],
+    ["'https://e.test/a_b'/x", "https://e.test/a_b"],
+    ["u='https://e.test/a_b';", "https://e.test/a_b"],
+    ["['https://e.test/a_b','label']", "https://e.test/a_b"],
+    ["{href:'https://e.test/a_b',target:'_blank'}", "https://e.test/a_b"],
+    ["'https://e.test/a_b'や'foo'を", "https://e.test/a_b"],
+    ["'https://e.test/a_b'をdon't", "https://e.test/a_b"],
+    ["'see https://e.test/a_b' and don't", "https://e.test/a_b"],
+    ["‘don’t https://e.test/a_b’を", "https://e.test/a_b"],
+    ["“https://e.test/a_b”を", "https://e.test/a_b"],
+    ["‘https://e.test/a_b’を", "https://e.test/a_b"],
+    ["„https://e.test/a_b“を", "https://e.test/a_b"],
+    ["„https://e.test/a_b”を", "https://e.test/a_b"],
+    ["‚https://e.test/a_b‘を", "https://e.test/a_b"],
+    ["‚https://e.test/a_b’を", "https://e.test/a_b"],
+    ["«https://e.test/a_b»を", "https://e.test/a_b"],
+    ["‹https://e.test/a_b›を", "https://e.test/a_b"],
+    ["(https://e.test/a_b)を", "https://e.test/a_b"],
+    ["[https://e.test/a_b]を", "https://e.test/a_b"],
+    ["{https://e.test/a_b}を", "https://e.test/a_b"],
+    ["「https://e.test/a_b」を", "https://e.test/a_b"],
+    ["『https://e.test/a_b』を", "https://e.test/a_b"],
+    ["（https://e.test/a_b）を", "https://e.test/a_b"],
+    ["［https://e.test/a_b］を", "https://e.test/a_b"],
+    ["｛https://e.test/a_b｝を", "https://e.test/a_b"],
+    ["＜https://e.test/a_b＞を", "https://e.test/a_b"],
+    ["【https://e.test/a_b】を", "https://e.test/a_b"],
+    ["《https://e.test/a_b》を", "https://e.test/a_b"],
+    ["〈https://e.test/a_b〉を", "https://e.test/a_b"],
+    ["〔https://e.test/a_b〕を", "https://e.test/a_b"],
+    ["｢https://e.test/a_b｣を", "https://e.test/a_b"],
+    ["{https://e.test/a_b}", "https://e.test/a_b"],
+    [String.raw`\url{https://e.test/a_b}.`, "https://e.test/a_b"],
+    ["＜https://e.test/a_b＞", "https://e.test/a_b"],
+    ["„https://e.test/a_b“;", "https://e.test/a_b"],
+    ['"https://e.test/a_b"を', "https://e.test/a_b"],
+    ["‘https://e.test/it’s_a’を", "https://e.test/it’s_a"],
+    ["'https://e.test/?token=abc='を", "https://e.test/?token=abc="],
+    ["'https://e.test/?token=abc=','label'", "https://e.test/?token=abc="],
+    ["'https://e.test/it's_a'を", "https://e.test/it's_a"],
+    ["'https://e.test/P('a','b')/x'を", "https://e.test/P('a','b')/x"],
+    ["'https://e.test/it's_a is down'", "https://e.test/it's_a"],
+    ["'https://e.test/L'%C3%89tranger est'", "https://e.test/L'%C3%89tranger"],
+    ["'Tis https://e.test/it's_a", "https://e.test/it's_a"],
+    ["'Tis https://e.test/P('1')/x", "https://e.test/P('1')/x"],
+    ["'https://e.test/?q='東京'&lang=ja'", "https://e.test/?q='東京'&lang=ja"],
+    ["'https://e.test/P('東京')/x'", "https://e.test/P('東京')/x"],
+    ["'https://e.test/?q=''&b=1'", "https://e.test/?q=''&b=1"],
+    ["'https://e.test/?q='-a'&b=1'", "https://e.test/?q='-a'&b=1"],
+    ["'x'を https://e.test/?q=a_b'", "https://e.test/?q=a_b'"],
+    ["{https://e.test/{id}_b}", "https://e.test/{id}_b"],
+    ["「https://e.test/「a」_b」", "https://e.test/「a」_b"],
   ])("reads the quotes and brackets around the URL in %s", (text, target) => {
+    const source = text.replace(/&/g, "&amp;");
     for (const html of [
-      `<p><b>See</b> ${text} y</p>`,
-      `<p>${text}<b>y</b></p>`,
-      `<table><caption>${text}</caption><tr><td>a</td></tr></table>`,
-      `<table><tr><td>${text}</td></tr></table>`,
+      `<p><b>See</b> ${source} y</p>`,
+      `<p>${source}<b>y</b></p>`,
+      `<table><caption>${source}</caption><tr><td>a</td></tr></table>`,
+      `<table><tr><td>${source}</td></tr></table>`,
     ]) {
       const md = convert(html);
       expect(linkTargets(md)).toEqual([target]);
@@ -321,6 +377,11 @@ describe("raw URLs in rich prose", () => {
         assertStyleParity(html, md, "CommonMark");
       }
     }
+  });
+
+  it("reads two quoted URLs in one run of text as two", () => {
+    const md = convert("<p><b>x</b> ['https://e.test/a_b','https://e.test/c_d']</p>");
+    expect(linkTargets(md)).toEqual(["https://e.test/a_b", "https://e.test/c_d"]);
   });
 
   it.each([
@@ -509,7 +570,7 @@ describe("generated raw URLs", () => {
     for (let i = 0; i < 6_000; i++) {
       const start = ["https://", "http://", "www."][i % 3];
       const host = pick(["e", "-", "7", "."], 3);
-      const token = `${start}a${host}.b.test${pick(["/", ":80", ""], 1)}${pick([...chars, "www.", "https://", "$"], 8)}`;
+      const token = `${start}${i % 8 === 0 ? "-" : "a"}${host}.b.test${pick(["/", ":80", ""], 1)}${pick([...chars, "www.", "https://", "$"], 8)}`;
       const [part, ...rest] = splitRawUrls(token, nothingOpened());
       if (part.kind !== "bare") {
         continue;
@@ -550,6 +611,8 @@ it.each([
   ["full stops in one host", 250_000, ".", "a", "www.a"],
   ["@ in one user information", 250_000, "a@-", "", "https://"],
   ["full stops after a plain path", 250_000, "a.", "(", "https://e.test/"],
+  ["empty quotes in one URL", 250_000, "=''", "", "'https://e.test/?"],
+  ["quotes that do not close in one URL", 250_000, "='a(", "", "'https://e.test/?"],
 ])("converts a long run of %s in linear time", (_name, length, unit, end = "", start = "") => {
   const html = `<p>${start}${unit.repeat(Math.floor(length / unit.length))}${end}</p>`;
   const from = performance.now();

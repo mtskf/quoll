@@ -75,7 +75,7 @@ function isWwwHost(head: string): boolean {
 // The URLs that stay bare: each parser reads the whole run, but for the punctuation that
 // ends it. `;` is not in that punctuation: a parser may keep it (`https://e.test/a;`).
 const PLAIN_URL =
-  /^(?:https?:\/\/|www\.)[a-zA-Z\d-]+(?:\.[a-zA-Z\d-]+)+(?::\d+)?(?:\/(?:[a-zA-Z\d/.%+,:;?!#@$-]*[a-zA-Z\d/])?)?[.,:!?]*$/;
+  /^(?:https?:\/\/|www\.)[a-zA-Z\d][a-zA-Z\d-]*(?:\.[a-zA-Z\d-]+)+(?::\d+)?(?:\/(?:[a-zA-Z\d/.%+,:;?!#@$-]*[a-zA-Z\d/])?)?[.,:!?]*$/;
 
 // An email address that a parser reads whole, so that it links no `www.` in it.
 const PLAIN_EMAIL =
@@ -98,14 +98,20 @@ export function staysBare(token: string, prev: string, next: string): boolean {
   );
 }
 
-// Closing marks and their openers. `"`, `'` and backticks close themselves.
+// Closing marks and the openers each can close. `"`, `'` and backticks close themselves,
+// and are not here. `“` and `‘` close in some languages (`„…“`); with nothing to close,
+// they open.
 const OPENER_OF: Readonly<Record<string, string>> = {
   "]": "[",
   ")": "(",
   ">": "<",
-  "”": "“",
-  "’": "‘",
+  "}": "{",
+  "”": "“„",
+  "“": "„",
+  "’": "‘‚",
+  "‘": "‚",
   "»": "«",
+  "›": "‹",
   "」": "「",
   "』": "『",
   "）": "（",
@@ -113,10 +119,22 @@ const OPENER_OF: Readonly<Record<string, string>> = {
   "》": "《",
   "〉": "〈",
   "］": "［",
+  "｝": "｛",
+  "＞": "＜",
+  "〕": "〔",
+  "｣": "｢",
 };
-const MARKS = /`+|['"[\]()<>“”‘’«»「」『』（）【】《》〈〉［］]/g;
+const OPENERS = new Set(Object.values(OPENER_OF).join(""));
+const MARKS = new RegExp(
+  `\`+|["'${[...Object.keys(OPENER_OF), ...OPENERS].join("").replace(/[[\]]/g, "\\$&")}]`,
+  "g"
+);
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const BACKTICKS = /`+/y;
+// After an apostrophe, the word (or its percent-encoding) goes on.
+const APOSTROPHE = /^['’][\p{Script=Latin}\d%]/u;
+// A `'…'` that belongs to the URL, where a value starts (`q='a'`, `f('a','b')`).
+const OWN_QUOTES = /(?<=[=(,])'[^',;()<]*'/y;
 
 /** What is still open at a point in the text: how many of each opener in OPENER_OF,
  *  whether a `"` or `'` is (1), and the length of an open backtick run. A closing
@@ -126,10 +144,15 @@ export type Opened = Record<string, number>;
 
 export function nothingOpened(): Opened {
   const opened: Opened = { '"': 0, "'": 0, "`": 0 };
-  for (const opener of Object.values(OPENER_OF)) {
+  for (const opener of OPENERS) {
     opened[opener] = 0;
   }
   return opened;
+}
+
+/** The open mark that `mark` closes, if any. */
+function openerOf(mark: string, opened: Opened): string | undefined {
+  return [...(OPENER_OF[mark] ?? "")].find((opener) => opened[opener] > 0);
 }
 
 /** Update `opened` for the text `token[from, to)`. A URL follows it unless `to` is
@@ -146,9 +169,11 @@ function trackOpened(
   for (const { 0: mark, index } of token.slice(from, to).matchAll(MARKS)) {
     const before = token[from + index - 1] ?? prev;
     const after = token[from + index + 1] ?? next; // "" where whitespace or the end follows
-    const opener = OPENER_OF[mark];
-    if (opener !== undefined) {
-      opened[opener] = Math.max(0, opened[opener] - 1);
+    const opener = openerOf(mark, opened);
+    if (mark === "’" && WORD_CHAR.test(before) && APOSTROPHE.test(mark + after)) {
+      // Closes nothing.
+    } else if (opener !== undefined) {
+      opened[opener]--;
     } else if (mark[0] === "`") {
       // As in a code span, only a run of the same length closes.
       opened["`"] = opened["`"] === 0 ? mark.length : opened["`"] === mark.length ? 0 : opened["`"];
@@ -158,11 +183,11 @@ function trackOpened(
       if (beforeUrl) {
         opened[mark] = 1;
       } else if (opened[mark] > 0) {
-        opened[mark] = apostrophe && WORD_CHAR.test(after) ? 1 : 0;
+        opened[mark] = apostrophe && APOSTROPHE.test(mark + after) ? 1 : 0;
       } else {
         opened[mark] = after !== "" && !apostrophe ? 1 : 0;
       }
-    } else if (mark !== "<" || after !== "") {
+    } else if (OPENERS.has(mark) && (mark !== "<" || after !== "")) {
       opened[mark]++;
     }
   }
@@ -170,22 +195,34 @@ function trackOpened(
 
 /** The end of the raw URL whose scheme and host are `token[start, headEnd)`, as in
  *  GFM: up to whitespace or `<`, without trailing punctuation, an unmatched `)` or a
- *  character reference. Punctuation outside ASCII is trailing punctuation too. The closer
- *  of a mark in `opened` also ends it, but a `'`, which URLs do contain, only as its last
- *  character. Linear in the URL, not the token: a token can hold many URLs. */
+ *  character reference. Punctuation outside ASCII is trailing punctuation too.
+ *
+ *  The first closer of a mark in `opened` also ends it, except an apostrophe or the closer
+ *  of a mark that opened inside the URL. Linear in the URL, not the token: a token can
+ *  hold many URLs. */
 function rawUrlEnd(token: string, start: number, headEnd: number, opened: Opened): number {
   let end = headEnd;
-  let brackets = 0; // `[` still open inside the URL
+  const inner: Opened = {}; // marks that opened inside the URL
+  let ownQuote = -1; // where the last OWN_QUOTES in the URL closes
   let unmatched = 0; // `)` minus `(` inside the URL
   if (/[/?#]/.test(token[end] ?? "")) {
     for (; end < token.length && !/[<\p{Cc}]/u.test(token[end]); end++) {
       const ch = token[end];
-      if (ch === "]" && brackets > 0) {
-        brackets--;
-      } else if (ch === ")" && unmatched < 0) {
-        // Closes a `(` of the URL.
-      } else if (opened[OPENER_OF[ch]] > 0 || (ch === '"' && opened[ch] > 0)) {
+      const own = openerOf(ch, inner);
+      OWN_QUOTES.lastIndex = end;
+      if (ch === "'" && end > ownQuote && OWN_QUOTES.test(token)) {
+        ownQuote = OWN_QUOTES.lastIndex - 1;
+      } else if (end === ownQuote || APOSTROPHE.test(token.slice(end, end + 2))) {
+        // Part of the URL.
+      } else if (own !== undefined) {
+        inner[own]--;
+      } else if (
+        openerOf(ch, opened) !== undefined ||
+        ((ch === '"' || ch === "'") && opened[ch] > 0)
+      ) {
         break;
+      } else if (OPENERS.has(ch)) {
+        inner[ch] = (inner[ch] ?? 0) + 1;
       } else if (ch === "`") {
         BACKTICKS.lastIndex = end;
         const run = BACKTICKS.exec(token)?.[0].length ?? 1;
@@ -194,13 +231,12 @@ function rawUrlEnd(token: string, start: number, headEnd: number, opened: Opened
         }
         end += run - 1;
       }
-      brackets += ch === "[" ? 1 : 0;
       unmatched += ch === ")" ? 1 : ch === "(" ? -1 : 0;
     }
   }
   for (;;) {
     const last = token[end - 1];
-    if (/[?!.,:*_~]|(?!\p{ASCII})\p{P}/u.test(last) || (last === "'" && opened[last] > 0)) {
+    if (/[?!.,:*_~]|(?!\p{ASCII})\p{P}/u.test(last)) {
       end--;
     } else if (last === ")" && unmatched > 0) {
       unmatched--;
