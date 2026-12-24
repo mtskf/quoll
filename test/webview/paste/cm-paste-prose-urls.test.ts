@@ -279,6 +279,7 @@ describe("raw URLs in rich prose", () => {
   // The scanner reads no URL here, but the editor's parser would.
   it.each([
     "/var/www.e.test/",
+    "first_last@www.e.test/path",
     "/var/www.e.test/log_a",
     "old-www.e.test/a_b",
     "cdn.www.e.test/a",
@@ -306,6 +307,46 @@ describe("raw URLs in rich prose", () => {
       if (html.startsWith("<p>")) {
         assertStyleParity(html, md, "CommonMark");
       }
+    }
+  });
+
+  it.each([
+    ["“https://e.test/a_b”", "https://e.test/a_b"],
+    ["“https://e.test/a”", "https://e.test/a"],
+    ["“https://e.test?q=a_b”,", "https://e.test?q=a_b"],
+    ["„https://e.test/a_b“", "https://e.test/a_b"],
+    ["«https://e.test/a_b»", "https://e.test/a_b"],
+    ["‘https://e.test/a_b’.", "https://e.test/a_b"],
+    ["https://e.test/it’s_a", "https://e.test/it’s_a"],
+    ["「https://e.test/a_b」を", "https://e.test/a_b"],
+    ["（https://e.test/a）を", "https://e.test/a"],
+    ["https://e.test/a_（b）", "https://e.test/a_（b）"],
+  ])("reads the quotes and brackets around the URL in %s", (text, target) => {
+    for (const html of [
+      `<p><b>See</b> ${text} y</p>`,
+      `<p>${text}<b>y</b></p>`,
+      `<table><caption>${text}</caption><tr><td>a</td></tr></table>`,
+      `<table><tr><td>${text}</td></tr></table>`,
+    ]) {
+      const md = convert(html);
+      expect(linkTargets(md)).toEqual([target]);
+      if (html.startsWith("<p>")) {
+        assertStyleParity(html, md, "CommonMark");
+      }
+    }
+  });
+
+  it.each([
+    "http://localhost:3000/https://e.test/a",
+    "https://bücher.test/www.e.test/a",
+    "http://my_host.a_b/www.e.test/a",
+  ])("links the whole of %s, not the URL in its path", (url) => {
+    for (const html of [
+      `<p><b>x</b> ${url} y</p>`,
+      `<table><caption>${url}</caption><tr><td>a</td></tr></table>`,
+      `<table><tr><td>${url}</td></tr></table>`,
+    ]) {
+      expect(linkTargets(convert(html))).toEqual([url]);
     }
   });
 

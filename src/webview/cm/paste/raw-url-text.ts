@@ -76,13 +76,16 @@ function isWwwHost(head: string): boolean {
 
 // The start of a bare URL as the editor's parser (@lezer/markdown) reads it. It goes on
 // after this only where a `/` follows.
-const PARSER_HEAD = /(?:https?:\/\/|www\.)[\w-]+(?:\.[\w-]+)+(?::\d+)?/y;
+const PARSER_HEAD = /(?:https?:\/\/|www\.)([\w-]+(?:\.[\w-]+)+)(?::\d+)?/y;
+
+// It links two labels or more, the last two without a `_`.
+const PARSER_HOST = /(?:^|\.)[^._]+\.[^._]+$/;
 
 // What the editor's parser may link by itself: web URLs, whose labels are the group, then
 // email addresses, which can hold a `www.` it does not link. Each match takes in all the
-// labels, so that a long name is read once.
+// labels, so that a long name is read once. For escaped text: none starts at a `_`.
 const PARSER_LINK =
-  /(?<!\w)(?:(?:www\.|https?:\/\/)([\w-]+(?:\.[\w-]+)*)|(?:mailto:|xmpp:)?[\w.+-]{1,100}@[\w-]+\.[\w.-]+(?<![_-])(?![\w.-]))/gi;
+  /(?<!\w)(?!_)(?:(?:www\.|https?:\/\/)([\w-]+(?:\.[\w-]+)*)|(?:mailto:|xmpp:)?[\w.+-]{1,100}@[\w-]+\.[\w.-]+(?<![_-])(?![\w.-]))/gi;
 
 // User information, which the editor's parser takes for the host of a bare URL.
 const HAS_USER_INFO = new RegExp(`https?://${USER_INFO}`, "iu");
@@ -92,6 +95,8 @@ const HAS_USER_INFO = new RegExp(`https?://${USER_INFO}`, "iu");
 const EMAIL_REST =
   /(?:(?![/?#])|(?<=(?:mailto|xmpp):www\.[^/?#@:]{1,253}))[\w.!#$%&'*+/=?^`{|}~-]{0,64}@/iy;
 
+const WIDE_OPENER = /[「『（【《〈［]/;
+const WIDE_CLOSER = /[」』）】》〉］]/;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const BACKTICKS = /`+/y;
 
@@ -145,11 +150,13 @@ function trackOpened(
 /** The end of the raw URL whose scheme and host are `token[start, headEnd)`, as in
  *  GFM: up to whitespace or `<`, without trailing punctuation, an unmatched `)` or a
  *  character reference. The closer of a mark in `opened` also ends it, but a `'`,
- *  which URLs do contain, only as its last character. Linear in the URL, not the
- *  token: a token can hold many URLs. */
+ *  which URLs do contain, only as its last character. Quotation marks and brackets
+ *  outside ASCII end it without a look at `opened`: URLs hold them percent-encoded, or
+ *  in pairs (`/a（b）`). Linear in the URL, not the token: a token can hold many URLs. */
 function rawUrlEnd(token: string, start: number, headEnd: number, opened: Opened): number {
   let end = headEnd;
   let brackets = 0; // `[` still open inside the URL
+  let wide = 0; // `「`, `（` and the like still open inside the URL
   let unmatched = 0; // `)` minus `(` inside the URL
   if (/[/?#]/.test(token[end] ?? "")) {
     for (; end < token.length && !/[<\p{Cc}]/u.test(token[end]); end++) {
@@ -159,7 +166,9 @@ function rawUrlEnd(token: string, start: number, headEnd: number, opened: Opened
       } else if (
         (ch === "]" && opened["["] > 0) ||
         (ch === ">" && opened["<"] > 0) ||
-        (ch === '"' && opened[ch] > 0)
+        (ch === '"' && opened[ch] > 0) ||
+        /[“”„«»‹›]/.test(ch) ||
+        (wide === 0 && WIDE_CLOSER.test(ch))
       ) {
         break;
       } else if (ch === "`") {
@@ -171,12 +180,13 @@ function rawUrlEnd(token: string, start: number, headEnd: number, opened: Opened
         end += run - 1;
       }
       brackets += ch === "[" ? 1 : 0;
+      wide += WIDE_OPENER.test(ch) ? 1 : WIDE_CLOSER.test(ch) ? -1 : 0;
       unmatched += ch === ")" ? 1 : ch === "(" ? -1 : 0;
     }
   }
   for (;;) {
     const last = token[end - 1];
-    if (/[?!.,:*_~]/.test(last) || (last === "'" && opened[last] > 0)) {
+    if (/[?!.,:*_~‘’]/.test(last) || (last === "'" && opened[last] > 0)) {
       end--;
     } else if (last === ")" && unmatched > 0) {
       unmatched--;
@@ -245,9 +255,9 @@ function nextHead(token: string): { index: number; end: number } | null {
  *  (`/var/www.e.test/`, `www.me.you@e.test`)? It would link it, with the source that
  *  follows. */
 function parserLinksText(text: string): boolean {
-  for (const [link, labels] of text.matchAll(PARSER_LINK)) {
-    // It links two labels or more, the last two without a `_`, and only in lower case.
-    if (/^(?:www|http)/.test(link) && /(?:^|\.)[^._]+\.[^._]+$/.test(labels ?? "")) {
+  // As written: an escape in an email address keeps the parser from reading it whole.
+  for (const [link, labels] of escapeText(text).matchAll(PARSER_LINK)) {
+    if (/^(?:www|http)/.test(link) && PARSER_HOST.test(labels ?? "")) {
       return true;
     }
   }
@@ -261,12 +271,14 @@ function parserMisreadsToken(token: string): boolean {
   for (let head = nextHead(token); head; head = nextHead(token)) {
     const end = rawUrlEnd(token, head.index, head.end, nothingOpened());
     PARSER_HEAD.lastIndex = head.index;
-    if (
-      (PARSER_HEAD.test(token) &&
-        PARSER_HEAD.lastIndex < end &&
-        token[PARSER_HEAD.lastIndex] !== "/") ||
-      parserLinksText(token.slice(from, head.index))
-    ) {
+    const read = PARSER_HEAD.exec(token);
+    const sameUrl =
+      read !== null && PARSER_HOST.test(read[1])
+        ? token[PARSER_HEAD.lastIndex] === "/"
+          ? /^[?!.,:)]*$/.test(token.slice(end)) // else its path goes on after `end`
+          : PARSER_HEAD.lastIndex >= end
+        : !parserLinksText(token.slice(head.index, end)); // a URL in the path
+    if (!sameUrl || parserLinksText(token.slice(from, head.index))) {
       return true;
     }
     from = end;
