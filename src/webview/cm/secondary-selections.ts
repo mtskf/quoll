@@ -108,6 +108,10 @@ const lineBreaks = layer({
   markers: lineBreakBands,
 });
 
+// Off macOS the browser also recolours the selected text, since `Highlight` can be
+// a strong colour there; on macOS it leaves the text as it is.
+const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+
 const theme = EditorView.theme({
   // The colours the browser paints the main selection with: `Highlight`, and
   // while the editor is unfocused a grey that CSS has no name for (measured in
@@ -122,6 +126,7 @@ const theme = EditorView.theme({
       "linear-gradient(var(--quoll-secondary-selection-fill) 0 0) center / 100% 1lh repeat-x",
     paddingBlock: "round(up, (1lh - 1em) / 2, 1px)",
   },
+  "&.cm-focused .quoll-secondary-selection": IS_MAC ? {} : { color: "HighlightText" },
   ".quoll-secondary-line-breaks": { pointerEvents: "none" },
   ".quoll-secondary-line-break": {
     backgroundColor: "var(--quoll-secondary-selection-fill)",
