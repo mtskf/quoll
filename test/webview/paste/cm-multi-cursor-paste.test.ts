@@ -306,15 +306,15 @@ it("a normal paste that fails still consumes the event", () => {
   expect(mounted.onFailure).toHaveBeenCalledOnce();
 });
 
-it("a copied whole line still goes in once per destination line, as CodeMirror pastes it", () => {
-  const mounted = mount("one\ntwo", [[1, 1]]);
-  const { view } = mounted;
-  // CodeMirror's copy handler ignores the event unless the DOM selection is inside.
+/** Copy through CodeMirror's own handler, so it records a whole-line copy. */
+function copyFrom(view: EditorView, carets: readonly number[]): string {
+  // The handler ignores the event unless the DOM selection is inside the editor.
   document.body.append(view.dom);
   view.focus();
+  setCarets(view, carets);
   let copied = "";
-  const copy = new Event("copy", { bubbles: true, cancelable: true });
-  Object.defineProperty(copy, "clipboardData", {
+  const event = new Event("copy", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
     value: {
       clearData: () => {},
       setData: (_type: string, value: string) => {
@@ -322,12 +322,43 @@ it("a copied whole line still goes in once per destination line, as CodeMirror p
       },
     },
   });
-  view.contentDOM.dispatchEvent(copy);
-  expect(copied).toBe("one");
-  // Two carets on the second line: a per-cursor paste would insert twice.
+  view.contentDOM.dispatchEvent(event);
+  return copied;
+}
+
+function setCarets(view: EditorView, carets: readonly number[]) {
   view.dispatch({
-    selection: EditorSelection.create([EditorSelection.cursor(5), EditorSelection.cursor(6)]),
+    selection: EditorSelection.create(carets.map((pos) => EditorSelection.cursor(pos))),
   });
-  firePasteAt(view.contentDOM, { text: copied });
-  expect(docOf(mounted)).toBe("one\none\ntwo");
+}
+
+describe("whole lines copied without a selection keep CodeMirror's linewise paste", () => {
+  it("goes in once for two carets on one line", () => {
+    const mounted = mount("one\ntwo", LINE_ENDS);
+    const copied = copyFrom(mounted.view, [1]);
+    expect(copied).toBe("one");
+    setCarets(mounted.view, [5, 6]);
+    firePasteAt(mounted.view.contentDOM, { text: copied });
+    expect(docOf(mounted)).toBe("one\none\ntwo");
+  });
+
+  // The main caret sits where a single-cursor paste would re-indent the list lines.
+  it("hands out copied list lines above each destination line", () => {
+    const mounted = mount("- a\n  - b\n  \n  more", LINE_ENDS);
+    const copied = copyFrom(mounted.view, [0, 5]);
+    expect(copied).toBe("- a\n  - b");
+    setCarets(mounted.view, [12, 19]);
+    firePasteAt(mounted.view.contentDOM, { text: copied });
+    expect(docOf(mounted)).toBe("- a\n  - b\n- a\n  \n  - b\n  more");
+  });
+
+  it("puts copied list lines in once for two carets on one list line", () => {
+    const mounted = mount("- a\n- b\n- c\n  \n  more", LINE_ENDS);
+    const copied = copyFrom(mounted.view, [0, 4, 8]);
+    expect(copied).toBe("- a\n- b\n- c");
+    // Main caret at the end of the indentation.
+    setCarets(mounted.view, [14, 13]);
+    firePasteAt(mounted.view.contentDOM, { text: copied });
+    expect(docOf(mounted)).toBe("- a\n- b\n- c\n- a\n- b\n- c\n  \n  more");
+  });
 });

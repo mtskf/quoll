@@ -151,7 +151,13 @@ export function createClipboardPaste(options: {
             }
             const snapshot = snapshotClipboard(event.clipboardData);
             const text = snapshot.plain.value || snapshot.uri.value;
-            const decided = decideClipboardPaste(snapshot, view.state);
+            const { ranges, main } = view.state.selection;
+            const multiRange = ranges.length > 1 && !snapshot.files.length;
+            // Several ranges are never converted, so text alone at bare carets is
+            // CodeMirror's paste, which also knows its own whole-line copies.
+            const textAtCarets =
+              multiRange && !snapshot.html.value && ranges.every((range) => range.empty);
+            const decided = textAtCarets ? null : decideClipboardPaste(snapshot, view.state);
             if (!snapshot.files.length && text && !decided) {
               return false;
             }
@@ -162,11 +168,11 @@ export function createClipboardPaste(options: {
             }
             // A decision and the coordinator hold one range, so several cursors get the
             // text unconverted. Files need the coordinator, so they stay on the main one.
-            if (!snapshot.files.length && view.state.selection.ranges.length > 1) {
+            if (multiRange) {
               pasteAtEachRange(view, text);
               return true;
             }
-            const { from, to } = view.state.selection.main;
+            const { from, to } = main;
             const decision: PasteDecision = decided ?? { from, to, render: () => text };
             capturedFiles = snapshot.files;
             coordinator.capture(view, decision, snapshot.files.length);
