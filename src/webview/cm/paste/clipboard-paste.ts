@@ -33,7 +33,8 @@ export function snapshotClipboard(data: DataTransfer | null) {
 /** First applicable representation owns its complete replacement range.
  *
  *  A decision covers one range, so several cursors get none: CodeMirror's own paste
- *  then puts the text at every range, unconverted. A paste with Files still decides,
+ *  then puts the text at every range, unconverted (its own whole-line copies, at bare
+ *  carets, go in once per destination line). A paste with Files still decides,
  *  because it needs the coordinator, which works on the main selection. */
 function decideClipboardPaste(
   snapshot: ReturnType<typeof snapshotClipboard>,
