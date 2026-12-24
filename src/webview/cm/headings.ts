@@ -43,8 +43,9 @@ export function collectHeadings(tree: Tree): { level: number; from: number; to: 
  *  optional closing `#` run from a heading's node-span text, then trim.
  *  Sole consumer: outline/build-outline.ts, which wants the heading's SOURCE
  *  text — an outline row shows the Markdown the user typed. The fragment-link
- *  resolver deliberately does NOT share it; it reads the rendered content via
- *  headingSlugSource below (see that function for why the two must differ).
+ *  resolver deliberately does NOT share it; it reads the markup-stripped,
+ *  numeric-reference-decoded text via headingSlugSource below (see that function
+ *  for why the two must differ).
  *  It still lives here rather than in build-outline.ts because it is the
  *  string half of this module's heading vocabulary.
  *
