@@ -131,8 +131,7 @@ const MARKS = new RegExp(
 );
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const BACKTICKS = /`+/y;
-// After an apostrophe, the word (or its percent-encoding) goes on.
-const APOSTROPHE = /^['’][\p{Script=Latin}\d%]/u;
+const WORD_GOES_ON = /[\p{Script=Latin}\d%]/u; // `%`: percent-encoded
 // A `'…'` that belongs to the URL, where a value starts (`q='a'`, `f('a','b')`).
 const OWN_QUOTES = /(?<=[=(,])'[^',;()<]*'/y;
 
@@ -152,7 +151,12 @@ export function nothingOpened(): Opened {
 
 /** The open mark that `mark` closes, if any. */
 function openerOf(mark: string, opened: Opened): string | undefined {
-  return [...(OPENER_OF[mark] ?? "")].find((opener) => opened[opener] > 0);
+  const openers = OPENER_OF[mark];
+  return openers && [...openers].find((opener) => opened[opener] > 0);
+}
+
+function isApostrophe(mark: string, after: string): boolean {
+  return (mark === "'" || mark === "’") && WORD_GOES_ON.test(after);
 }
 
 /** Update `opened` for the text `token[from, to)`. A URL follows it unless `to` is
@@ -170,7 +174,7 @@ function trackOpened(
     const before = token[from + index - 1] ?? prev;
     const after = token[from + index + 1] ?? next; // "" where whitespace or the end follows
     const opener = openerOf(mark, opened);
-    if (mark === "’" && WORD_CHAR.test(before) && APOSTROPHE.test(mark + after)) {
+    if (mark === "’" && WORD_CHAR.test(before) && isApostrophe(mark, after)) {
       // Closes nothing.
     } else if (opener !== undefined) {
       opened[opener]--;
@@ -183,7 +187,7 @@ function trackOpened(
       if (beforeUrl) {
         opened[mark] = 1;
       } else if (opened[mark] > 0) {
-        opened[mark] = apostrophe && APOSTROPHE.test(mark + after) ? 1 : 0;
+        opened[mark] = apostrophe && isApostrophe(mark, after) ? 1 : 0;
       } else {
         opened[mark] = after !== "" && !apostrophe ? 1 : 0;
       }
@@ -212,7 +216,7 @@ function rawUrlEnd(token: string, start: number, headEnd: number, opened: Opened
       OWN_QUOTES.lastIndex = end;
       if (ch === "'" && end > ownQuote && OWN_QUOTES.test(token)) {
         ownQuote = OWN_QUOTES.lastIndex - 1;
-      } else if (end === ownQuote || APOSTROPHE.test(token.slice(end, end + 2))) {
+      } else if (end === ownQuote || isApostrophe(ch, token[end + 1] ?? "")) {
         // Part of the URL.
       } else if (own !== undefined) {
         inner[own]--;
