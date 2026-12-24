@@ -379,6 +379,36 @@ describe("raw URLs in rich prose", () => {
     }
   });
 
+  it.each([
+    ["参照'<b>https://e.test/a_b'を参照</b>", "https://e.test/a_b"],
+    ["参照'<b><i>https://e.test/a_b'を</i></b>", "https://e.test/a_b"],
+    ["see'<b>https://e.test/a_b'を</b>", "https://e.test/a_b"],
+    ["<b>参照'</b>https://e.test/a_b'を", "https://e.test/a_b"],
+    ["参照'<b>https://e.test/a_b'</b>を", "https://e.test/a_b"],
+    ["参照'<b>https://e.test/a_b'</b>s", "https://e.test/a_b"],
+    ['5"の "<b>https://e.test/a_b"を</b>', "https://e.test/a_b"],
+    ["'Tis '<b>https://e.test/a_b'を</b>", "https://e.test/a_b"],
+    ["参照'<b>https://e.test/a_b/it's_a'を</b>", "https://e.test/a_b/it's_a"],
+    ["it'<b>s https://e.test/a_b</b>", "https://e.test/a_b"],
+    ["参照'<b>https://e.test/a_b</b>'を", "https://e.test/a_b"],
+    ["参照 '<b>https://e.test/a_b'を</b>", "https://e.test/a_b"],
+    ["参照「<b>https://e.test/a_b」を</b>", "https://e.test/a_b"],
+    ['参照"<b>https://e.test/a_b"を</b>', "https://e.test/a_b"],
+    ["don'<b>t</b> https://e.test/a_b", "https://e.test/a_b"],
+  ])("reads a quote and a URL across a change of style in %s", (source, target) => {
+    const html = `<p>${source} <i>x</i></p>`;
+    const md = convert(html);
+    expect(linkTargets(md)).toEqual([target]);
+    assertStyleParity(html, md, "CommonMark");
+  });
+
+  it("keeps a quoted URL across a change of style in a link label as text", () => {
+    const md = convert(
+      `<p><a href="https://o.test/">参照'<b>https://e.test/a_b'を</b></a> <i>x</i></p>`
+    );
+    expect(linkTargets(md)).toEqual(["https://o.test/"]);
+  });
+
   it("reads two quoted URLs in one run of text as two", () => {
     const md = convert("<p><b>x</b> ['https://e.test/a_b','https://e.test/c_d']</p>");
     expect(linkTargets(md)).toEqual(["https://e.test/a_b", "https://e.test/c_d"]);

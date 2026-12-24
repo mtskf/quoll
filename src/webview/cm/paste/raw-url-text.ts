@@ -318,6 +318,10 @@ export function splitRawUrls(
     if (/^www/i.test(head) && (!isWwwHost(head) || token[headEnd] === "@")) {
       continue;
     }
+    if (match.index === 0 && (before === '"' || before === "'")) {
+      // A quote right before a URL opens, also where the style changes between them.
+      opened[before] = 1;
+    }
     trackOpened(token, from, match.index, opened, before, after);
     from = rawUrlEnd(token, match.index, headEnd, opened);
     RAW_URL_HEAD.lastIndex = from;
