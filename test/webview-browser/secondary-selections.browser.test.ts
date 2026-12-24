@@ -189,8 +189,14 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
     }
   });
 
-  it("moves the carets and line-break bands when only the font changes", async () => {
-    const doc = "ill till ill till ill till end\nill till ill till ill till end\nlast line\n";
+  // The nested list is indented by the measured width of a space, which follows
+  // the font a frame later than the text does.
+  it.each([
+    ["font family", "", { fontFamily: "serif", fontSize: "default" }],
+    ["font size in a nested list", "    - ", { fontFamily: "default", fontSize: "x-large" }],
+  ] as const)("moves the carets and line-break bands with the %s", async (_name, indent, font) => {
+    const line = `${indent}ill till ill till ill till end\n`;
+    const doc = `${indent && "- a\n  - b\n"}${line}${line}last line\n`;
     const f = await open(doc, theme);
     const caret = doc.indexOf(" end");
     const lineBreak = doc.indexOf("\nlast");
@@ -212,15 +218,12 @@ describe.each(["light", "dark"] as const)("secondary selections, %s", (theme) =>
       type: "editor-config",
       lintGutter: false,
       proseLint: false,
-      spellcheck: false,
-      fontFamily: "serif",
-      fontSize: "default",
+      spellcheck: true,
+      ...font,
       lineHeight: "cozy",
       contentWidth: "medium",
     });
-    await expect
-      .poll(() => f.view.dom.style.getPropertyValue("--quoll-editor-font-family"))
-      .not.toBe("");
+    await expect.poll(() => f.view.dom.style.cssText).toContain("--quoll-editor-font-");
     await settled();
     expectInPlace();
     for (const [i, left] of lefts().entries()) {
