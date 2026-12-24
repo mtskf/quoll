@@ -7,7 +7,7 @@ All notable changes to Quoll are documented here.
 ### Fixed
 
 - Pasting formatted text keeps the web addresses in it working. Before, an address containing characters such as `=`, `_` or `&`, or one right next to bold text or code, could end up pointing to the wrong place.
-- With several cursors, pasting now puts the text at every cursor and keeps them all, instead of pasting at one and dropping the rest. Tables, formatting and links go in as plain text in this case.
+- With several cursors, pasting now puts the text at every cursor and keeps them all, instead of pasting at one and dropping the rest. Tables, formatting and links go in as plain text in this case, and pastes that include files still go to the main cursor only.
 - With several cursors, every cursor and every selection is now visible, not just the main one.
 - Numeric codes for invisible text-direction marks, such as `&#x200E;`, now stay visible as you wrote them instead of disappearing when the cursor is elsewhere.
 
