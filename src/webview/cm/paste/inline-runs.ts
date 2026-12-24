@@ -15,14 +15,7 @@
 // effective style per unit (neutral units take the intersection with their
 // neighbours) → marker emission.
 
-import {
-  escapeUrlText,
-  mayHoldRawUrl,
-  nothingOpened,
-  splitRawUrls,
-  staysBare,
-  urlSource,
-} from "./raw-url-text.js";
+import { nothingOpened, partSource, splitRawUrls, staysBare } from "./raw-url-text.js";
 
 export const BOLD = 1;
 export const ITALIC = 2;
@@ -79,8 +72,8 @@ export interface InlineRunResult {
 }
 
 type Unit =
-  /** `unlink`: holds what reads as a raw URL, to escape as plain text. */
-  | { kind: "text"; text: string; style: StyleMask; neutral: boolean; unlink?: boolean }
+  /** `bare`: a raw URL or email address to write as it is, not escaped. */
+  | { kind: "text"; text: string; style: StyleMask; neutral: boolean; bare?: boolean }
   /** A raw URL written as an explicit link, emitted verbatim. Opaque and non-neutral,
    *  with punctuation at both edges, like a code span. */
   | { kind: "url"; markdown: string; style: StyleMask }
@@ -208,10 +201,10 @@ function touching(u: Unit | undefined, side: "prev" | "next"): string {
   }
 }
 
-/** Turn each raw URL that its escapes or its neighbours would damage into a `url` unit.
- *  A URL ends where the style changes: the markers go there. In a link label the text
- *  is marked `unlink` instead. Runs after edge trimming, so that a dropped break does
- *  not count as a neighbour. */
+/** Turn each raw URL into a `url` unit, unless it stays bare. A URL ends where the style
+ *  changes: the markers go there. In a link label it stays text, which its escapes keep
+ *  from linking. Runs after edge trimming, so that a dropped break does not count as a
+ *  neighbour. */
 function splitUrlUnits(units: readonly Unit[], opts: InlineRunOptions): Unit[] {
   const opened = nothingOpened();
   return units.flatMap((u, i): Unit[] => {
@@ -223,15 +216,12 @@ function splitUrlUnits(units: readonly Unit[], opts: InlineRunOptions): Unit[] {
     if (opts.inLabel) {
       // Styled: the editor's parser reads a marker between a bare URL and the `]` as
       // part of the URL.
-      const damaged = u.style !== 0 || prev + next !== "" || !staysBare(u.text);
-      return [damaged && mayHoldRawUrl(u.text) ? { ...u, unlink: true } : u];
+      return [{ ...u, bare: u.style === 0 && staysBare(u.text, prev, next) }];
     }
     return splitRawUrls(u.text, opened, prev, next).map((part) =>
-      part.isUrl
-        ? { kind: "url", markdown: urlSource(part.text), style: u.style }
-        : part.unlink
-          ? { ...u, text: part.text, unlink: true }
-          : textUnit(part.text, u.style)
+      part.kind === "link"
+        ? { kind: "url", markdown: partSource(part), style: u.style }
+        : { ...textUnit(part.text, u.style), bare: part.kind === "bare" }
     );
   });
 }
@@ -298,7 +288,7 @@ function effectiveStyles(units: readonly Unit[]): StyleMask[] {
 function render(u: Unit, opts: InlineRunOptions): string {
   switch (u.kind) {
     case "text":
-      return u.unlink ? escapeUrlText(u.text) : opts.escapeText(u.text);
+      return u.bare ? u.text : opts.escapeText(u.text);
     case "code":
     case "url":
       return u.markdown;
@@ -507,7 +497,8 @@ function transferLinkStyle(
  *  replace the word char next to the group with a decimal reference to its code
  *  point. `&` is punctuation, so the group then flanks. The word side is always a
  *  text unit (code spans, URLs, links, breaks and entities present punctuation at their
- *  edges); anything else is left alone. */
+ *  edges); anything else is left alone. The rest of a `bare` unit is not bare: a parser
+ *  would read another address in it. */
 function encodeWordNeighbour(
   units: readonly Unit[],
   idx: number,
@@ -525,7 +516,7 @@ function encodeWordNeighbour(
     text: `&#${ch.codePointAt(0) as number};`,
     style: u.style,
   };
-  const remaining: Unit[] = rest === "" ? [] : [{ ...u, text: rest }];
+  const remaining: Unit[] = rest === "" ? [] : [{ ...u, text: rest, bare: false }];
   return edge === "start" ? [entity, ...remaining] : [...remaining, entity];
 }
 

@@ -24,13 +24,7 @@
 //    that escaping would damage is written as an explicit link (urlSource), always
 //    to http(s), so no unsafe scheme can become one.
 
-import {
-  escapeText,
-  escapeUrlText,
-  nothingOpened,
-  splitRawUrls,
-  urlSource,
-} from "./raw-url-text.js";
+import { nothingOpened, partSource, splitRawUrls } from "./raw-url-text.js";
 
 // Bound conversion cost against a hostile / pathological clipboard. A breach of
 // any cap degrades to `null` (normal paste, itself bounded by the edit layer's
@@ -328,8 +322,7 @@ function escapeKeepingUrls(text: string): string {
     // Pieces, not one growing string: reading its end once per URL is quadratic.
     const out: string[] = [];
     for (const part of splitRawUrls(token, opened)) {
-      const write = part.isUrl ? urlSource : part.unlink ? escapeUrlText : escapeText;
-      const source = write(part.text);
+      const source = partSource(part);
       // `!` before `[` would make an image.
       if (source.startsWith("[")) {
         out.push((out.pop() ?? "").replace(/!$/, "\\!"));

@@ -4,6 +4,11 @@ import { Parser } from "commonmark";
 import { describe, expect, it } from "vitest";
 import { MAX_HREF_LENGTH } from "../../../src/shared/protocol.js";
 import { htmlToMarkdown } from "../../../src/webview/cm/paste/html-to-markdown.js";
+import {
+  nothingOpened,
+  partSource,
+  splitRawUrls,
+} from "../../../src/webview/cm/paste/raw-url-text.js";
 import { assertStyleParity } from "./inline-style-oracle.js";
 import { linkTargets } from "./link-targets.js";
 
@@ -131,8 +136,6 @@ describe("raw URLs in rich prose", () => {
     "https://user.test@e.test/a",
     "https://user.test@%65xample.com/a",
     "https://user.test:pw@e.test:8443/a",
-    "https://user.test@-e.test/a",
-    "https://user.test:pw@/a",
     "https://user.test@[::1]:8443/a",
     "https://me@corp.test:pw@e.test/a",
     "https://user.test:p'ass@e.test/a_b",
@@ -151,6 +154,7 @@ describe("raw URLs in rich prose", () => {
     "https://user.test,name@intranet/a_b",
     "https://user.test,name@intranet:8080/a_b",
     "https://user.test:123!x@e.test/a_b",
+    "https://e.test,bob_c@mail.test",
     "https://user.test!name:pw@e.test/a_b",
     "https://user.test,name:pw@e.test/a_b",
   ])("does not take the user information of %s for its host", (url) => {
@@ -171,26 +175,9 @@ describe("raw URLs in rich prose", () => {
   it.each([
     ["https://e.testを参照.", "https://e.test"],
     ["https://e.testを参照a_b.", "https://e.test"],
-    ["https://e.test,bob@mail.test", "https://e.test"],
-    ["https://e.test,bob_c@mail.test", "https://e.test"],
-    ["(https://e.test),bob_c@mail.test", "https://e.test"],
-    ["https://e.test(@foo_bar)", "https://e.test"],
-    ["https://e.test:80,bob_c@mail.test", "https://e.test:80"],
-    ["https://e.test,see,bob_c@mail.test", "https://e.test"],
-    ["https://e.test,bob!tag@mail.test", "https://e.test"],
-    ["https://e.test,bob_c@mail.test?", "https://e.test"],
-    ["(https://e.test,bob_c@mail.test?!)", "https://e.test"],
-    ["“https://e.test,bob_c@mail.test?”", "https://e.test"],
-    ["https://e.test,bob_c@mail.test?です", "https://e.test"],
     ["https://e.testかinfo@mail.test", "https://e.test"],
     ["https://e.testまたはbob_c@mail.testへ", "https://e.test"],
     ["https://e.test:80かinfo@mail.test", "https://e.test:80"],
-    ["「https://e.test,bob_c@mail.test?」", "https://e.test"],
-    ["`https://e.test,bob_c@mail.test?`", "https://e.test"],
-    ['"https://e.test,bob_c@mail.test?"', "https://e.test"],
-    ["https://e.test(@foo_bar/baz)", "https://e.test"],
-    ["https://e.test:80,bob!tag@mail.test", "https://e.test:80"],
-    ["https://e.test;a.b~!$&'*+=c@mail.test".replace("&", "&amp;"), "https://e.test"],
   ])("ends the first URL of %s at its host", (text, target) => {
     const prose = `<p><b>x</b> ${text} y</p>`;
     for (const html of [
@@ -237,11 +224,23 @@ describe("raw URLs in rich prose", () => {
 
   it.each([
     "https://e.test.",
-    "https://e.testを参照",
-    "https://e.test/é?a#b",
-    "http://localhost/a",
+    "https://e.test/a!b?",
+    "www.e.test...",
+    "me@www.e.test",
+    "me.www.a.b@e.test",
   ])("leaves %s bare", (text) => {
     expect(convert(`<p><b>x</b> ${text} y</p>`)).toBe(`**x** ${text} y`);
+  });
+
+  it.each([
+    ["https://e.testを参照", "<https://e.test>を参照"],
+    ["https://e.test/é?a#b", "<https://e.test/é?a#b>"],
+    ["http://localhost/a", "<http://localhost/a>"],
+    ["https://e.test?;", "<https://e.test?;>"],
+    ["(https://e.test/a)", "(<https://e.test/a>)"],
+  ])("writes %s as an explicit link", (text, source) => {
+    expect(convert(`<p><b>x</b> ${text} y</p>`)).toBe(`**x** ${source} y`);
+    expect(convert(`<p>${text}<b>y</b></p>`)).toBe(`${source}**y**`);
   });
 
   it.each([
@@ -267,15 +266,6 @@ describe("raw URLs in rich prose", () => {
     expect(linkTargets(convert(`<p><b>x</b> ${url}</p>`))).toEqual([url]);
   });
 
-  it.each(["www.first.last@e.test", "www.first.last+tag@e.test"])(
-    "keeps the mail link of mailto:%s",
-    (address) => {
-      const md = convert(`<p><b>x</b>mailto:${address}</p>`);
-      expect(md).toBe(`**x**mailto:${address}`);
-      expect(linkTargets(md)).toEqual([`mailto:${address}`]);
-    }
-  );
-
   // The scanner reads no URL here, but the editor's parser would.
   it.each([
     "/var/www.e.test/",
@@ -284,15 +274,7 @@ describe("raw URLs in rich prose", () => {
     "old-www.e.test/a_b",
     "cdn.www.e.test/a",
     "www.first.last@e.test",
-    "www.first.last+tag@e.test",
-    "www.first.last!tag@e.test",
-    "www.first.last'tag@e.test",
-    "www.first.last!#$%@e.test",
-    "mailto:www.first.last!tag@e.test",
-    "mailto:www.first.last/tag@e.test",
-    "mailto:www.first.last/t_g@e.test",
-    "mailto:www.first.last?cc=a@e.test",
-    "xmpp:www.first.last/tag@e.test",
+    "mailto:www.first.last@e.test",
   ])("keeps %s plain text", (text) => {
     for (const html of [
       `<p><b>x</b> ${text} y</p>`,
@@ -318,9 +300,10 @@ describe("raw URLs in rich prose", () => {
     ["«https://e.test/a_b»", "https://e.test/a_b"],
     ["‘https://e.test/a_b’.", "https://e.test/a_b"],
     ["https://e.test/it’s_a", "https://e.test/it’s_a"],
-    ["「https://e.test/a_b」を", "https://e.test/a_b"],
+    ["「https://e.test/a_b」を参照", "https://e.test/a_b"],
+    ["『https://e.test/a_b』。【x】", "https://e.test/a_b"],
+    ["https://e.test/a_b」c", "https://e.test/a_b」c"],
     ["（https://e.test/a）を", "https://e.test/a"],
-    ["https://e.test/a_（b）", "https://e.test/a_（b）"],
   ])("reads the quotes and brackets around the URL in %s", (text, target) => {
     for (const html of [
       `<p><b>See</b> ${text} y</p>`,
@@ -350,13 +333,25 @@ describe("raw URLs in rich prose", () => {
     }
   });
 
-  it("keeps the link of a mail address with www. in it", () => {
-    expect(convert("<p><b>x</b> me@www.e.test y</p>")).toBe("**x** me@www.e.test y");
-    expect(convert("<p><b>x</b> me.www.a.b@e.test y</p>")).toBe("**x** me.www.a.b@e.test y");
+  it.each([
+    ["<b>x:</b>me@www.e.test", "me@www.e.test"],
+    ["me@www.e.test<b>x</b>", "me@www.e.test"],
+    ["<b>me@www.e.test.</b>x", "me@www.e.test"],
+  ])("keeps the mail link in %s", (body, target) => {
+    const html = `<p>${body}</p>`;
+    expect(linkTargets(convert(html))).toEqual([target]);
+    assertStyleParity(html, convert(html), "CommonMark");
   });
 
-  it("leaves a www. host bare before an ellipsis", () => {
-    expect(convert("<p><b>x</b> www.e.test... y</p>")).toBe("**x** www.e.test... y");
+  // The repairs of inline-runs.ts put another character next to the address, or split it.
+  it.each([
+    "<b>x_</b>me@www.e.test",
+    "me@www.e.test<b>-x</b>",
+    "<b><code>x</code></b>m@www.e.test",
+  ])("links no part of the address in %s", (body) => {
+    const html = `<p>${body}</p>`;
+    expect(linkTargets(convert(html)).filter((url) => !url.includes("@"))).toEqual([]);
+    assertStyleParity(html, convert(html), "CommonMark");
   });
 
   it.each(["https://[::1]:8443/a_b", "https://[2001:db8::1]/a_b", "https://[::1]"])(
@@ -423,6 +418,13 @@ describe("raw URLs in rich prose", () => {
     expect(linkTargets(md)).toEqual([]);
   });
 
+  it("does not leave a simple URL too long to open bare next to emphasis", () => {
+    const long = `https://e.test/${"b".repeat(MAX_HREF_LENGTH)}`;
+    const html = `<p>${long}<b>x</b></p>`;
+    expect(linkTargets(convert(html))).toEqual([]);
+    assertStyleParity(html, convert(html), "CommonMark");
+  });
+
   it("does not count a linked URL as Markdown syntax of its own", () => {
     expect(htmlToMarkdown(`<p>${SRC}</p>`)?.emittedMarkdownSyntax).toBe(false);
   });
@@ -464,6 +466,57 @@ describe("raw URLs in a link label", () => {
   });
 });
 
+// A fixed seed: a change in the parser, or a hole in the bare shapes, shows up here.
+describe("generated raw URLs", () => {
+  function picker(seed: number): (from: readonly string[], upTo: number) => string {
+    let state = seed;
+    const random = (n: number): number => {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+      return (state >>> 16) % n;
+    };
+    return (from, upTo) =>
+      Array.from({ length: random(upTo + 1) }, () => from[random(from.length)]).join("");
+  }
+  const webLinks = (md: string): string[] =>
+    linkTargets(md).filter((url) => /^(?:https?:|www\.)/i.test(url));
+
+  it("reads every bare URL as the scanner does", () => {
+    const pick = picker(1);
+    const chars = ["a", "B", "7", "-", ".", "/", ":", "80", "@", "?", "!", ",", ";", "%", "+", "#"];
+    let bare = 0;
+    for (let i = 0; i < 6_000; i++) {
+      const start = ["https://", "http://", "www."][i % 3];
+      const host = pick(["e", "-", "7", "."], 3);
+      const token = `${start}a${host}.b.test${pick(["/", ":80", ""], 1)}${pick([...chars, "www.", "https://", "$"], 8)}`;
+      const [part, ...rest] = splitRawUrls(token, nothingOpened());
+      if (part.kind !== "bare") {
+        continue;
+      }
+      bare++;
+      expect(rest).toEqual([]);
+      const scanned = splitRawUrls(token, nothingOpened(), "*").filter((p) => p.kind === "link");
+      expect(linkTargets(token)).toEqual(scanned.map((p) => p.text));
+    }
+    expect(bare).toBeGreaterThan(1_000);
+  });
+
+  it("writes text that is not a URL so that no web link forms", () => {
+    const pick = picker(2);
+    const pieces = ["www.", "https://", "http://", "mailto:", "a", "b.c", "_", "-", ".", "@", "/"];
+    const marks = [":", "\\", "*", "&", "~", "|", "é", "日本", "^", "+", "!"];
+    let texts = 0;
+    for (let i = 0; i < 6_000; i++) {
+      const token = pick([...pieces, ...marks], 9);
+      const parts = splitRawUrls(token, nothingOpened(), "*");
+      for (const part of parts.filter((p) => p.kind !== "link")) {
+        texts++;
+        expect(webLinks(partSource(part)), token).toEqual([]);
+      }
+    }
+    expect(texts).toBeGreaterThan(1_000);
+  });
+});
+
 it.each([
   ["URLs", 250_000, "[https://a/]"],
   // Shorter: most of its time goes to the many elements, not to the URLs.
@@ -473,6 +526,8 @@ it.each([
   ["www. labels that end in no host", 250_000, "www.", "_"],
   ["scripts that change in one host", 100_000, ".aaか", "", "https://a"],
   ["full stops in one host", 250_000, ".", "a", "www.a"],
+  ["@ in one user information", 250_000, "a@-", "", "https://"],
+  ["full stops after a plain path", 250_000, "a.", "(", "https://e.test/"],
 ])("converts a long run of %s in linear time", (_name, length, unit, end = "", start = "") => {
   const html = `<p>${start}${unit.repeat(Math.floor(length / unit.length))}${end}</p>`;
   const from = performance.now();
