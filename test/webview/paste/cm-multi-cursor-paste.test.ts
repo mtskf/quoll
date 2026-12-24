@@ -332,6 +332,50 @@ function setCarets(view: EditorView, carets: readonly number[]) {
   });
 }
 
+it("a plain paste of one newline at two carets hands out two empty lines without a failure", () => {
+  const mounted = mount("one\ntwo", LINE_ENDS);
+  mounted.paste.pastePlain(mounted.view, "\n");
+  expect(docOf(mounted)).toBe("one\ntwo");
+  expect(rangesOf(mounted)).toEqual(LINE_ENDS);
+  expect(mounted.onFailure).not.toHaveBeenCalled();
+});
+
+describe("a list fragment at several carets behaves like any text-only paste", () => {
+  const LIST = "- x\n- y\n- z";
+
+  it("undoes together with typing that follows", () => {
+    const doc = "- a\n  - b\n  \n  more\n- c\n  - d\n  \n  more";
+    const mounted = mount(doc, [
+      [12, 12],
+      [32, 32],
+    ]);
+    const { view } = mounted;
+    firePasteAt(view.contentDOM, { text: LIST });
+    view.dispatch(view.state.replaceSelection("!"), { userEvent: "input.type" });
+    expect(docOf(mounted)).toContain("- z!");
+    undo(view);
+    expect(docOf(mounted)).toBe(doc);
+  });
+
+  it("stays silent when collapsed frontmatter vetoes it", () => {
+    const doc = "---\na: 1\n---\n- a\n  \n  more";
+    // Main caret on the indented blank list line, the other one in the frontmatter.
+    const mounted = mount(
+      doc,
+      [
+        [19, 19],
+        [5, 5],
+      ],
+      { extensions: frontmatterBlockField }
+    );
+    const before = mounted.view.state.selection;
+    firePasteAt(mounted.view.contentDOM, { text: LIST });
+    expect(docOf(mounted)).toBe(doc);
+    expect(mounted.view.state.selection.eq(before)).toBe(true);
+    expect(mounted.onFailure).not.toHaveBeenCalled();
+  });
+});
+
 describe("whole lines copied without a selection keep CodeMirror's linewise paste", () => {
   it("goes in once for two carets on one line", () => {
     const mounted = mount("one\ntwo", LINE_ENDS);
