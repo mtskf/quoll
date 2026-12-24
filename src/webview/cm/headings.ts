@@ -7,10 +7,11 @@
 // @lezer/common direct-dep import surface — see decorations/types.ts).
 //
 // Also owns the heading-TEXT primitives: headingText (strip the ATX syntax from
-// a raw slice — the outline's reader), headingSlugSource (the heading's RENDERED
-// content, markup nodes removed — the fragment-link resolver's reader) and
-// slugifyHeadingText (GitHub-style anchor slug, applied to either). All three
-// are total; only headingSlugSource needs the tree and the document.
+// a raw slice — the outline's reader), headingSlugSource (the heading's text with
+// markup nodes removed and numeric Entity nodes decoded, as GitHub slugs it — the
+// fragment-link resolver's reader) and slugifyHeadingText (GitHub-style anchor
+// slug, applied to either). All three are total; only headingSlugSource needs the
+// tree and the document.
 
 import type { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";

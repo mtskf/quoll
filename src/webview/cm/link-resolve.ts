@@ -95,10 +95,10 @@ function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
     // Node span, NOT line.text: a heading nested in a blockquote / list item
     // has its container marks ("> ", "- ") OUTSIDE [from, to).
     //
-    // RENDERED content, not raw source: headingSlugSource drops the inline
-    // markup nodes so `# A [link](b)` is addressable as `#a-link` — the anchor
-    // GitHub produces, and the only one a reader of the (syntax-hidden) Quoll
-    // rendering could guess.
+    // Slug source, not raw source: headingSlugSource drops the inline markup
+    // nodes so `# A [link](b)` is addressable as `#a-link` — the anchor GitHub
+    // produces. It follows GitHub, not the Quoll rendering; see its contract for
+    // where the two differ.
     const base = slugifyHeadingText(headingSlugSource(state, tree, from, to));
     if (base === "") {
       continue;

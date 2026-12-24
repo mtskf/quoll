@@ -183,8 +183,8 @@ describe("headingSlugSource", () => {
   });
 
   it("drops an HTML comment, matching GitHub rather than Quoll's rendering", () => {
-    // The one place the exclusion set follows GitHub over "what Quoll hides":
-    // nothing conceals a comment in the editor, but GitHub's anchor omits it.
+    // The exclusion set follows GitHub over "what Quoll hides": nothing conceals
+    // a comment in the editor, but GitHub's anchor omits it.
     expect(slugOf("# A <!-- hidden --> C")).toBe("a-c");
   });
 
