@@ -20,9 +20,10 @@
 //    pasted cell round-trips as LITERAL text and cannot re-activate as an explicit
 //    Markdown link/image/code/emphasis. This is the
 //    primary safety property. The one live construct is a raw `http(s)://` /
-//    `www.` URL (or an email address), as when the same text is typed in. A URL
-//    that escaping would damage is written as an explicit link (urlSource), always
-//    to http(s), so no unsafe scheme can become one.
+//    `www.` URL (or an email address). A plain URL on its own stays bare; any other
+//    is written as an explicit link, even where the parser would not link the typed
+//    form (a dotless or non-ASCII host). Such a link always leads to http(s), so no
+//    unsafe scheme can become one (raw-url-text.ts).
 
 import { nothingOpened, partSource, splitRawUrls } from "./raw-url-text.js";
 

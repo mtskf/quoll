@@ -303,6 +303,10 @@ describe("raw URLs in rich prose", () => {
     ["「https://e.test/a_b」を参照", "https://e.test/a_b"],
     ["『https://e.test/a_b』。【x】", "https://e.test/a_b"],
     ["https://e.test/a_b」c", "https://e.test/a_b」c"],
+    ["(https://e.test/a_b)を参照", "https://e.test/a_b"],
+    ["(https://e.test/a(b))を参照", "https://e.test/a(b)"],
+    ["(see https://e.test/a_b),c", "https://e.test/a_b"],
+    ["(see) https://e.test/a_b)c", "https://e.test/a_b)c"],
     ["（https://e.test/a）を", "https://e.test/a"],
   ])("reads the quotes and brackets around the URL in %s", (text, target) => {
     for (const html of [
@@ -417,6 +421,24 @@ describe("raw URLs in rich prose", () => {
     expect(md.replace(/\\/g, "")).toBe(`**x** ${long}`);
     expect(linkTargets(md)).toEqual([]);
   });
+
+  it.each([
+    ["https://e.test/", 0],
+    ["https://e.test/", 1],
+    ["www.e.test/", 0],
+    ["www.e.test/", 1],
+  ])(
+    "leaves a simple %s URL bare only up to the length Quoll opens (over by %i)",
+    (start, over) => {
+      const scheme = start.startsWith("www.") ? "http://" : "";
+      const url = start + "b".repeat(MAX_HREF_LENGTH + over - scheme.length - start.length);
+      for (const html of [`<p><b>x</b> ${url} y</p>`, `<table><tr><td>${url}</td></tr></table>`]) {
+        const md = convert(html);
+        expect(linkTargets(md)).toEqual(over ? [] : [url]);
+        expect(md.includes(url)).toBe(!over);
+      }
+    }
+  );
 
   it("does not leave a simple URL too long to open bare next to emphasis", () => {
     const long = `https://e.test/${"b".repeat(MAX_HREF_LENGTH)}`;

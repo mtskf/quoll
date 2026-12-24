@@ -81,13 +81,19 @@ const PLAIN_URL =
 const PLAIN_EMAIL =
   /^(?!www\.)[a-zA-Z\d][a-zA-Z\d.+-]{0,63}@[a-zA-Z\d-]+(?:\.[a-zA-Z\d-]*[a-zA-Z\d])+[.,:;!?]*$/;
 
+/** Is `url` over the length Quoll opens? The renderer would refuse such a link and show
+ *  its source, so it is written as text. */
+function isTooLong(url: string): boolean {
+  return urlTarget(url).length > MAX_HREF_LENGTH;
+}
+
 /** Can this whitespace-free token stay bare between `prev` and `next` (as in
  *  splitRawUrls)? A bare URL would take in the marks next to it; an email address would not.
  *  But a `_` before or a `-` after an address can lose its emphasis (demotePunctuation in
  *  inline-runs.ts), and then keeps a parser from reading the address. */
 export function staysBare(token: string, prev: string, next: string): boolean {
   return (
-    (prev === "" && next === "" && PLAIN_URL.test(token)) ||
+    (prev === "" && next === "" && PLAIN_URL.test(token) && !isTooLong(token)) ||
     (prev !== "_" && next !== "-" && PLAIN_EMAIL.test(token))
   );
 }
@@ -95,6 +101,7 @@ export function staysBare(token: string, prev: string, next: string): boolean {
 // Closing marks and their openers. `"`, `'` and backticks close themselves.
 const OPENER_OF: Readonly<Record<string, string>> = {
   "]": "[",
+  ")": "(",
   ">": "<",
   "”": "“",
   "’": "‘",
@@ -107,7 +114,7 @@ const OPENER_OF: Readonly<Record<string, string>> = {
   "〉": "〈",
   "］": "［",
 };
-const MARKS = /`+|['"[\]<>“”‘’«»「」『』（）【】《》〈〉［］]/g;
+const MARKS = /`+|['"[\]()<>“”‘’«»「」『』（）【】《》〈〉［］]/g;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const BACKTICKS = /`+/y;
 
@@ -175,6 +182,8 @@ function rawUrlEnd(token: string, start: number, headEnd: number, opened: Opened
       const ch = token[end];
       if (ch === "]" && brackets > 0) {
         brackets--;
+      } else if (ch === ")" && unmatched < 0) {
+        // Closes a `(` of the URL.
       } else if (opened[OPENER_OF[ch]] > 0 || (ch === '"' && opened[ch] > 0)) {
         break;
       } else if (ch === "`") {
@@ -246,8 +255,7 @@ export function partSource({ kind, text }: TextPart): string {
  *  every token of a text, in order.
  *
  *  `prev` and `next` are the characters the token touches in separately written source
- *  (emphasis, code, a link, a line break), "" for none. A URL over the length Quoll opens
- *  is text: the renderer would refuse the link and show its source. */
+ *  (emphasis, code, a link, a line break), "" for none. */
 export function splitRawUrls(
   token: string,
   opened: Opened,
@@ -274,7 +282,7 @@ export function splitRawUrls(
     from = rawUrlEnd(token, match.index, headEnd, opened);
     RAW_URL_HEAD.lastIndex = from;
     const url = token.slice(match.index, from);
-    if (urlTarget(url).length > MAX_HREF_LENGTH) {
+    if (isTooLong(url)) {
       continue;
     }
     if (match.index > textFrom) {
