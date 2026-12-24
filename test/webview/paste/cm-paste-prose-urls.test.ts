@@ -179,6 +179,10 @@ describe("raw URLs in rich prose", () => {
     ["https://e.test,bob!tag@mail.test", "https://e.test"],
     ["https://e.test,bob_c@mail.test?", "https://e.test"],
     ["(https://e.test,bob_c@mail.test?!)", "https://e.test"],
+    ["“https://e.test,bob_c@mail.test?”", "https://e.test"],
+    ["https://e.test,bob_c@mail.test?です", "https://e.test"],
+    ["「https://e.test,bob_c@mail.test?」", "https://e.test"],
+    ["`https://e.test,bob_c@mail.test?`", "https://e.test"],
     ['"https://e.test,bob_c@mail.test?"', "https://e.test"],
     ["https://e.test(@foo_bar/baz)", "https://e.test"],
     ["https://e.test:80,bob!tag@mail.test", "https://e.test:80"],
@@ -285,6 +289,28 @@ describe("raw URLs in rich prose", () => {
       expect(md.replace(/\\/g, "")).toBe(`**x**${address}`);
     }
   );
+
+  it.each([
+    ["mailto:www.first.last/tag@e.test", "<b>y</b>"],
+    ["mailto:www.first.last/t_g@e.test", "<b>y</b>"],
+    ["mailto:www.first.last/tag@e.test", "<code>y</code>"],
+    ["xmpp:www.first.last/tag@e.test", "<b>y</b>"],
+  ])("keeps the address %s apart from %s after it", (address, next) => {
+    const html = `<p>${address}${next}</p>`;
+    const md = convert(html);
+    expect(linkTargets(md)).toEqual([]);
+    expect(md.replace(/\\/g, "")).toBe(
+      `${address}${next.replace(/<\/?b>/g, "**").replace(/<\/?code>/g, "`")}`
+    );
+    assertStyleParity(html, md, "CommonMark");
+    for (const alone of [
+      `<p><b>x</b> ${address} y</p>`,
+      `<table><tr><td>${address}</td></tr></table>`,
+    ]) {
+      expect(convert(alone)).not.toContain("http");
+      expect(linkTargets(convert(alone))).toEqual([]);
+    }
+  });
 
   it.each(["www.e.test/@user_a", "www.e.test?q=@user", "www.e.test#@user_a"])(
     "links the whole of %s, whose @ is not in an email address",

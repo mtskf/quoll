@@ -79,7 +79,7 @@ export interface InlineRunResult {
 }
 
 type Unit =
-  /** `unlink`: holds a raw URL to escape as plain text (in a link label). */
+  /** `unlink`: holds what reads as a raw URL, to escape as plain text. */
   | { kind: "text"; text: string; style: StyleMask; neutral: boolean; unlink?: boolean }
   /** A raw URL written as an explicit link, emitted verbatim. Opaque and non-neutral,
    *  with punctuation at both edges, like a code span. */
@@ -229,7 +229,9 @@ function splitUrlUnits(units: readonly Unit[], opts: InlineRunOptions): Unit[] {
     return splitRawUrls(u.text, opened, prev, next).map((part) =>
       part.isUrl
         ? { kind: "url", markdown: urlSource(part.text), style: u.style }
-        : textUnit(part.text, u.style)
+        : part.unlink
+          ? { ...u, text: part.text, unlink: true }
+          : textUnit(part.text, u.style)
     );
   });
 }

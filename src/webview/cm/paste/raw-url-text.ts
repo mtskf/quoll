@@ -35,12 +35,14 @@ export function escapeText(text: string): string {
 // leaves the user information to pass for one. The exception is an address or a handle
 // after the URL (`https://e.test,me@e.test`): a separator right after the host or port,
 // with no `:` between it and the `@`, and neither an IPv6 host nor a port, path, query or
-// fragment after the `@`. Punctuation that ends the sentence is not a query.
+// fragment after the `@`. A query or fragment starts with an ASCII letter or digit,
+// after no more than route marks (`#!/a`), so that what ends or follows the sentence
+// (`?”`, `?です`) is not one.
 const HOST_CHARS = String.raw`[\p{L}\p{M}\p{N}_.%-]*`;
 const HTTP_HOST = String.raw`(?:[\p{L}\p{N}]|%[\da-f]{2})${HOST_CHARS}`;
 const USER_CHAR = String.raw`\p{L}\p{M}\p{N}_.%~!$&'()*+,;=-`;
 const DOMAIN = String.raw`(?:localhost|[\p{L}\p{M}\p{N}_%-]+\.${HOST_CHARS})`;
-const SUFFIX = String.raw`(?:\/|[?#][?#!.,:;)'"\]>]*[^?#!.,:;)'"\]>])`;
+const SUFFIX = String.raw`(?:\/|[?#][!\/&=_:~-]*[a-z\d%])`;
 const URL_GOES_ON = String.raw`(?:\[|${HOST_CHARS}:\d|${DOMAIN}${SUFFIX})`;
 const THEN_ADDRESS = String.raw`${HTTP_HOST}(?::\d+)?[,;()'][${USER_CHAR}]*@(?!${URL_GOES_ON})`;
 const USER_INFO = `(?!${THEN_ADDRESS})[:@${USER_CHAR}]*@`;
@@ -214,23 +216,35 @@ export function mayHoldRawUrl(text: string): boolean {
   return /https?:\/\/|www\./i.test(text);
 }
 
-/** The start and the end of the host of the next raw URL, from `RAW_URL_HEAD.lastIndex`. */
-function nextHead(token: string): { index: number; end: number } | null {
+/** The next raw URL from `RAW_URL_HEAD.lastIndex`: its start and the end of its host. Or
+ *  (`isUrl` false) the start and the end of the local part of an email address that the
+ *  editor's parser would read as a URL with a path. */
+function nextHead(token: string): { index: number; end: number; isUrl: boolean } | null {
   for (let head = RAW_URL_HEAD.exec(token); head; head = RAW_URL_HEAD.exec(token)) {
     const start = trimHead(head[0]);
     const end = head.index + start.length;
     EMAIL_REST.lastIndex = end;
-    if (!/^www/i.test(start) || (isWwwHost(start) && !EMAIL_REST.test(token))) {
-      return { index: head.index, end };
+    if (/^www/i.test(start) && !isWwwHost(start)) {
+      continue;
+    }
+    if (!/^www/i.test(start) || !EMAIL_REST.test(token)) {
+      return { index: head.index, end, isUrl: true };
+    }
+    if (token[end] === "/") {
+      return { index: head.index, end: EMAIL_REST.lastIndex, isUrl: false };
     }
   }
   return null;
 }
 
-/** Would the editor's parser link only the first part of a bare URL in `token`? */
-function parserCutsUrl(token: string): boolean {
+/** Would the editor's parser link only the first part of a bare URL in `token`, or a part
+ *  of an email address? */
+function parserMisreadsUrl(token: string): boolean {
   RAW_URL_HEAD.lastIndex = 0;
   for (let head = nextHead(token); head; head = nextHead(token)) {
+    if (!head.isUrl) {
+      return true;
+    }
     const end = rawUrlEnd(token, head.index, head.end, nothingOpened());
     PARSER_HEAD.lastIndex = head.index;
     if (
@@ -247,13 +261,13 @@ function parserCutsUrl(token: string): boolean {
 
 /** Can a URL in this whitespace-free token stay bare, as far as the token itself goes?
  *  Not when the token needs an escape, holds a quote or `>` that would join the URL, or
- *  has a URL the editor's parser would cut short. */
+ *  has a URL the editor's parser would misread. */
 export function staysBare(token: string): boolean {
   return (
     escapeText(token) === token &&
     !/['">]/.test(token) &&
     !HAS_USER_INFO.test(token) &&
-    !parserCutsUrl(token)
+    !parserMisreadsUrl(token)
   );
 }
 
@@ -261,6 +275,8 @@ export interface TextPart {
   readonly text: string;
   /** Write it with `urlSource`, not `escapeText`. */
   readonly isUrl: boolean;
+  /** Text to write with `escapeUrlText`: the parser would read a URL in it. */
+  readonly unlink?: boolean;
 }
 
 /** Split a whitespace-free token into text and the raw URLs that need an explicit link,
@@ -286,6 +302,15 @@ export function splitRawUrls(
   let from = 0; // end of the last URL
   RAW_URL_HEAD.lastIndex = 0;
   for (let head = nextHead(token); head; head = nextHead(token)) {
+    if (!head.isUrl) {
+      parts.push(
+        { text: token.slice(textFrom, head.index), isUrl: false },
+        { text: token.slice(head.index, head.end), isUrl: false, unlink: true }
+      );
+      textFrom = head.end;
+      RAW_URL_HEAD.lastIndex = head.end;
+      continue;
+    }
     trackOpened(token, from, head.index, opened, before, after);
     from = rawUrlEnd(token, head.index, head.end, opened);
     RAW_URL_HEAD.lastIndex = from;
