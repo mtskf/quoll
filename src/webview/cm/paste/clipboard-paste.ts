@@ -30,19 +30,11 @@ export function snapshotClipboard(data: DataTransfer | null) {
   };
 }
 
-/** First applicable representation owns its complete replacement range.
- *
- *  A decision covers one range, so several cursors get none: CodeMirror's own paste
- *  then puts the text at every range, unconverted (its own whole-line copies, at bare
- *  carets, go in once per destination line). A paste with Files still decides,
- *  because it needs the coordinator, which works on the main selection. */
+/** First applicable representation owns its complete replacement range. */
 function decideClipboardPaste(
   snapshot: ReturnType<typeof snapshotClipboard>,
   state: EditorState
 ): PasteDecision | null {
-  if (state.selection.ranges.length > 1 && !snapshot.files.length) {
-    return null;
-  }
   const table = decideTablePaste(state, snapshot.html.value);
   if (table) {
     return table;
@@ -118,6 +110,16 @@ export function createClipboardPaste(options: {
   const transport = createImageFileTransport({ post: options.post });
   let capturedFiles: readonly File[] = [];
   const writable = (view: EditorView) => options.canWrite() && !view.state.readOnly;
+  function pasteAtEachRange(view: EditorView, text: string) {
+    try {
+      if (!insertAtEachRange(view, text)) {
+        options.onFailure();
+      }
+    } catch (err) {
+      console.error("[quoll] multi-cursor paste failed", { err });
+      options.onFailure();
+    }
+  }
   const coordinator = createPasteOperationCoordinator({
     canWrite: options.canWrite,
     onFailure: options.onFailure,
@@ -158,6 +160,12 @@ export function createClipboardPaste(options: {
               options.onFailure();
               return true;
             }
+            // A decision and the coordinator hold one range, so several cursors get the
+            // text unconverted. Files need the coordinator, so they stay on the main one.
+            if (!snapshot.files.length && view.state.selection.ranges.length > 1) {
+              pasteAtEachRange(view, text);
+              return true;
+            }
             const { from, to } = view.state.selection.main;
             const decision: PasteDecision = decided ?? { from, to, render: () => text };
             capturedFiles = snapshot.files;
@@ -173,16 +181,8 @@ export function createClipboardPaste(options: {
         return;
       }
       if (view.state.selection.ranges.length > 1) {
-        if (!writable(view)) {
-          return;
-        }
-        try {
-          if (!insertAtEachRange(view, text)) {
-            options.onFailure();
-          }
-        } catch (err) {
-          console.error("[quoll] multi-cursor paste failed", { err });
-          options.onFailure();
+        if (writable(view)) {
+          pasteAtEachRange(view, text);
         }
         return;
       }

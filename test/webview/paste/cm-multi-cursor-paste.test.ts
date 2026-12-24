@@ -125,16 +125,56 @@ describe.each(ENTRY_POINTS)("%s paste with two cursors", (_name, run) => {
     expect(docOf(mounted)).toBe("one\ntwo");
     expect(rangesOf(mounted)).toEqual(LINE_ENDS);
   });
-});
 
-it("plain paste stays its own undo step when typing follows", () => {
-  const mounted = mount("one\ntwo", LINE_ENDS);
-  const { view, paste } = mounted;
-  paste.pastePlain(view, "X");
-  view.dispatch(view.state.replaceSelection("y"), { userEvent: "input.type" });
-  expect(docOf(mounted)).toBe("oneXy\ntwoXy");
-  undo(view);
-  expect(docOf(mounted)).toBe("oneX\ntwoX");
+  it("stays its own undo step when typing follows", () => {
+    const mounted = mount("one\ntwo", LINE_ENDS);
+    const { view } = mounted;
+    run(mounted, "X");
+    view.dispatch(view.state.replaceSelection("y"), { userEvent: "input.type" });
+    expect(docOf(mounted)).toBe("oneXy\ntwoXy");
+    undo(view);
+    expect(docOf(mounted)).toBe("oneX\ntwoX");
+  });
+
+  it("reports failure and changes nothing when collapsed frontmatter vetoes it", () => {
+    const doc = "---\na: 1\n---\nBody";
+    const ranges: readonly Range[] = [
+      [0, 0],
+      [doc.length, doc.length],
+    ];
+    const mounted = mount(doc, ranges, { extensions: frontmatterBlockField });
+    run(mounted, "X");
+    expect(docOf(mounted)).toBe(doc);
+    expect(rangesOf(mounted)).toEqual(ranges);
+    expect(mounted.onFailure).toHaveBeenCalledOnce();
+  });
+
+  it("reports failure when building the transaction throws", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const mounted = mount("one\ntwo", LINE_ENDS, {
+      extensions: EditorState.transactionFilter.of(() => {
+        throw new Error("filter failed");
+      }),
+    });
+    run(mounted, "X");
+    expect(docOf(mounted)).toBe("one\ntwo");
+    expect(mounted.onFailure).toHaveBeenCalledOnce();
+    expect(error).toHaveBeenCalledOnce();
+  });
+
+  it("reports once and never reinserts when dispatch throws after adopting the edit", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const mounted = mount("one\ntwo", LINE_ENDS);
+    const { view } = mounted;
+    const dispatch = vi.spyOn(view, "dispatch").mockImplementation((...specs: unknown[]) => {
+      view.update(specs as Transaction[]);
+      throw new Error("listener failed");
+    });
+    run(mounted, "X");
+    expect(docOf(mounted)).toBe("oneX\ntwoX");
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(mounted.onFailure).toHaveBeenCalledOnce();
+  });
 });
 
 it("a URL replaces each of two selections", () => {
@@ -142,7 +182,8 @@ it("a URL replaces each of two selections", () => {
     [0, 3],
     [4, 7],
   ]);
-  firePasteAt(mounted.view.contentDOM, { text: "https://a.example" });
+  const event = firePasteAt(mounted.view.contentDOM, { text: "https://a.example" });
+  expect(event.defaultPrevented).toBe(true);
   expect(docOf(mounted)).toBe("https://a.example\nhttps://a.example");
   expect(rangesOf(mounted)).toEqual([
     [17, 17],
@@ -223,32 +264,6 @@ it("an empty plain paste reports failure instead of deleting both selections", (
   expect(mounted.onFailure).toHaveBeenCalledOnce();
 });
 
-it("a plain paste vetoed by collapsed frontmatter reports failure and changes nothing", () => {
-  const doc = "---\na: 1\n---\nBody";
-  const ranges: readonly Range[] = [
-    [0, 0],
-    [doc.length, doc.length],
-  ];
-  const mounted = mount(doc, ranges, { extensions: frontmatterBlockField });
-  mounted.paste.pastePlain(mounted.view, "X");
-  expect(docOf(mounted)).toBe(doc);
-  expect(rangesOf(mounted)).toEqual(ranges);
-  expect(mounted.onFailure).toHaveBeenCalledOnce();
-});
-
-it("a plain paste whose transaction throws reports failure", () => {
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  const mounted = mount("one\ntwo", LINE_ENDS, {
-    extensions: EditorState.transactionFilter.of(() => {
-      throw new Error("filter failed");
-    }),
-  });
-  mounted.paste.pastePlain(mounted.view, "X");
-  expect(docOf(mounted)).toBe("one\ntwo");
-  expect(mounted.onFailure).toHaveBeenCalledOnce();
-  expect(error).toHaveBeenCalledOnce();
-});
-
 it("a vetoed plain paste reports failure even when it would not change the text", () => {
   // The first range starts at the end of the collapsed block, so the edit is vetoed.
   const doc = "---\na: 1\n---\nBody\nx\nBody\n";
@@ -264,29 +279,55 @@ it("a vetoed plain paste reports failure even when it would not change the text"
   expect(mounted.onFailure).toHaveBeenCalledOnce();
 });
 
-it("a normal paste vetoed by collapsed frontmatter changes nothing and stays silent", () => {
-  const doc = "---\na: 1\n---\nBody";
-  const ranges: readonly Range[] = [
-    [0, 0],
-    [doc.length, doc.length],
-  ];
-  const mounted = mount(doc, ranges, { extensions: frontmatterBlockField });
-  firePasteAt(mounted.view.contentDOM, { text: "X", html: "<p><strong>rich</strong></p>" });
-  expect(docOf(mounted)).toBe(doc);
-  expect(rangesOf(mounted)).toEqual(ranges);
-  expect(mounted.onFailure).not.toHaveBeenCalled();
+it("a URL paste over two selections stays its own undo step when typing follows", () => {
+  const mounted = mount("one\ntwo", [
+    [0, 3],
+    [4, 7],
+  ]);
+  const { view } = mounted;
+  firePasteAt(view.contentDOM, { text: "https://a.example" });
+  view.dispatch(view.state.replaceSelection("y"), { userEvent: "input.type" });
+  undo(view);
+  expect(docOf(mounted)).toBe("https://a.example\nhttps://a.example");
 });
 
-it("a dispatch that throws after the edit is adopted reports once and never reinserts", () => {
+it("a normal paste that fails still consumes the event", () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const mounted = mount("one\ntwo", LINE_ENDS);
-  const { view, paste } = mounted;
-  const dispatch = vi.spyOn(view, "dispatch").mockImplementation((...specs: unknown[]) => {
-    view.update(specs as Transaction[]);
-    throw new Error("listener failed");
+  const mounted = mount("one\ntwo", [
+    [0, 3],
+    [4, 7],
+  ]);
+  vi.spyOn(mounted.view, "dispatch").mockImplementation(() => {
+    throw new Error("dispatch failed");
   });
-  paste.pastePlain(view, "X");
-  expect(docOf(mounted)).toBe("oneX\ntwoX");
-  expect(dispatch).toHaveBeenCalledOnce();
+  const event = firePasteAt(mounted.view.contentDOM, { text: "https://a.example" });
+  expect(event.defaultPrevented).toBe(true);
+  expect(docOf(mounted)).toBe("one\ntwo");
   expect(mounted.onFailure).toHaveBeenCalledOnce();
+});
+
+it("a copied whole line still goes in once per destination line, as CodeMirror pastes it", () => {
+  const mounted = mount("one\ntwo", [[1, 1]]);
+  const { view } = mounted;
+  // CodeMirror's copy handler ignores the event unless the DOM selection is inside.
+  document.body.append(view.dom);
+  view.focus();
+  let copied = "";
+  const copy = new Event("copy", { bubbles: true, cancelable: true });
+  Object.defineProperty(copy, "clipboardData", {
+    value: {
+      clearData: () => {},
+      setData: (_type: string, value: string) => {
+        copied = value;
+      },
+    },
+  });
+  view.contentDOM.dispatchEvent(copy);
+  expect(copied).toBe("one");
+  // Two carets on the second line: a per-cursor paste would insert twice.
+  view.dispatch({
+    selection: EditorSelection.create([EditorSelection.cursor(5), EditorSelection.cursor(6)]),
+  });
+  firePasteAt(view.contentDOM, { text: copied });
+  expect(docOf(mounted)).toBe("one\none\ntwo");
 });
