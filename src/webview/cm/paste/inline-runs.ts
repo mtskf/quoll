@@ -306,6 +306,28 @@ function startsWithBracket(u: Unit): boolean {
   return u.kind === "link" || (u.kind === "url" && u.markdown.startsWith("["));
 }
 
+/** U+2060 WORD JOINER as a reference: keeps two delimiter runs apart, invisibly. */
+const SEPARATOR = "&#8288;";
+
+/** `source`, the rendering of `u`, changed where its last character would alter how
+ *  `next` reads when written right after it:
+ *  - a literal `!` before a link would make it an image;
+ *  - a backtick before a code span would join its fence, and the editor's parser opens
+ *    no code span after a backtick, even an escaped one. Between two code spans only
+ *    a separator can go; a backtick of the text is written as a reference instead. */
+function separateFromNext(source: string, u: Unit, next: Unit): string {
+  if (startsWithBracket(next) && source.endsWith("!")) {
+    return `${source.slice(0, -1)}\\!`;
+  }
+  if (next.kind === "code" && u.kind === "code") {
+    return `${source}${SEPARATOR}`;
+  }
+  if (next.kind === "code" && source.endsWith("\\`")) {
+    return `${source.slice(0, -2)}&#96;`;
+  }
+  return source;
+}
+
 const MARKER: Record<number, string> = { [BOLD]: "**", [ITALIC]: "*", [BOLD | ITALIC]: "***" };
 
 /** One maximal run of consecutive emitted `*` delimiters, all emitted at ONE unit
@@ -354,17 +376,14 @@ function emit(
     }
     if (open) {
       if (close) {
-        out += "&#8288;";
+        out += SEPARATOR;
       }
       marker(target, i, true);
       active = target;
     }
     const source = render(u, opts);
-    // A literal exclamation immediately before a link would make it an image. Checked
-    // on the short source: reading the end of `out` once per link is quadratic.
-    const makesImage =
-      source.endsWith("!") && styles[i + 1] === target && startsWithBracket(units[i + 1]);
-    out += makesImage ? `${source.slice(0, -1)}\\!` : source;
+    // Checked on the short source: reading the end of `out` once per unit is quadratic.
+    out += styles[i + 1] === target ? separateFromNext(source, u, units[i + 1]) : source;
   });
   if (active) {
     marker(active, units.length, false);
