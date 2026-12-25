@@ -5,6 +5,10 @@
 // hands such a tab to `returnToQuollTab`, which brings the Quoll tab forward and
 // closes the text tab.
 //
+// A return never outlives the user's interest in the text tab: it ends when the
+// tab is not (or no longer) in front, when either tab goes, and when Quoll itself
+// opens the file as text (the switch, the mention reveal), which cancels it.
+//
 // The Tabs API does not say who opened a tab. What is told apart, and how:
 //   - Text that Quoll opens itself: marked (own-text-opens.ts).
 //   - Text in another group, or no Quoll tab in the group: read off the tab.
@@ -35,14 +39,21 @@ import {
 } from "vscode";
 import { revealWith } from "./open-with.js";
 
-/** Files whose Quoll tab is being brought back, by `Uri.toString()`. */
-const returning = new Set<string>();
+/** The running return of each file, by `Uri.toString()`. */
+const returning = new Map<string, AbortController>();
 
 /** True while the text editor showing `uriKey` is about to give way to its Quoll
  *  tab. The caret handoff then leaves that editor alone: its position is a
  *  leftover of the last text session, not a place the user went to. */
 export function isReturningToQuoll(uriKey: string): boolean {
   return returning.has(uriKey);
+}
+
+/** End the running return of `uriKey`, if any, without touching its tabs. The mark
+ *  is gone at once, before the events of whatever the caller does next. */
+export function cancelReturnToQuoll(uriKey: string): void {
+  returning.get(uriKey)?.abort();
+  returning.delete(uriKey);
 }
 
 /** Whether a selection event of an editor that is giving way to Quoll carries a
@@ -89,22 +100,26 @@ export function shouldReturnToQuoll(textTab: Tab, uriKey: string, quollViewType:
 }
 
 /** Settle once the text editor for `uriKey` shows in `column` (VS Code applies a
- *  requested line right then; leaving earlier would drop it), or once one of the
- *  two tabs is gone. Driven by events only. */
+ *  requested line right then; leaving earlier would drop it), or once there is
+ *  nothing to wait for: the text tab is not in front of its group, one of the two
+ *  tabs is gone, or `signal` aborts. Driven by events only. */
 function textEditorShown(
   uriKey: string,
   column: TabGroup["viewColumn"],
-  quollViewType: string
+  quollViewType: string,
+  signal: AbortSignal
 ): Promise<void> {
   return new Promise((resolve) => {
     const check = (): void => {
       const shown = window.visibleTextEditors.some(
         (e) => e.viewColumn === column && e.document.uri.toString() === uriKey
       );
-      if (shown || textTabBesideQuoll(uriKey, column, quollViewType) === undefined) {
+      const inFront = textTabBesideQuoll(uriKey, column, quollViewType)?.isActive === true;
+      if (shown || !inFront || signal.aborted) {
         for (const sub of subs) {
           sub.dispose();
         }
+        signal.removeEventListener("abort", check);
         resolve();
       }
     };
@@ -112,6 +127,7 @@ function textEditorShown(
       window.onDidChangeVisibleTextEditors(check),
       window.tabGroups.onDidChangeTabs(check),
     ];
+    signal.addEventListener("abort", check);
     check();
   });
 }
@@ -127,7 +143,10 @@ export interface ReturnDeps {
     column: TabGroup["viewColumn"],
     preserveFocus: boolean
   ) => Thenable<unknown>;
-  closeTextTab: (textTab: Tab) => Thenable<unknown>;
+  /** False when the close was cancelled. */
+  closeTextTab: (textTab: Tab) => Thenable<boolean>;
+  /** Whether a single click opens a preview tab (`workbench.editor.enablePreview`). */
+  previewsEnabled: () => boolean;
 }
 
 const REAL_RETURN_DEPS: ReturnDeps = {
@@ -138,13 +157,16 @@ const REAL_RETURN_DEPS: ReturnDeps = {
   // second click of a double click has just activated it again, the focus belongs
   // in the editor.
   closeTextTab: (textTab) => window.tabGroups.close(textTab),
+  previewsEnabled: () =>
+    workspace.getConfiguration("workbench.editor").get<boolean>("enablePreview", true),
 };
 
-/** Bring the Quoll tab in `textTab`'s group forward, then close `textTab`. Never
- *  saves, and leaves both tabs open when the file has unsaved changes or a step
- *  fails. Never throws: like the restore, it was not asked for by a command, so a
- *  failure is only logged. Marks the file (`isReturningToQuoll`) from the call
- *  until it settles. */
+/** Bring the Quoll tab in `textTab`'s group forward, then close `textTab`. A text
+ *  tab that is not in front (opened in the background, or left by the user) is
+ *  only closed: the view stays where it is. Never saves, and leaves both tabs open
+ *  when the file has unsaved changes or a step fails. Never throws: like the
+ *  restore, it was not asked for by a command, so a failure is only logged. Marks
+ *  the file (`isReturningToQuoll`) until it settles or is cancelled. */
 export async function returnToQuollTab(
   uri: Uri,
   textTab: Tab,
@@ -153,39 +175,60 @@ export async function returnToQuollTab(
 ): Promise<void> {
   const uriKey = uri.toString();
   const column = textTab.group.viewColumn;
-  returning.add(uriKey);
+  const cancel = new AbortController();
+  returning.set(uriKey, cancel);
+  // Looked up again after every wait: tab objects do not survive a tab change.
+  // None once cancelled: the text tab is not this return's to handle any more.
+  const liveTextTab = (): Tab | undefined =>
+    cancel.signal.aborted ? undefined : textTabBesideQuoll(uriKey, column, quollViewType);
+  const isActiveGroup = (): boolean => window.tabGroups.activeTabGroup.viewColumn === column;
   try {
-    await Promise.all([deps.mainThreadRoundTrip(), textEditorShown(uriKey, column, quollViewType)]);
+    // First the round trip: only after it does the model show whether the new tab
+    // came to the front and whether VS Code keeps the Quoll tab.
+    await deps.mainThreadRoundTrip();
+    await textEditorShown(uriKey, column, quollViewType, cancel.signal);
     const doc = await deps.openDoc(uri);
-    const live = textTabBesideQuoll(uriKey, column, quollViewType);
+    let live = liveTextTab();
     if (live === undefined || doc.isDirty) {
       return;
     }
-    // The API does not say where the focus is. A preview tab comes from a single
-    // click, which leaves the focus in its list (Explorer, search results), so it
-    // stays there; any other open puts it in the editor.
-    const keepFocus = live.isPreview;
-    // Not active any more: the user has moved on to another tab, so only the
-    // extra tab goes and the view stays where it is.
-    const bringForward = live.isActive;
-    if (bringForward) {
-      await deps.revealQuoll(uri, quollViewType, column, keepFocus);
-    }
-    // Look both up again: the reveal took time, and tab objects do not survive a
-    // tab change.
-    const textTabNow = textTabBesideQuoll(uriKey, column, quollViewType);
-    if (textTabNow !== undefined && !doc.isDirty) {
-      const pinnedMeanwhile = bringForward && keepFocus && !textTabNow.isPreview;
-      await deps.closeTextTab(textTabNow);
-      // The second click of a double click came during the reveal and moved the
-      // focus into the text editor, which is gone now.
-      if (pinnedMeanwhile) {
-        await deps.revealQuoll(uri, quollViewType, column, false);
+    const wasInFront = live.isActive;
+    const wasPreview = live.isPreview;
+    if (wasInFront) {
+      // The API does not say where the focus is. A single click leaves it in its
+      // list (Explorer, search results) and opens a preview tab, or a pinned one
+      // when previews are off. Take the focus only when it must be in the editor.
+      const inEditor = !wasPreview && deps.previewsEnabled() && isActiveGroup();
+      await deps.revealQuoll(uri, quollViewType, column, !inEditor);
+      live = liveTextTab();
+      if (live === undefined || doc.isDirty) {
+        return;
       }
+    }
+    const pinnedMeanwhile = wasInFront && wasPreview && !live.isPreview;
+    if (!(await deps.closeTextTab(live))) {
+      console.error("[quoll] closing the extra text tab was cancelled", { uri: uriKey });
+      return;
+    }
+    // The second click of a double click came during the reveal and moved the focus
+    // into the text editor, which is gone now. Take it, unless the user (or a text
+    // open by Quoll) has moved on since.
+    const front = window.tabGroups.activeTabGroup.activeTab;
+    if (
+      pinnedMeanwhile &&
+      !cancel.signal.aborted &&
+      isActiveGroup() &&
+      front !== undefined &&
+      isQuollTab(front, uriKey, quollViewType)
+    ) {
+      await deps.revealQuoll(uri, quollViewType, column, false);
     }
   } catch (err) {
     console.error("[quoll] returning to the open Quoll tab failed", { uri: uriKey, err });
   } finally {
-    returning.delete(uriKey);
+    // A cancelled return may outlive its mark; do not take a newer return's.
+    if (returning.get(uriKey) === cancel) {
+      returning.delete(uriKey);
+    }
   }
 }

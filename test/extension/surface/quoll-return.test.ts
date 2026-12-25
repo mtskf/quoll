@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import type { Tab, TextDocument, Uri } from "vscode";
 import { TabInputCustom, TabInputText } from "vscode";
 import { openOwnText } from "../../../src/extension/surface/own-text-opens.js";
@@ -53,6 +53,16 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 const groupOf = (tab: FakeTab): FakeGroup | undefined =>
   groups.find((g) => g.viewColumn === tab.group.viewColumn);
 
+/** Move the user to `column`, as clicking into another editor group does. */
+function activateGroup(column: number): void {
+  window.tabGroups.activeTabGroup = {
+    viewColumn: column,
+    get activeTab(): unknown {
+      return groups.find((g) => g.viewColumn === column)?.tabs.find((t) => t.isActive);
+    },
+  } as typeof window.tabGroups.activeTabGroup;
+}
+
 function activate(tab: FakeTab): void {
   for (const t of groupOf(tab)?.tabs ?? []) {
     t.isActive = t === tab;
@@ -96,6 +106,13 @@ function openText(column = 1, opts: OpenOptions = {}): FakeTab {
   return tab;
 }
 
+/** VS Code's one step for a file it opens in the background. */
+function openTextInBackground(): FakeTab {
+  const tab = addTab(1, new TabInputText(uri), { pinned: true });
+  fireTabs({ opened: [tab] });
+  return tab;
+}
+
 /** VS Code's step 2: the text editor shows. */
 function showText(column = 1): void {
   window.visibleTextEditors = [{ viewColumn: column, document: { uri } }];
@@ -117,6 +134,9 @@ describe("opening a file that already has a Quoll tab", () => {
   let doc: { isDirty: boolean };
   let roundTrip: () => void;
   let deps: ReturnDeps;
+  let previewsEnabled: boolean;
+  let closes: boolean;
+  let err: MockInstance<typeof console.error>;
   let sub: { dispose(): void };
   let quoll: FakeTab;
   /** The tab VS Code goes to when the active text tab closes. */
@@ -129,6 +149,9 @@ describe("opening a file that already has a Quoll tab", () => {
     groups.length = 0;
     window.visibleTextEditors = [];
     calls = [];
+    previewsEnabled = true;
+    closes = true;
+    err = vi.spyOn(console, "error").mockImplementation(() => {});
     doc = { isDirty: false };
     let settle = (): void => {};
     const settled = new Promise<void>((resolve) => {
@@ -147,8 +170,12 @@ describe("opening a file that already has a Quoll tab", () => {
       },
       closeTextTab: async (tab: Tab) => {
         calls.push(tab.input instanceof TabInputText ? "close text" : "close other");
-        closeTab(tab as unknown as FakeTab, next);
+        if (closes) {
+          closeTab(tab as unknown as FakeTab, next);
+        }
+        return closes;
       },
+      previewsEnabled: () => previewsEnabled,
     };
     const restore: RestoreDeps = {
       openDoc: async () => doc as TextDocument,
@@ -167,6 +194,7 @@ describe("opening a file that already has a Quoll tab", () => {
     sub = registerSurfaceRestoreWatcher(QUOLL, restore, deps);
     quoll = showTab(1, new TabInputCustom(uri, QUOLL));
     next = quoll;
+    activateGroup(1);
   });
 
   afterEach(async () => {
@@ -181,6 +209,8 @@ describe("opening a file that already has a Quoll tab", () => {
     resetStubEditorListeners();
     __clearSurfaceMemoryForTest();
     window.visibleTextEditors = [];
+    window.tabGroups.activeTabGroup = { activeTab: undefined };
+    err.mockRestore();
   });
 
   /** The end state every return must reach: no text tab, and Quoll shows. */
@@ -357,29 +387,183 @@ describe("opening a file that already has a Quoll tab", () => {
   });
 
   it("keeps the text tab when bringing Quoll forward fails, and works the next time", async () => {
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const reveal = deps.revealQuoll;
-      deps.revealQuoll = async () => {
-        throw new Error("no");
-      };
+    const reveal = deps.revealQuoll;
+    deps.revealQuoll = async () => {
+      throw new Error("no");
+    };
+    const other = showTab(1, {});
+    next = other;
+    const text = openText();
+    showText();
+    roundTrip();
+    await flush();
+    expect(calls).toEqual([]);
+    expect(groups[0]?.tabs).toContain(text);
+    expect(err).toHaveBeenCalledTimes(1);
+    closeTab(text, other);
+    deps.revealQuoll = reveal;
+    openText();
+    await flush();
+    expectOnlyQuoll();
+  });
+
+  it("logs a cancelled close and stops there", async () => {
+    closes = false;
+    const text = openText();
+    const reveal = deps.revealQuoll;
+    deps.revealQuoll = async (...args) => {
+      text.isPreview = false;
+      await reveal(...args);
+    };
+    showText();
+    roundTrip();
+    await flush();
+    expect(calls).toEqual([`reveal ${A} ${QUOLL} @1 keep focus`, "close text"]);
+    expect(groups[0]?.tabs).toContain(text);
+    expect(err).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the return always ends", () => {
+    it("closes a text tab opened in the background and leaves the view alone", async () => {
+      // Several files dropped or opened together: all but one open like this.
       const other = showTab(1, {});
-      next = other;
+      openTextInBackground();
+      roundTrip();
+      await flush();
+      expect(calls).toEqual(["close text"]);
+      expect(other.isActive).toBe(true);
+      expect(isReturningToQuoll(A)).toBe(false);
+    });
+
+    it.each([
+      ["before the round trip", false],
+      ["while it waits for the text editor", true],
+    ])("closes a text tab the user left %s, though it never showed", async (_label, waiting) => {
+      openText(1, { pinned: true });
+      if (waiting) {
+        roundTrip();
+        await flush();
+        expect(calls).toEqual([]);
+      }
+      const other = showTab(1, {});
+      fireTabs({ opened: [other] });
+      roundTrip();
+      await flush();
+      expect(calls).toEqual(["close text"]);
+      expect(other.isActive).toBe(true);
+      expect(isReturningToQuoll(A)).toBe(false);
+    });
+  });
+
+  describe("a text open by Quoll itself (the switch, the mention reveal) ends the return", () => {
+    it("before it opens anything, so the caret handoff treats it as any other", async () => {
       const text = openText();
-      showText();
+      roundTrip();
+      await flush();
+      expect(isReturningToQuoll(A)).toBe(true);
+      let marked: boolean | undefined;
+      await openOwnText(A, async () => {
+        marked = isReturningToQuoll(A);
+        showText();
+        await flush();
+      });
+      await flush();
+      expect(marked).toBe(false);
+      expect(calls).toEqual([]);
+      expect(groups[0]?.tabs).toEqual([quoll, text]);
+    });
+
+    it("on a tab that is still in the background", async () => {
+      const text = openTextInBackground();
+      await openOwnText(A, async () => {
+        activate(text);
+        fireTabs({});
+        showText();
+      });
       roundTrip();
       await flush();
       expect(calls).toEqual([]);
-      expect(groups[0]?.tabs).toContain(text);
-      expect(err).toHaveBeenCalledTimes(1);
-      closeTab(text, other);
-      deps.revealQuoll = reveal;
+      expect(text.isActive).toBe(true);
+    });
+
+    it("during the reveal: the text tab is not closed", async () => {
+      const text = openText();
+      const reveal = deps.revealQuoll;
+      deps.revealQuoll = async (...args) => {
+        await reveal(...args);
+        await openOwnText(A, async () => activate(text));
+      };
+      showText();
+      roundTrip();
+      await flush();
+      expect(calls).toEqual([`reveal ${A} ${QUOLL} @1 keep focus`]);
+      expect(groups[0]?.tabs).toEqual([quoll, text]);
+    });
+
+    it("only for that file, and only the return that was running", async () => {
       openText();
+      await openOwnText("file:///b.md", async () => {});
+      expect(isReturningToQuoll(A)).toBe(true);
+      await openOwnText(A, async () => {});
+      roundTrip();
+      await flush();
+      expect(calls).toEqual([]);
+      const text = groups[0]?.tabs.find((t) => t.input instanceof TabInputText);
+      closeTab(text as FakeTab, quoll);
+      openText();
+      showText();
       await flush();
       expectOnlyQuoll();
-    } finally {
-      err.mockRestore();
-    }
+    });
+  });
+
+  describe("focus", () => {
+    it("stays in another editor group the user has moved to", async () => {
+      showTab(2, {});
+      openText(1, { pinned: true });
+      showText();
+      activateGroup(2);
+      roundTrip();
+      await flush();
+      expect(calls).toEqual([`reveal ${A} ${QUOLL} @1 keep focus`, "close text"]);
+      expectOnlyQuoll();
+    });
+
+    it.each([
+      ["another group", () => activateGroup(2)],
+      ["another tab", () => void showTab(1, {})],
+    ])(
+      "is not taken after a double click when the user moved to %s meanwhile",
+      async (_l, move) => {
+        showTab(2, {});
+        const text = openText();
+        const reveal = deps.revealQuoll;
+        deps.revealQuoll = async (...args) => {
+          text.isPreview = false;
+          await reveal(...args);
+        };
+        const close = deps.closeTextTab;
+        deps.closeTextTab = async (tab) => {
+          const closed = await close(tab);
+          move();
+          return closed;
+        };
+        showText();
+        roundTrip();
+        await flush();
+        expect(calls).toEqual([`reveal ${A} ${QUOLL} @1 keep focus`, "close text"]);
+      }
+    );
+
+    it("stays where it is when previews are off: a single click opens a pinned tab too", async () => {
+      previewsEnabled = false;
+      openText(1, { pinned: true });
+      showText();
+      roundTrip();
+      await flush();
+      expect(calls).toEqual([`reveal ${A} ${QUOLL} @1 keep focus`, "close text"]);
+      expectOnlyQuoll();
+    });
   });
 });
 

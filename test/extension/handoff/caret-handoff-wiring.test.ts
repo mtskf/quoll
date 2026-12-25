@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCaretHandoffWiring } from "../../../src/extension/handoff/caret-handoff-wiring.js";
+import {
+  createRevealCaretSuppression,
+  type RevealCaretSuppression,
+} from "../../../src/extension/handoff/reveal-caret-suppression.js";
 import type { StatusBarSlot, StatusBarSlots } from "../../../src/extension/status-bar.js";
+import { openOwnText } from "../../../src/extension/surface/own-text-opens.js";
+import {
+  isReturningToQuoll,
+  returnToQuollTab,
+} from "../../../src/extension/surface/quoll-return.js";
 // Relative import (NOT the "vscode" alias) so the symbol type-checks; vite
 // resolves both to the same test/extension/vscode-stub.ts module instance, so
 // the listener the wiring registers via its "vscode" import is the one
@@ -444,6 +453,8 @@ describe("caret-handoff wiring: active edge handoff vs plain reveal", () => {
 describe("caret-handoff wiring: a text editor that is giving way to Quoll", () => {
   const COMMAND = 3;
   let returning: boolean;
+  let isReturning: () => boolean;
+  let suppression: RevealCaretSuppression;
   let activeEditor: unknown;
   let viewStateListener: ((e: unknown) => void) | null;
   let wiring: ReturnType<typeof createCaretHandoffWiring>;
@@ -469,6 +480,8 @@ describe("caret-handoff wiring: a text editor that is giving way to Quoll", () =
   beforeEach(() => {
     resetStubEditorListeners();
     returning = true;
+    isReturning = () => returning;
+    suppression = createRevealCaretSuppression();
     activeEditor = textEditor;
     applied = [];
     writes = [];
@@ -490,8 +503,8 @@ describe("caret-handoff wiring: a text editor that is giving way to Quoll", () =
         applied.push(caret);
       },
       dispatchViewStateVisible: () => undefined,
-      consumeRevealCaretSuppression: () => false,
-      isReturningToQuoll: () => returning,
+      consumeRevealCaretSuppression: () => suppression.consume(),
+      isReturningToQuoll: () => isReturning(),
     });
     wiring.reportCaret({ line: 1, character: 2, selectedChars: 3 });
   });
@@ -526,6 +539,35 @@ describe("caret-handoff wiring: a text editor that is giving way to Quoll", () =
     setActive(true);
     expect(writes).toEqual([]);
     expect(applied).toEqual([{ line: 2, character: 0 }]);
+  });
+
+  // The mention reveal arms a one-shot latch and then activates the text editor.
+  // A return that is still running must not swallow that activation: the latch
+  // would stay armed and cost the next switch its caret.
+  it("spends the reveal's caret suppression when the reveal ends a running return", async () => {
+    const uri = { toString: () => DOC_URI } as never;
+    const tab = { group: { viewColumn: 1 } } as never;
+    let settle = (): void => {};
+    const running = returnToQuollTab(uri, tab, "quoll.editMarkdown", {
+      mainThreadRoundTrip: () =>
+        new Promise<void>((resolve) => {
+          settle = resolve;
+        }),
+      openDoc: async () => ({ isDirty: false }) as never,
+      revealQuoll: async () => undefined,
+      closeTextTab: async () => true,
+      previewsEnabled: () => true,
+    });
+    isReturning = () => isReturningToQuoll(DOC_URI);
+    expect(isReturning()).toBe(true);
+    suppression.arm();
+    await openOwnText(DOC_URI, async () => fireActiveTextEditor(textEditor));
+    expect(writes).toEqual([]);
+    expect(suppression.consume()).toBe(false);
+    fireActiveTextEditor(textEditor);
+    expect(writes).toHaveLength(1);
+    settle();
+    await running;
   });
 
   it("hands off as usual when the editor stays (control)", () => {

@@ -252,4 +252,43 @@ describe("remember last editor surface (session-only)", function () {
     assert.ok(doc.isDirty && doc.getText().startsWith("EDIT "), "unsaved edit untouched");
     await doc.save(); // so the cleanup's close raises no save prompt
   });
+
+  // Several files dropped or opened together: all but one open like this.
+  const openInBackground = (uri: vscode.Uri): Thenable<unknown> =>
+    vscode.commands.executeCommand("vscode.open", uri, { background: true, preview: false });
+
+  it("a text tab opened in the background closes and the Quoll tab stays in front", async () => {
+    const uri = tempMd("reopen-background.md");
+    await openInQuoll(uri);
+    let opened = false;
+    const sub = vscode.window.tabGroups.onDidChangeTabs((e) => {
+      opened ||= e.opened.some((t) => textTab(uri)(t) && !t.isActive);
+    });
+    try {
+      await openInBackground(uri);
+      await waitFor(() => opened && !allTabs().some(textTab(uri)));
+    } finally {
+      sub.dispose();
+    }
+    assert.ok(opened, "precondition: the text tab opened in the background");
+    assert.deepStrictEqual(tabKinds(uri), ["quoll@1"]);
+    assert.ok(allTabs().find(customTab(uri))?.isActive, "the Quoll tab shows");
+  });
+
+  it("switching to text while a background text tab is being closed still ends in text", async () => {
+    const uri = tempMd("reopen-background-switch.md");
+    await openInQuoll(uri);
+    const panel = (await getHarness()).activePanel;
+    assert.ok(panel);
+    const sub = vscode.window.tabGroups.onDidChangeTabs((e) => {
+      if (e.opened.some(textTab(uri))) {
+        sub.dispose();
+        panel.simulateInbound({ protocol: PROTOCOL_VERSION, type: "switch-to-text" });
+      }
+    });
+    await openInBackground(uri);
+    await waitFor(() => !allTabs().some(customTab(uri)));
+    await tick(600); // give any (erroneous) return time to fire
+    assert.deepStrictEqual(tabKinds(uri), ["text@1"]);
+  });
 });
