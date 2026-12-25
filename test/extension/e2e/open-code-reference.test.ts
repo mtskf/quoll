@@ -6,6 +6,7 @@ import {
   getHarness,
   isDocumentEvent,
   openFixtureWithQuoll,
+  pollUntil,
   tick,
 } from "./harness";
 
@@ -103,21 +104,32 @@ describe("open-code-reference", function () {
     assert.strictEqual(opened, 0, "expected a missing target to never be opened");
   });
 
-  // Another open of a file that has a Quoll tab goes back to that tab. This one
+  // Any other open of a file that has a Quoll tab goes back to that tab. This one
   // is Quoll's own and asks for the text editor, so it must stay.
-  it("keeps the text tab when the file also has a Quoll tab", async () => {
+  it("keeps the text tab when the target also has a Quoll tab", async () => {
+    const target = await openFixtureWithQuoll("sample.md");
     const harness = await seed();
-    const panel = harness.activePanel;
-    assert.ok(panel);
-    panel.simulateInbound({
+    await pollUntil(
+      () => harness.activePanel?.document.uri.path.endsWith("/code-ref-source.md") === true,
+      "the source panel is active"
+    );
+    harness.activePanel?.simulateInbound({
       protocol: PROTOCOL_VERSION,
       type: "open-code-reference",
-      path: "code-ref-source.md",
+      path: "sample.md",
       line: 1,
     });
-    await tick(1000); // give any (erroneous) return time to fire
+    await tick(1500); // give any (erroneous) return time to fire
 
-    const editor = vscode.window.activeTextEditor;
-    assert.strictEqual(editor?.document.uri.toString(), panel.document.uri.toString());
+    const { tabs } = vscode.window.tabGroups.activeTabGroup;
+    const isTarget = (t: vscode.Tab): boolean =>
+      (t.input as { uri?: vscode.Uri } | undefined)?.uri?.toString() === target.toString();
+    assert.deepStrictEqual(
+      tabs.filter(isTarget).map((t) => [t.input instanceof vscode.TabInputText, t.isActive]),
+      [
+        [false, false],
+        [true, true],
+      ]
+    );
   });
 });
