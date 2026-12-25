@@ -302,3 +302,121 @@ it("does not dim Markdown marks inside the current match", async () => {
     expect(f.win.getComputedStyle(el).opacity, el.outerHTML).toBe("1");
   }
 });
+
+for (const near of ["#6e7b44", "#687597", "#8454f6"]) {
+  // The luminance where black and white read equally well; the last two are the
+  // 8-bit colours nearest to it.
+  it(`picks plain black or white next to the turning point (${near})`, async () => {
+    const tokens = { background: near, foreground: "#ffffff", findMatchBackground: near };
+    const f = await mount(tokens);
+    await find(f, "fox");
+    const { fill, edge } = look(f, current(f), tokens);
+    for (const ink of [paint(f.win.getComputedStyle(current(f)).color), edge]) {
+      expect([0, 255]).toContain(ink[0]);
+      expect(ink).toEqual([ink[0], ink[0], ink[0], 255]);
+      expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}
+
+it("clears the code and ==highlight== fills inside every match", async () => {
+  const f = await mount(DARK_2026);
+  const fills = () =>
+    [...f.win.document.querySelectorAll(".cm-line *")].filter((el) => {
+      const style = f.win.getComputedStyle(el);
+      return paint(style.backgroundColor)[3] > 0 && style.boxShadow !== "none";
+    });
+  await f.select(0);
+  expect(fills().map((el) => el.textContent)).toEqual(["fox", "fox"]);
+  await find(f, "fox");
+  for (let nth = 0; nth < 6; nth++) {
+    await goTo(f, "fox", nth);
+    const inside = [...f.win.document.querySelectorAll(".cm-searchMatch *")];
+    expect(inside.length).toBeGreaterThanOrEqual(4);
+    for (const el of inside) {
+      const style = f.win.getComputedStyle(el);
+      expect(paint(style.backgroundColor)[3], el.outerHTML).toBe(0);
+      expect(style.boxShadow, el.outerHTML).toBe("none");
+    }
+  }
+});
+
+const WIDGET_DOC = `start
+
+- item
+  - [x] nested task
+
+1. [x] ordered task
+
+an entity &#169; here
+
+\`\`\`ts
+let a = 1
+\`\`\`
+
+---
+
+stop
+
+last
+`;
+for (const selected of [false, true]) {
+  it(`leaves widgets and hidden markers inside a match alone (current: ${selected})`, async () => {
+    const f = await mount(
+      {
+        ...DARK_2026,
+        findMatchForeground: "#ffff00",
+        findMatchHighlightForeground: "#00ffff",
+      },
+      WIDGET_DOC
+    );
+    f.frame.style.height = "700px";
+    // The code block controls take their colour from this one.
+    f.win.document.documentElement.style.setProperty("--vscode-foreground", "#cccccc");
+    const end = WIDGET_DOC.indexOf("stop") + 4;
+    const place = async () => {
+      f.view.dispatch({ selection: selected ? { anchor: 0, head: end } : { anchor: end + 3 } });
+      await frames(f);
+    };
+    // Own look only: a widget without a text colour takes the match's, like text.
+    const looks = () =>
+      [
+        ...f.win.document.querySelectorAll(
+          ".cm-line [contenteditable=false], .cm-line [contenteditable=false] *, .quoll-bullet-marker"
+        ),
+      ]
+        .filter((el) => el.checkVisibility())
+        .map((el) => {
+          const style = f.win.getComputedStyle(el);
+          return [
+            el.getAttribute("class"),
+            style.backgroundColor,
+            style.boxShadow,
+            style.opacity,
+            el.matches("button, select, .quoll-bullet-marker") && style.webkitTextFillColor,
+          ];
+        });
+    await place();
+    const before = looks();
+    const names = before.map(([name]) => name).join(" ");
+    for (const name of selected
+      ? ["quoll-copy-button"]
+      : [
+          "quoll-task-checkbox",
+          "quoll-thematic-break",
+          "quoll-bullet-marker",
+          "quoll-copy-button",
+        ]) {
+      expect(names).toContain(name);
+    }
+    await find(f, "start");
+    one(f, '[aria-label="Use regular expression"]').click();
+    const input = one(f, '.quoll-find-widget [aria-label="Find"]') as HTMLInputElement;
+    input.value = "start[\\s\\S]*stop";
+    input.dispatchEvent(new f.win.Event("input", { bubbles: true }));
+    await place();
+    expect(f.win.document.querySelectorAll(".cm-searchMatch-selected").length > 0).toBe(selected);
+    expect(one(f, ".cm-searchMatch .quoll-copy-button")).toBeTruthy();
+    expect(looks()).toEqual(before);
+  });
+}
