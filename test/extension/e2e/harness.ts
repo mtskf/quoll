@@ -74,14 +74,29 @@ export const untitledTextTabs = (): vscode.Tab[] =>
 
 /** Discard every untitled text tab without a save prompt (focus it, then the
  *  "Don't Save" close). A plain close of a dirty untitled document blocks on a
- *  modal the headless host cannot answer, so this runs BEFORE any close-all. */
-export async function discardUntitledTabs(): Promise<void> {
+ *  modal the headless host cannot answer, so this runs BEFORE any close-all.
+ *  `listTabs` is injectable so a test can feed a stale tab. */
+export async function discardUntitledTabs(
+  listTabs: () => readonly vscode.Tab[] = untitledTextTabs
+): Promise<void> {
+  let lastOpenError: unknown;
   for (let i = 0; i < 10; i++) {
-    const tab = untitledTextTabs()[0];
+    const tab = listTabs()[0];
     if (!tab) {
       return;
     }
-    const doc = await vscode.workspace.openTextDocument((tab.input as vscode.TabInputText).uri);
+    let doc: vscode.TextDocument;
+    try {
+      doc = await vscode.workspace.openTextDocument((tab.input as vscode.TabInputText).uri);
+    } catch (error) {
+      // A document saved to its associated path can leave its tab listed for a
+      // moment; reopening it then asks VS Code to create an untitled document
+      // over an existing file ("file already exists"). The next pass re-reads
+      // the tab list, by which time the stale tab is gone.
+      lastOpenError = error;
+      await tick(50);
+      continue;
+    }
     await vscode.window.showTextDocument(doc, {
       viewColumn: tab.group.viewColumn,
       preserveFocus: false,
@@ -89,8 +104,10 @@ export async function discardUntitledTabs(): Promise<void> {
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     await tick(50);
   }
-  if (untitledTextTabs().length > 0) {
-    throw new Error("discardUntitledTabs: untitled tabs still open after 10 attempts");
+  if (listTabs().length > 0) {
+    throw new Error("discardUntitledTabs: untitled tabs still open after 10 attempts", {
+      cause: lastOpenError,
+    });
   }
 }
 
