@@ -4,10 +4,7 @@
 import { sameTextIgnoringEol } from "../../shared/text-equality.js";
 
 export type EditVerdict =
-  | { kind: "accept" }
-  | { kind: "no-op" }
-  | { kind: "stale" }
-  | { kind: "readonly" };
+  { kind: "accept" } | { kind: "no-op" } | { kind: "stale" } | { kind: "readonly" };
 
 export type DecideEditInput = {
   baseIsCurrent: boolean;

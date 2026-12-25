@@ -20,8 +20,7 @@ export interface EditWithCandidate {
 }
 
 export type EditWithDecision =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export function canEditWith(
   document: EditWithCandidate,
