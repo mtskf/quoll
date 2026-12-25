@@ -103,7 +103,7 @@ describe("untitled-document-lifecycle", function () {
     const staleUri = vscode.Uri.file(file).with({ scheme: "untitled" });
     // Pin the premise: VS Code itself refuses to reopen an untitled doc over an
     // existing file, so the stale tab below cannot make this test pass vacuously.
-    await assert.rejects(vscode.workspace.openTextDocument(staleUri));
+    await assert.rejects(async () => vscode.workspace.openTextDocument(staleUri));
 
     const live = await vscode.workspace.openTextDocument({ language: "markdown", content: "x" });
     await vscode.window.showTextDocument(live);
@@ -116,6 +116,15 @@ describe("untitled-document-lifecycle", function () {
     let calls = 0;
     await discardUntitledTabs(() => (calls++ === 0 ? [staleTab] : untitledTextTabs()));
     assert.strictEqual(untitledTextTabs().length, 0, "untitled tabs left after cleanup");
+
+    // A tab that never goes away exhausts the attempts; the open error rides along as the cause.
+    await assert.rejects(
+      async () => discardUntitledTabs(() => [staleTab]),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes("still open after 10 attempts") &&
+        error.cause instanceof Error
+    );
   });
 
   it("a bare Untitled-N markdown doc never reaches Quoll, even with a *.md association", async () => {
