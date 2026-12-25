@@ -1511,6 +1511,12 @@ const searchPanelThemeSpec = {
     border: "1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground))",
   },
   ".quoll-find-field:focus-within [aria-invalid] ~ .quoll-find-error": { display: "block" },
+  // With the replace row open that would cover it. The error is then placed
+  // against the widget instead of the field: below it, where the notice goes.
+  // (No effect in the narrow layout below, where the error itself is static.)
+  ".quoll-find-replace-toggle[aria-expanded=true] ~ .quoll-find-row .quoll-find-field": {
+    position: "static",
+  },
   ".quoll-find-button": {
     flex: "none",
     display: "flex",
