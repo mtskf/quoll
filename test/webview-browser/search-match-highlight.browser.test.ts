@@ -3,7 +3,7 @@
 // are compared as painted, so a different way to write the same look passes.
 import type { EditorSelection } from "@codemirror/state";
 import { afterEach, expect, it } from "vitest";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { productionPasteFixture } from "./helpers/production-paste-fixture.js";
 
 let fixture: Awaited<ReturnType<typeof productionPasteFixture>> | null = null;
@@ -127,6 +127,13 @@ function paint(color: string, under?: Rgba): Rgba {
   }
   return [...ctx.getImageData(0, 0, 1, 1).data] as Rgba;
 }
+/** `color` without its alpha. */
+function solid(color: string): Rgba {
+  const probe = document.createElement("span");
+  probe.style.color = color;
+  const [r, g, b] = probe.style.color.match(/[\d.]+/g) ?? [];
+  return [Number(r), Number(g), Number(b), 255];
+}
 function luminance([r, g, b]: Rgba): number {
   const linear = [r, g, b].map((byte) => {
     const c = byte / 255;
@@ -146,6 +153,8 @@ function look(f: Fixture, el: Element, tokens: Tokens) {
     fill: paint(style.backgroundColor, under),
     edge: paint(style.outlineColor, under),
     width: style.outlineStyle === "none" ? 0 : Number.parseFloat(style.outlineWidth),
+    offset: style.outlineOffset,
+    radius: style.borderRadius,
   };
 }
 /** The elements that hold the text of `match`, itself included. */
@@ -161,8 +170,9 @@ it("sets the current match apart when the theme's two match backgrounds are near
   const now = look(f, current(f), DARK_2026);
   const rest = look(f, other(f), DARK_2026);
   expect(contrast(now.fill, rest.fill)).toBeGreaterThan(1.5);
-  expect(rest.width).toBeGreaterThan(0);
-  expect(now.width).toBeGreaterThan(rest.width);
+  // The thick edge lies outside the text, the thin one inside its box.
+  expect([now.width, now.offset, now.radius]).toEqual([2, "0px", "2px"]);
+  expect([rest.width, rest.offset, rest.radius]).toEqual([1, "-1px", "2px"]);
   expect(contrast(rest.edge, rest.fill)).toBeGreaterThan(1.5);
   expect(contrast(now.edge, now.under)).toBeGreaterThan(3);
 });
@@ -210,7 +220,16 @@ for (const [name, tokens] of Object.entries(BORDERLESS)) {
       await goTo(f, "fox", nth);
       const match = current(f);
       const { fill, edge, under, width } = look(f, match, tokens);
-      expect(width).toBeGreaterThan(0);
+      // The theme's own colours, made opaque but for the other matches' fill.
+      const {
+        findMatchBackground = "rgb(234 92 0 / 0.66)",
+        findMatchHighlightBackground = "rgb(234 92 0 / 0.33)",
+      } = tokens;
+      expect(fill).toEqual(solid(findMatchBackground));
+      const rest = look(f, other(f), tokens);
+      expect(rest.edge).toEqual(solid(findMatchHighlightBackground));
+      expect(rest.fill).toEqual(paint(findMatchHighlightBackground, under));
+      expect([width, rest.width]).toEqual([2, 1]);
       expect(contrast(edge, fill)).toBeGreaterThan(3);
       expect(contrast(edge, under)).toBeGreaterThan(3);
       const holders = textHolders(match);
@@ -230,23 +249,26 @@ it("paints the current match the same while the editor has focus", async () => {
   // Focused, the browser also draws its own selection over the same characters.
   const f = await mount(DARK_2026);
   await find(f, "fox");
-  await goTo(f, "fox", 3);
-  f.view.focus();
-  await frames(f);
-  expect(f.win.getSelection()?.toString()).toBe("fox");
-  const { fill } = look(f, current(f), DARK_2026);
-  const shot = await page.screenshot({ element: f.frame, base64: true, save: false });
-  const image = new Image();
-  image.src = `data:image/png;base64,${shot}`;
-  await image.decode();
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  const ctx = canvas.getContext("2d");
-  ctx?.drawImage(image, 0, 0);
-  const box = current(f).getBoundingClientRect();
-  const scale = image.width / f.frame.getBoundingClientRect().width;
-  // The corner of the box, clear of the glyphs.
-  const at = [(box.right - 2) * scale, (box.top + 2) * scale].map(Math.round);
-  expect([...(ctx?.getImageData(at[0], at[1], 1, 1).data ?? [])]).toEqual(fill);
+  // Plain text, and code, whose text is in an element of its own.
+  for (const nth of [0, 3]) {
+    await goTo(f, "fox", nth);
+    f.view.focus();
+    await frames(f);
+    expect(f.win.getSelection()?.toString()).toBe("fox");
+    const { fill } = look(f, current(f), DARK_2026);
+    const shot = await page.screenshot({ element: f.frame, base64: true, save: false });
+    const image = new Image();
+    image.src = `data:image/png;base64,${shot}`;
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const ctx = canvas.getContext("2d");
+    ctx?.drawImage(image, 0, 0);
+    const box = current(f).getBoundingClientRect();
+    const scale = image.width / f.frame.getBoundingClientRect().width;
+    // The corner of the box, clear of the glyphs.
+    const at = [(box.right - 2) * scale, (box.top + 2) * scale].map(Math.round);
+    expect([...(ctx?.getImageData(at[0], at[1], 1, 1).data ?? [])]).toEqual(fill);
+  }
 });
 
 it("does not move the text when matches appear", async () => {
@@ -521,5 +543,60 @@ it("colours matches in a paragraph above a lone dash", async () => {
       [0, 255, 255, 255],
       [0, 255, 255, 255],
     ]);
+  }
+});
+
+/** Search for "fox" and select every match with the widget's Alt+Enter. */
+async function selectAll(f: Fixture) {
+  await find(f, "fox");
+  press(f, one(f, '.quoll-find-widget [aria-label="Find"]'), {
+    key: "Enter",
+    keyCode: 13,
+    altKey: true,
+  });
+  f.view.focus();
+  f.win.dispatchEvent(new f.win.Event("focus"));
+  await frames(f);
+  const drawn = [...f.win.document.querySelectorAll(".quoll-secondary-selection")];
+  expect(drawn).toHaveLength(2);
+  expect(
+    drawn[0].closest(".quoll-tok-link") ?? drawn[0].querySelector(".quoll-tok-link")
+  ).toBeTruthy();
+  return drawn;
+}
+
+it("keeps the current colour above a lone dash when all matches are selected", async () => {
+  const f = await mount({ ...DARK_2026, ...THEME_TEXT }, NASCENT_DOC, "Linux x86_64");
+  await selectAll(f);
+  const matches = [...f.win.document.querySelectorAll(".cm-searchMatch-selected")];
+  expect(matches).toHaveLength(3);
+  for (const el of matches.flatMap(textHolders)) {
+    const style = f.win.getComputedStyle(el);
+    expect(paint(style.color), el.outerHTML).toEqual([255, 255, 0, 255]);
+    expect(style.backgroundImage).toBe("none");
+  }
+});
+
+async function emulateForcedColours(value: "active" | "none") {
+  // Vitest leaves the session type to the provider; this is Playwright's `send`.
+  const session = cdp() as unknown as { send(method: string, params: object): Promise<unknown> };
+  await session.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "forced-colors", value }],
+  });
+}
+
+it("leaves the drawn selections alone in forced colours, where the fill is gone", async () => {
+  await emulateForcedColours("active");
+  try {
+    const f = await mount({ ...DARK_2026, ...THEME_TEXT }, NASCENT_DOC);
+    const probe = f.win.document.body.appendChild(f.win.document.createElement("span"));
+    probe.style.cssText = "forced-color-adjust: none; color: HighlightText";
+    for (const el of await selectAll(f)) {
+      const style = f.win.getComputedStyle(el);
+      expect(style.backgroundImage).toContain("linear-gradient");
+      expect(style.color).toBe(f.win.getComputedStyle(probe).color);
+    }
+  } finally {
+    await emulateForcedColours("none");
   }
 });
