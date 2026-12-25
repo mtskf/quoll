@@ -7,8 +7,11 @@
 // Explorer has focus. No built-in key says what the active tab shows, so the
 // keybinding's `when` in package.json reads the key published here.
 //
-// The key exists only once the extension is active; `onLanguage:markdown` in
-// package.json activates it when a markdown document opens.
+// The key exists only once the extension is active; `onLanguage` in package.json
+// activates it when a document opens. It names no language id on purpose: VS Code
+// gives SKILL.md, *.prompt.md and other `.md` files languages of their own, so a
+// list of ids would miss some. The price is a small activation in windows that
+// open only other files.
 
 import { commands, TabInputText, window } from "vscode";
 

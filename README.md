@@ -109,7 +109,7 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 
 Shortcuts marked "no" are handled inside the editor, so they don't appear in Keyboard Shortcuts and can't be rebound. The rebindable ones are `quoll.format`, `quoll.pastePlain` and `quoll.toggleEditor`; if another app (such as a clipboard manager) takes `Cmd+Shift+V`, rebind `quoll.pastePlain`.
 
-The switch to Quoll works while a `.md` file in the Markdown language mode is showing in the text editor, even if you last clicked in the Explorer. It does nothing while you are typing in a terminal or an input field. VS Code gives some `.md` files, such as `SKILL.md`, a language of their own; open those with **Edit with Quoll**.
+The switch to Quoll works while a `.md` file is showing in the text editor, even if you last clicked in the Explorer. It does nothing while you are typing in a terminal or an input field.
 
 The Command Palette also has **Edit with Quoll**, **Quoll: Reopen in Text Editor** and **Quoll: Format Document**.
 
