@@ -18,7 +18,8 @@
 //   - reconcileOpen adopts a fresh text open with no Quoll sibling as "text".
 //   - When the last Quoll tab for a file closes and a text tab remains, the
 //     watcher records "text" (noteTextLeftOpen).
-// A text open beside a Quoll tab stays in place and records nothing.
+// A text open beside a Quoll tab records nothing. In the same group the watcher
+// goes back to the Quoll tab (quoll-return.ts) and never asks this module.
 
 export type EditorSurface = "quoll" | "text";
 
@@ -65,10 +66,12 @@ export function claimSurface(uriKey: string): SurfaceClaim {
  *  therefore always an intentional choice (native Open With, our swap) and must
  *  be adopted, never bounced. Only a default TEXT open can be a fresh reopen that
  *  should be upgraded back to a remembered Quoll surface — and only when no
- *  sibling Quoll tab already exists. A text tab with a Quoll sibling stays
- *  open without changing memory, including when a stale swap's text-open event
- *  arrives after a deliberate Quoll open. A remembered `"text"` keeps a fresh
- *  text open in the text editor. */
+ *  sibling Quoll tab already exists. A text tab with a Quoll sibling changes
+ *  neither memory nor tabs here: it is in another group, holds unsaved changes,
+ *  or was opened by Quoll itself (a swap, including one whose text-open event
+ *  arrives after a deliberate Quoll open). Every other text tab beside a Quoll
+ *  tab gave way to it before this is asked (quoll-return.ts). A remembered
+ *  `"text"` keeps a fresh text open in the text editor. */
 // Exported for tests.
 export function decideOpenReconcile(
   remembered: EditorSurface | undefined,

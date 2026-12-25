@@ -1,7 +1,9 @@
 // Enforcement half of session-only editor-surface memory (the store lives in
 // surface-memory.ts). A single window.tabGroups.onDidChangeTabs watcher reacts
 // to newly OPENED `.md` tabs and, when a default text open disagrees with a
-// remembered Quoll surface, reopens it in Quoll.
+// remembered Quoll surface, reopens it in Quoll. A text tab that appears beside
+// an open Quoll tab for the same file goes back to that tab instead, whatever is
+// remembered: quoll-return.ts says how those opens are told apart.
 //
 // Why the Tabs API (not onDidOpenTextDocument): Quoll is a CustomTextEditor, so
 // it opens the backing TextDocument too — onDidOpenTextDocument cannot tell the
@@ -15,9 +17,10 @@
 // Restore is ASYMMETRIC (upgrade-to-Quoll only). Quoll's custom-editor priority
 // is "option", so VS Code never opens Quoll by default — a Quoll tab opening is
 // always intentional and is adopted, never bounced. Only a default text open is
-// ever reopened, into a remembered Quoll surface (decideOpenReconcile). The
-// flash is inherent (no pre-open veto for custom editors); we react synchronously
-// in the opened handler to minimise the visible double-open.
+// ever reopened: into a remembered Quoll surface (decideOpenReconcile), or by
+// going back to the Quoll tab the file already has. The flash is inherent (no
+// pre-open veto for custom editors); we react synchronously in the opened handler
+// to minimise the visible double-open.
 //
 // Restore is PASSIVE (triggered by merely opening a file), which shapes three
 // deliberate choices:
@@ -47,6 +50,13 @@ import {
 import type { IsWritableFileSystem } from "../file-system.js";
 import { canEditWith } from "./can-edit-with.js";
 import { DEFAULT_TEXT_EDITOR_VIEW_TYPE, openWith } from "./open-with.js";
+import { isOwnTextOpen } from "./own-text-opens.js";
+import {
+  isReturningToQuoll,
+  type ReturnDeps,
+  returnToQuollTab,
+  shouldReturnToQuoll,
+} from "./quoll-return.js";
 import { type EditorSurface, noteTextLeftOpen, reconcileOpen } from "./surface-memory.js";
 import { closeSourceTabIfClean } from "./surface-swap.js";
 
@@ -186,18 +196,20 @@ export async function restoreSurface(
 
 /** Register the surface-restore watcher. For every newly OPENED `.md` tab, ask
  *  the in-memory store to reconcile: adopt the shown surface, or (asymmetric)
- *  upgrade a default text open into a remembered Quoll surface. For every
+ *  upgrade a default text open into a remembered Quoll surface. A text tab
+ *  beside an open Quoll tab goes back to that tab first (quoll-return.ts). For every
  *  CLOSED Quoll tab, remember "text" if it was the file's last Quoll tab and a
  *  text tab remains. A per-URI
  *  in-flight `Set` suppresses overlapping restores of the same URI
  *  (restoreSurface is fire-and-forget; several opened events for one URI can
  *  arrive close together). `quollViewType` is QuollEditorPanel.viewType (passed
  *  in so this module need not import the heavy panel module). Disposed on
- *  deactivate. `deps` is seamed for tests and forwarded verbatim to
- *  restoreSurface. */
+ *  deactivate. `deps` and `returnDeps` are seamed for tests and forwarded
+ *  verbatim to restoreSurface and returnToQuollTab. */
 export function registerSurfaceRestoreWatcher(
   quollViewType: string,
-  deps: RestoreDeps = REAL_RESTORE_DEPS
+  deps: RestoreDeps = REAL_RESTORE_DEPS,
+  returnDeps?: ReturnDeps
 ): Disposable {
   const restoring = new Set<string>();
   return window.tabGroups.onDidChangeTabs((e) => {
@@ -214,9 +226,21 @@ export function registerSurfaceRestoreWatcher(
       // start a second restore. It is a DUPLICATE TEXT open landing mid-restore,
       // and which harm it does depends on how far the restore has got: before
       // the Quoll tab exists it re-enters decideOpenReconcile's upgrade branch
-      // and starts a redundant second restore. Once the Quoll tab is live, a
-      // text open beside it is left in place and memory is not touched.
-      if (restoring.has(uriKey)) {
+      // and starts a redundant second restore; once the Quoll tab is live, it
+      // would start a return to it while the restore is still closing the first
+      // text tab. The same goes for a text open during a return.
+      if (restoring.has(uriKey) || isReturningToQuoll(uriKey)) {
+        continue;
+      }
+      // The file already has a Quoll tab in this group and neither Quoll nor the
+      // user's unsaved changes need the text tab: go back to the Quoll tab.
+      // Memory is not touched, the surface has not changed.
+      if (
+        surface === "text" &&
+        !isOwnTextOpen(uriKey) &&
+        shouldReturnToQuoll(tab, uriKey, quollViewType)
+      ) {
+        void returnToQuollTab(uri, tab, quollViewType, returnDeps);
         continue;
       }
       const hasSibling = hasSiblingInOtherSurface(
@@ -245,8 +269,9 @@ export function registerSurfaceRestoreWatcher(
     // A Quoll tab closed. If it was the last one for its file and a text tab
     // remains, the text editor is what the user kept: remember it. This is the
     // native route to a "text" memory: Reopen Editor With → Text Editor opens
-    // the text tab (beside the Quoll sibling, so nothing is recorded), then
-    // closes the Quoll tab, as two separate tab events. The closed tab is
+    // the text tab (beside the Quoll sibling, so nothing is recorded, and the
+    // return to Quoll stops when it sees the close), then closes the Quoll tab,
+    // as two separate tab events. The closed tab is
     // already gone from the live model when this fires.
     for (const tab of e.closed) {
       const closed = classifyOpenedTab(tab.input, quollViewType);

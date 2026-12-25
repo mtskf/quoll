@@ -3,6 +3,7 @@ import { registerFormatCommands } from "./commands/format-commands.js";
 import { registerPastePlainCommand } from "./commands/paste-plain-command.js";
 import { QuollEditorPanel } from "./session/quoll-editor-panel.js";
 import { registerMarkdownTextTabContext } from "./surface/markdown-text-tab.js";
+import { openOwnText } from "./surface/own-text-opens.js";
 import { showSafely } from "./surface/show-safely.js";
 import { __clearSurfaceMemoryForTest } from "./surface/surface-memory.js";
 import { registerSurfaceRestoreWatcher } from "./surface/surface-restore-watcher.js";
@@ -27,6 +28,8 @@ export async function activate(context: ExtensionContext) {
     // test-harness.js is a separate esbuild bundle, so it cannot import
     // surface-memory itself without cloning the map. Test mode only.
     harness.surfaceMemoryReset = __clearSurfaceMemoryForTest;
+    // Injected for the same reason: the watcher reads THIS bundle's marks.
+    harness.openOwnText = openOwnText;
   }
 
   context.subscriptions.push(QuollEditorPanel.register(context, harness));

@@ -81,6 +81,8 @@ import { toLintDiagnostics } from "../lint/lint-diagnostics.js";
 import { LintMirror } from "../lint/lint-mirror.js";
 import type { StatusBarSlots } from "../status-bar.js";
 import { DEFAULT_TEXT_EDITOR_VIEW_TYPE, openWith } from "../surface/open-with.js";
+import { openOwnText } from "../surface/own-text-opens.js";
+import { isReturningToQuoll } from "../surface/quoll-return.js";
 import {
   codeReferenceFileExistsWithinRoot,
   revealCodeReference,
@@ -610,6 +612,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       postCaretApply: (caret) => post(buildCaretApplyMessage(caret)),
       dispatchViewStateVisible,
       consumeRevealCaretSuppression: () => revealCaretSuppression.consume(),
+      isReturningToQuoll: () => isReturningToQuoll(document.uri.toString()),
     });
     disposables.push(caretWiring);
 
@@ -997,7 +1000,10 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
           runForwardSwitch({
             barrier: editSettledBarrier,
             claim: () => claimSurface(document.uri.toString()),
-            open: async () => await openWith(document.uri, DEFAULT_TEXT_EDITOR_VIEW_TYPE),
+            open: () =>
+              openOwnText(document.uri.toString(), () =>
+                openWith(document.uri, DEFAULT_TEXT_EDITOR_VIEW_TYPE)
+              ),
             restoreCaret: () => {
               const caret = caretWiring.getCaret();
               if (caret !== null) {

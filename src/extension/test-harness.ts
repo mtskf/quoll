@@ -247,6 +247,14 @@ export class TestHarness {
    *  until injected, so a unit test that constructs TestHarness directly is safe. */
   public surfaceMemoryReset: () => void = () => undefined;
 
+  /** own-text-opens.ts's `openOwnText`, INJECTED like `surfaceMemoryReset`. A
+   *  test that needs a text tab beside a Quoll tab in one group opens it through
+   *  this; any other such text tab goes back to the Quoll tab. */
+  public openOwnText: <T>(uriKey: string, open: () => Thenable<T>) => Promise<T> = async (
+    _uriKey,
+    open
+  ) => await open();
+
   /** Test-installed override hooks — see `TestOverrides`. Held in one
    *  registry so `reset()` clears every override through a single path
    *  (`this._overrides = createOverrides()`); the public getter/setter

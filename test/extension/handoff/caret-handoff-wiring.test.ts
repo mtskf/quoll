@@ -87,6 +87,7 @@ function makeWiring(consumeRevealCaretSuppression: () => boolean) {
     postCaretApply: () => undefined,
     dispatchViewStateVisible: () => undefined,
     consumeRevealCaretSuppression,
+    isReturningToQuoll: () => false,
   });
 }
 
@@ -265,6 +266,7 @@ describe("caret-handoff wiring: selectionSub filters", () => {
       postCaretApply: () => undefined,
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
+      isReturningToQuoll: () => false,
     });
     wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
     return wiring;
@@ -379,6 +381,7 @@ describe("caret-handoff wiring: active edge handoff vs plain reveal", () => {
       },
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
+      isReturningToQuoll: () => false,
     });
     created.push(wiring);
     const setActive = (active: boolean): void => {
@@ -435,6 +438,107 @@ describe("caret-handoff wiring: active edge handoff vs plain reveal", () => {
   });
 });
 
+// Opening the file again from the Explorer shows a text editor that is about to
+// give way to this Quoll tab (quoll-return.ts). Its caret is a leftover of the
+// last text session, so it must not move Quoll's; a requested line must.
+describe("caret-handoff wiring: a text editor that is giving way to Quoll", () => {
+  const COMMAND = 3;
+  let returning: boolean;
+  let activeEditor: unknown;
+  let viewStateListener: ((e: unknown) => void) | null;
+  let wiring: ReturnType<typeof createCaretHandoffWiring>;
+  let applied: unknown[];
+  let writes: unknown[];
+  const panel = { active: true, visible: true };
+
+  const textEditor = {
+    document: {
+      uri: { toString: () => DOC_URI },
+      lineCount: LINES.length,
+      lineAt: (line: number) => ({ text: LINES[line] ?? "" }),
+    },
+    get selection(): unknown {
+      return { active: { line: 0, character: 0 } };
+    },
+    set selection(value: unknown) {
+      writes.push(value);
+    },
+    revealRange: (): void => undefined,
+  };
+
+  beforeEach(() => {
+    resetStubEditorListeners();
+    returning = true;
+    activeEditor = textEditor;
+    applied = [];
+    writes = [];
+    panel.active = true;
+    vi.spyOn(window, "activeTextEditor", "get").mockImplementation(() => activeEditor);
+    wiring = createCaretHandoffWiring({
+      document: makeDocument(),
+      webviewPanel: {
+        ...panel,
+        onDidChangeViewState: (cb: (e: unknown) => void) => {
+          viewStateListener = cb;
+          return { dispose: (): void => undefined };
+        },
+      } as never,
+      statusBarSlots: makeSlots(),
+      switchCaret: null,
+      isDisposed: () => false,
+      postCaretApply: (caret) => {
+        applied.push(caret);
+      },
+      dispatchViewStateVisible: () => undefined,
+      consumeRevealCaretSuppression: () => false,
+      isReturningToQuoll: () => returning,
+    });
+    wiring.reportCaret({ line: 1, character: 2, selectedChars: 3 });
+  });
+
+  afterEach(() => {
+    wiring.dispose();
+    vi.restoreAllMocks();
+  });
+
+  function setActive(active: boolean): void {
+    viewStateListener?.({ webviewPanel: { active, visible: active } });
+  }
+
+  function select(line: number, kind?: number): void {
+    fireTextEditorSelection({ textEditor, kind, selections: [{ active: { line, character: 0 } }] });
+  }
+
+  it("neither writes to it nor takes its restored caret over", () => {
+    setActive(false);
+    fireActiveTextEditor(textEditor);
+    select(2); // VS Code restores the last text position: no kind
+    setActive(true);
+    expect(writes).toEqual([]);
+    expect(applied).toEqual([]);
+    expect(wiring.getCaret()).toEqual({ line: 1, character: 2 });
+  });
+
+  it("carries a requested line to Quoll, and does not overwrite it first", () => {
+    setActive(false);
+    fireActiveTextEditor(textEditor);
+    select(2, COMMAND);
+    setActive(true);
+    expect(writes).toEqual([]);
+    expect(applied).toEqual([{ line: 2, character: 0 }]);
+  });
+
+  it("hands off as usual when the editor stays (control)", () => {
+    returning = false;
+    setActive(false);
+    fireActiveTextEditor(textEditor);
+    select(2);
+    setActive(true);
+    expect(writes).toHaveLength(1);
+    expect(applied).toEqual([{ line: 2, character: 0 }]);
+  });
+});
+
 describe("caret-handoff wiring: two panels on the same uri", () => {
   const created: { dispose(): void }[] = [];
 
@@ -472,6 +576,7 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
       },
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
+      isReturningToQuoll: () => false,
     });
     created.push(wiring);
     const setActive = (value: boolean): void => {
@@ -721,6 +826,7 @@ describe("caret-handoff wiring: debounced count refresh", () => {
       postCaretApply: () => undefined,
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
+      isReturningToQuoll: () => false,
     });
     created.push(wiring);
     // One accepted flush: the buffer advances, then the panel's documentChanged
