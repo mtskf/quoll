@@ -5,7 +5,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { runTests } from "@vscode/test-electron";
+import { downloadAndUnzipVSCode, runTests } from "@vscode/test-electron";
 import { createRunTempRoot, RUN_TEMP_ROOT_ENV } from "./temp-root";
 
 const VS_CODE_VERSION = "1.94.0";
@@ -21,6 +21,16 @@ const VS_CODE_VERSION = "1.94.0";
 // `.vscode-test`.
 // Both are pinned by test/build/insiders-canary-workflow.test.ts.
 export const VSCODE_VERSION_ENV = "QUOLL_E2E_VSCODE_VERSION";
+
+// On a local Mac the suite runs in the background, so it does not take keyboard
+// focus from whoever is working there: scripts/background-vscode.mjs stands in for
+// the VS Code binary. `QUOLL_E2E_SHOW_WINDOW=1` launches the binary itself, to watch
+// or debug a run. Every other platform, and CI, always does that.
+export const SHOW_WINDOW_ENV = "QUOLL_E2E_SHOW_WINDOW";
+
+export function launchesInBackground(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): boolean {
+  return platform === "darwin" && !env.CI && !env[SHOW_WINDOW_ENV];
+}
 
 // Preflight: fixtures directory must exist before we spawn Electron.
 // Mirrors test/extension/e2e/harness.ts FIXTURES_DIR (kept in sync
@@ -53,11 +63,19 @@ export interface LaunchDeps {
   runTests: typeof runTests;
   createRoot: typeof createRunTempRoot;
   preflight: typeof preflightFixturesDir;
+  background: () => boolean;
+  download: typeof downloadAndUnzipVSCode;
 }
 
-export async function runE2E(
-  deps: LaunchDeps = { runTests, createRoot: createRunTempRoot, preflight: preflightFixturesDir }
-): Promise<void> {
+const realDeps: LaunchDeps = {
+  runTests,
+  createRoot: createRunTempRoot,
+  preflight: preflightFixturesDir,
+  background: () => launchesInBackground(process.platform, process.env),
+  download: downloadAndUnzipVSCode,
+};
+
+export async function runE2E(deps: LaunchDeps = realDeps): Promise<void> {
   deps.preflight();
 
   // VS Code creates a unix-domain IPC socket under user-data-dir; on
@@ -109,7 +127,8 @@ export async function runE2E(
   // may still be running — and a plain `kill` of this process alone leaves the
   // child alive to recreate user-data-dir under the path just removed, trading
   // one stranded root for a stranded root plus an orphaned editor. An aborted
-  // run keeping its own single root is the accepted outcome.
+  // run keeping its own single root is the accepted outcome. (A background run does
+  // not leave the editor: the wrapper ends it within a second or two of losing us.)
   try {
     const extensionDevelopmentPath = path.resolve(__dirname, "../..");
     // Explicit `.js`: newer hosts load this path with ESM `import()`, which
@@ -120,12 +139,29 @@ export async function runE2E(
       console.log(`[e2e] ${VSCODE_VERSION_ENV}=${override} — not the pinned ${VS_CODE_VERSION}`);
     }
 
+    const version = override || VS_CODE_VERSION;
+
+    // Naming an executable makes runTests skip its download, so do that step here
+    // with the same options. It stays inside this try, after the SIGINT listener:
+    // the pre-spawn branch above covers it like the library's own download.
+    const background = deps.background()
+      ? {
+          wrapper: path.join(extensionDevelopmentPath, "scripts/background-vscode.mjs"),
+          binary: await deps.download({ version, extensionDevelopmentPath }),
+        }
+      : undefined;
+    if (background) {
+      console.log(`[e2e] running in the background; ${SHOW_WINDOW_ENV}=1 shows the window`);
+    }
+
     await deps.runTests({
-      version: override || VS_CODE_VERSION,
+      version,
+      ...(background && { vscodeExecutablePath: background.wrapper }),
       extensionDevelopmentPath,
       extensionTestsPath,
       extensionTestsEnv: {
         [RUN_TEMP_ROOT_ENV]: run.root,
+        ...(background && { QUOLL_BACKGROUND_VSCODE_BIN: background.binary }),
         ...(process.platform !== "win32" && {
           // On macOS the shim shadows /usr/bin/open for the whole E2E host.
           PATH: [

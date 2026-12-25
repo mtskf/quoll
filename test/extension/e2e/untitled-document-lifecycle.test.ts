@@ -5,11 +5,13 @@ import * as vscode from "vscode";
 import { PROTOCOL_VERSION } from "./constants";
 import {
   cleanupBetweenTests,
+  discardUntitledTabs,
   getHarness,
   isDocumentEvent,
   makeTempDir,
   pollUntil,
   tick,
+  untitledTextTabs,
   VIEW_TYPE,
 } from "./harness";
 
@@ -92,6 +94,46 @@ describe("untitled-document-lifecycle", function () {
     assert.strictEqual(saved?.toString(), vscode.Uri.file(file).toString());
     assert.strictEqual(await fs.readFile(file, "utf8"), "# saved body\n");
     assert.strictEqual(applyEditCalls, 0, "Quoll must not write to an untitled doc");
+  });
+
+  it("cleanup tolerates a stale untitled tab whose path now exists on disk", async () => {
+    const dir = await makeTempDir("untitled-lifecycle-stale-tab");
+    const file = path.join(dir, "saved.md");
+    await fs.writeFile(file, "on disk\n");
+    const staleUri = vscode.Uri.file(file).with({ scheme: "untitled" });
+    // Pin the premise: VS Code itself refuses to reopen an untitled doc over an
+    // existing file, so the stale tab below cannot make this test pass vacuously.
+    await assert.rejects(async () => vscode.workspace.openTextDocument(staleUri));
+
+    const live = await vscode.workspace.openTextDocument({ language: "markdown", content: "x" });
+    await vscode.window.showTextDocument(live);
+    assert.ok(untitledTextTabs().length > 0, "the unsaved untitled doc has no tab");
+
+    const staleTab = {
+      input: new vscode.TabInputText(staleUri),
+      group: vscode.window.tabGroups.activeTabGroup,
+    } as vscode.Tab;
+    let calls = 0;
+    await discardUntitledTabs(() => (calls++ === 0 ? [staleTab] : untitledTextTabs()));
+    assert.strictEqual(untitledTextTabs().length, 0, "untitled tabs left after cleanup");
+
+    // A tab that never goes away exhausts the attempts; the cause must be the
+    // LAST open error, so the listing switches to a second stale tab after the first call.
+    const otherFile = path.join(dir, "other.md");
+    await fs.writeFile(otherFile, "on disk\n");
+    const otherTab = {
+      input: new vscode.TabInputText(vscode.Uri.file(otherFile).with({ scheme: "untitled" })),
+      group: vscode.window.tabGroups.activeTabGroup,
+    } as vscode.Tab;
+    let listed = 0;
+    await assert.rejects(
+      async () => discardUntitledTabs(() => (listed++ === 0 ? [staleTab] : [otherTab])),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes("still open after 10 attempts") &&
+        error.cause instanceof Error &&
+        error.cause.message.includes("other.md")
+    );
   });
 
   it("a bare Untitled-N markdown doc never reaches Quoll, even with a *.md association", async () => {

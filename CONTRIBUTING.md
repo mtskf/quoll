@@ -59,6 +59,11 @@ pnpm test           # unit (vitest) + e2e (@vscode/test-electron)
 `pnpm check` applies Biome auto-fixes in place. `pnpm test:unit` and
 `pnpm test:e2e` run the two suites individually.
 
+On a local Mac the E2E suite runs VS Code in the background: no window appears and
+your keyboard focus stays where it is. To watch or debug a run, show the window with
+`QUOLL_E2E_SHOW_WINDOW=1 pnpm test:e2e`. CI, Linux and Windows always launch VS Code
+normally.
+
 The automated suites cover the editing logic (round-trips, edit
 synchronisation, the message protocol, render/open security boundaries, host
 E2E flows) plus a handful of layout checks in real Chromium. They don't assert
