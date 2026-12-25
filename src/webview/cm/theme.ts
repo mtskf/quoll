@@ -1401,54 +1401,181 @@ export const collapseToggleThemeSpec = {
 
 export const quollCollapseToggleTheme = EditorView.theme(collapseToggleThemeSpec);
 
-// Find & replace panel (@codemirror/search) styling. An EditorView.theme (NOT
-// styles.css) BY NECESSITY: @codemirror/search injects its panel baseTheme
+// Find widget (cm/find-widget.ts) + match highlighting. An EditorView.theme (NOT
+// styles.css) BY NECESSITY: CodeMirror injects its panel and search baseThemes
 // UNLAYERED, and styles.css is fully @layer-scoped — a layered rule can never
 // beat an unlayered baseTheme declaration regardless of specificity (see
 // styles.css cascade note). EditorView.theme is also unlayered AND beats
-// baseTheme in CM's cascade, so this reliably retints the panel to the VS Code
-// look while keeping every colour a --vscode-* passthrough (no hard-coded
-// palette). Selectors target the search panel's stable CM class names.
+// baseTheme in CM's cascade. Every colour is a --vscode-* passthrough. Sizes
+// follow VS Code's own find widget (419px wide, 25px fields, 22px buttons).
+const findControlFocusRing = {
+  outline: "1px solid var(--vscode-focusBorder)",
+  outlineOffset: "-1px",
+};
+
 const searchPanelThemeSpec = {
-  ".cm-panel.cm-search": {
-    padding: "6px 8px",
+  // The widget floats: with only the widget in it, the panel strip has no height,
+  // border or fill of its own. (Go to line, a .cm-dialog, still gets a full strip.)
+  ".cm-panels-top": { containerType: "inline-size" },
+  ".cm-panels-top:not(:has(.cm-dialog))": {
+    borderBottom: "none",
+    backgroundColor: "transparent",
+  },
+  ".quoll-find-widget": {
+    position: "absolute",
+    top: "calc(100% + 4px)",
+    // Clear of the corner buttons on both sides (styles.css: 12px inset + 26px),
+    // which stay clickable while the widget is open.
+    right: "46px",
+    width: "min(419px, calc(100% - 92px))",
+    boxSizing: "border-box",
+    display: "grid",
+    gridTemplateColumns: "18px minmax(0, 1fr) auto",
+    columnGap: "3px",
+    rowGap: "3px",
+    padding: "3px 4px",
     backgroundColor: "var(--vscode-editorWidget-background, var(--vscode-editor-background))",
     color: "var(--vscode-editorWidget-foreground, var(--vscode-editor-foreground))",
-    borderBottom: "1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border, #888))",
+    border:
+      "1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, var(--vscode-panel-border, #888)))",
+    borderRadius: "4px",
+    boxShadow: "0 0 8px 2px var(--vscode-widget-shadow, transparent)",
     fontFamily: "var(--vscode-font-family)",
+    fontSize: "12px",
+    lineHeight: "normal",
   },
-  ".cm-panel.cm-search .cm-textfield": {
-    fontSize: "var(--vscode-font-size)",
+  // Beats the display values below, which would otherwise undo `hidden`.
+  ".quoll-find-widget [hidden]": { display: "none" },
+  // Rows share the widget's grid, so both fields end at the same edge.
+  ".quoll-find-row": { display: "contents" },
+  ".quoll-find-field": {
+    gridColumn: "2",
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    gap: "2px",
+    height: "25px",
+    boxSizing: "border-box",
+    paddingRight: "2px",
     color: "var(--vscode-input-foreground, inherit)",
     backgroundColor: "var(--vscode-input-background, transparent)",
     border: "1px solid var(--vscode-input-border, var(--vscode-editorWidget-border, #888))",
     borderRadius: "2px",
-    padding: "2px 4px",
   },
-  ".cm-panel.cm-search .cm-textfield:focus-visible": {
-    outline: "1px solid var(--vscode-focusBorder)",
+  ".quoll-find-field:has(.quoll-find-input:focus)": findControlFocusRing,
+  ".quoll-find-field:has(.quoll-find-input[aria-invalid])": {
+    borderColor: "var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground))",
+    outlineColor: "var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground))",
+  },
+  ".quoll-find-input": {
+    flex: "1 1 0",
+    minWidth: "0",
+    height: "100%",
+    boxSizing: "border-box",
+    padding: "0 4px",
+    border: "none",
+    outline: "none",
+    background: "transparent",
+    color: "inherit",
+    font: "inherit",
+    fontSize: "13px",
+  },
+  ".quoll-find-input::placeholder": {
+    color: "var(--vscode-input-placeholderForeground)",
+    opacity: "1",
+  },
+  // Drops over whatever is below the field, as VS Code's input message does.
+  ".quoll-find-error": {
+    display: "none",
+    position: "absolute",
+    top: "100%",
+    left: "-1px",
+    right: "-1px",
+    zIndex: "1",
+    padding: "4px 6px",
+    overflowWrap: "anywhere",
+    color: "var(--vscode-inputValidation-errorForeground, var(--vscode-editorWidget-foreground))",
+    backgroundColor:
+      "var(--vscode-inputValidation-errorBackground, var(--vscode-editorWidget-background))",
+    border: "1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground))",
+  },
+  ".quoll-find-field:focus-within [aria-invalid] ~ .quoll-find-error": { display: "block" },
+  ".quoll-find-button": {
+    flex: "none",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "22px",
+    height: "22px",
+    padding: "0",
+    boxSizing: "border-box",
+    border: "1px solid transparent",
+    borderRadius: "5px",
+    background: "transparent",
+    color: "var(--vscode-icon-foreground, inherit)",
+    font: "inherit",
+    cursor: "pointer",
+  },
+  ".quoll-find-button:hover": {
+    backgroundColor: "var(--vscode-toolbar-hoverBackground, transparent)",
+    // Set only under High Contrast, where the hover fill is not.
+    outline: "1px dashed var(--vscode-toolbar-hoverOutline, transparent)",
     outlineOffset: "-1px",
   },
-  ".cm-panel.cm-search .cm-button": {
-    fontSize: "var(--vscode-font-size)",
-    color: "var(--vscode-button-secondaryForeground, var(--vscode-button-foreground))",
-    backgroundColor: "var(--vscode-button-secondaryBackground, var(--vscode-button-background))",
-    backgroundImage: "none",
-    border: "1px solid transparent",
-    borderRadius: "2px",
-    padding: "2px 8px",
+  ".quoll-find-button:focus-visible": findControlFocusRing,
+  ".quoll-find-replace-toggle": {
+    gridColumn: "1",
+    gridRow: "1 / span 2",
+    alignSelf: "stretch",
+    width: "18px",
+    height: "auto",
   },
-  ".cm-panel.cm-search .cm-button:hover": {
+  ".quoll-find-replace-toggle[aria-expanded=true] svg": { transform: "rotate(90deg)" },
+  ".quoll-find-option": {
+    width: "20px",
+    height: "20px",
+    borderRadius: "3px",
+    color: "inherit",
+  },
+  ".quoll-find-option:hover": {
     backgroundColor:
-      "var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground, rgba(128, 128, 128, 0.3)))",
+      "var(--vscode-inputOption-hoverBackground, var(--vscode-toolbar-hoverBackground, transparent))",
   },
-  ".cm-panel.cm-search label": {
-    fontSize: "var(--vscode-font-size)",
-    color: "var(--vscode-editorWidget-foreground, var(--vscode-editor-foreground))",
+  ".quoll-find-option[aria-pressed=true]": {
+    color: "var(--vscode-inputOption-activeForeground, inherit)",
+    backgroundColor: "var(--vscode-inputOption-activeBackground, transparent)",
+    borderColor: "var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder))",
   },
-  ".cm-panel.cm-search [name=close]": {
-    color: "var(--vscode-icon-foreground, var(--vscode-editor-foreground))",
-    cursor: "pointer",
+  ".quoll-find-whole-word": {
+    textDecoration: "underline",
+    textUnderlineOffset: "3px",
+  },
+  ".quoll-find-actions": {
+    gridColumn: "3",
+    display: "flex",
+    alignItems: "center",
+    gap: "3px",
+    height: "25px",
+  },
+  ".quoll-find-count": {
+    minWidth: "69px",
+    boxSizing: "border-box",
+    paddingLeft: "2px",
+    whiteSpace: "nowrap",
+  },
+  ".quoll-find-no-results .quoll-find-count": { color: "var(--vscode-errorForeground)" },
+  // Too narrow for everything: run over the outline button's corner, and keep
+  // the count for screen readers only (VS Code drops it at this size too).
+  "@container (max-width: 379px)": {
+    ".quoll-find-widget": { width: "calc(100% - 46px)" },
+    ".quoll-find-count": {
+      position: "absolute",
+      width: "1px",
+      minWidth: "0",
+      height: "1px",
+      overflow: "hidden",
+      clipPath: "inset(50%)",
+    },
   },
   ".cm-searchMatch": {
     backgroundColor: "var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33))",
