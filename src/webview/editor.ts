@@ -80,8 +80,8 @@ import { createClipboardPaste } from "./cm/paste/index.js";
 import { quollSecondarySelections } from "./cm/secondary-selections.js";
 import {
   computeReseedChange,
+  createDocumentSerializer,
   quollDocumentEol,
-  serializeDocument,
   splitToCmText,
 } from "./cm/seed.js";
 import { quollSwitchEditor, setSwitchLock, switchLock } from "./cm/switch-editor.js";
@@ -415,6 +415,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
   // no-op instead of a churn-inducing reconfigure — same posture as the gutter.
   let spellcheckEnabled = true;
 
+  // The serializer keeps its last result, so repeated reads of an unchanged
+  // document cost nothing.
+  const serialize = createDocumentSerializer();
   // The live document as the HOST's bytes: the CM interior is LF, and the
   // document's own EOL is applied on the way out (cm/seed.ts) — what
   // state.sliceDoc() used to do implicitly through the lineSeparator facet.
@@ -426,7 +429,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
   // the OLD EOL (docEolComp is reconfigured inside that dispatch); never hoist
   // the facet read out of this closure.
   const serializeForHost = (): string =>
-    serializeDocument(view.state.doc, view.state.facet(quollDocumentEol));
+    serialize(view.state.doc, view.state.facet(quollDocumentEol));
 
   // edit-sync owns single-flight + debounce + buffer/replay. canPost is
   // the shared save-policy gate (canPostEdit, state.ts) — the SAME
