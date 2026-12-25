@@ -482,6 +482,19 @@ describe("toWireDiagnostics (offset → 0-based line/character)", () => {
     ]);
   });
 
+  // Offsets: "one"(0..3) "two"(4..7) "three"(8..13).
+  it.each([
+    ["inside a later line", 1, 10, { endLine: 2, endCharacter: 2 }],
+    ["at the start of the next line", 1, 4, { endLine: 1, endCharacter: 0 }],
+    ["at the end of its first line", 1, 3, { endLine: 0, endCharacter: 3 }],
+  ])("places the end of a finding %s", (_label, from, to, end) => {
+    const doc = Text.of(["one", "two", "three"]);
+    const [wire] = toWireDiagnostics(doc, [
+      { from, to, severity: "info", code: "long-sentence", message: "m" },
+    ]);
+    expect(wire).toMatchObject({ startLine: 0, startCharacter: 1, ...end });
+  });
+
   it("does not carry a reserved fix field onto the wire", () => {
     const doc = Text.of(["abc"]);
     const wire = toWireDiagnostics(doc, [

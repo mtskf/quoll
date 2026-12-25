@@ -1,6 +1,7 @@
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { describe, expect, it, vi } from "vitest";
 import { lintMarkdown, runRuleSafely } from "../../../src/webview/cm/lint/engine.js";
+import { runSteps } from "../../../src/webview/cm/lint/steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../../../src/webview/cm/lint/types.js";
 
 const PROSE_CODES = new Set(["passive-voice", "filler-words", "long-sentence"]);
@@ -81,20 +82,21 @@ describe("per-rule isolation: runRuleSafely", () => {
       throw new Error("rule blew up");
     };
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(runRuleSafely(boom, ctx)).toEqual([]);
+    expect(runSteps(runRuleSafely(boom, ctx))).toEqual([]);
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
   });
 
   it("a throwing rule does not drop a good rule's findings when both run", () => {
-    const good: LintRule = () => [
-      { from: 0, to: 5, severity: "info", code: "filler-words", message: "ok" },
-    ];
+    const good: LintRule = function* () {
+      yield;
+      return [{ from: 0, to: 5, severity: "info", code: "filler-words", message: "ok" }];
+    };
     const bad: LintRule = () => {
       throw new Error("nope");
     };
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const out = [good, bad].flatMap((r) => runRuleSafely(r, ctx));
+    const out = [good, bad].flatMap((r) => runSteps(runRuleSafely(r, ctx)));
     expect(out).toHaveLength(1);
     expect(out[0]!.code).toBe("filler-words");
     spy.mockRestore();

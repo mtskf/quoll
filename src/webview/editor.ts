@@ -249,8 +249,9 @@ export type EditorHandle = {
   setLintGutter(enabled: boolean): void;
   /** Toggle the opt-in advisory PROSE lint rules (passive-voice / filler-words /
    *  long-sentence). Reconfigures the prose-lint Compartment so the proseLintEnabled
-   *  facet flips; the debounced lint compute re-runs within one debounce window,
-   *  adding/clearing the prose underlines. Driven by the host's editor-config push. */
+   *  facet flips; the lint re-runs after its debounce and adds/clears the prose
+   *  underlines when the run finishes, which on a large document can be several
+   *  hundred ms later. Driven by the host's editor-config push. */
   setProseLint(enabled: boolean): void;
   /** Toggle the native (Electron) spellchecker on the contenteditable surface.
    *  Reconfigures a Compartment holding `EditorView.contentAttributes` so the

@@ -1,4 +1,5 @@
-import { scanLines } from "../line-scan.js";
+import { iterateLines } from "../line-scan.js";
+import { type Steps, UNITS_PER_STEP, walkTree } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
 // A line that is empty or whitespace-only.
@@ -15,7 +16,7 @@ const CODE_BLOCK = /^(?:FencedCode|CodeBlock)$/;
 // full-line block would read as a phantom blockquote) and surfaces via the
 // Problems mirror, the opt-in gutter dot, and the hover tooltip. severity "info":
 // cosmetic whitespace, never a correctness issue.
-export const noMultipleBlanks: LintRule = (ctx: LintContext): LintDiagnostic[] => {
+export const noMultipleBlanks: LintRule = function* (ctx: LintContext): Steps<LintDiagnostic[]> {
   // [from, to) spans of code blocks; a blank line whose start falls inside one is
   // exempt. Built from the same Lezer tree the editor renders. The pre-order walk
   // yields spans sorted by `from`, and not descending into a code block keeps them
@@ -23,14 +24,12 @@ export const noMultipleBlanks: LintRule = (ctx: LintContext): LintDiagnostic[] =
   // O(lines + spans) instead of a per-blank scan over every span, which went
   // quadratic on a document with thousands of fences and blank runs.
   const codeSpans: { from: number; to: number }[] = [];
-  ctx.tree.iterate({
-    enter: (node) => {
-      if (CODE_BLOCK.test(node.name)) {
-        codeSpans.push({ from: node.from, to: node.to });
-        return false;
-      }
-      return undefined;
-    },
+  yield* walkTree(ctx.tree, (node) => {
+    if (CODE_BLOCK.test(node.name)) {
+      codeSpans.push({ from: node.from, to: node.to });
+      return false;
+    }
+    return undefined;
   });
   let span = 0;
   // Only ever called with non-decreasing offsets.
@@ -43,18 +42,20 @@ export const noMultipleBlanks: LintRule = (ctx: LintContext): LintDiagnostic[] =
     return s !== undefined && offset >= s.from;
   };
 
-  const lines = scanLines(ctx.text);
-  // scanLines always appends a final terminator-less entry. When the document
-  // ends with a newline, that entry is a phantom empty line at EOF (not a line
-  // the user sees), so a single trailing newline would otherwise read as a blank
-  // line. Drop it so trailing-newline counting matches what the editor shows.
-  if (lines.length > 1 && /[\r\n]$/.test(ctx.text)) {
-    lines.pop();
-  }
-
   const diagnostics: LintDiagnostic[] = [];
   let blankRun = 0;
-  for (const { content, from } of lines) {
+  let scanned = 0;
+  for (const { content, from, terminated } of iterateLines(ctx.text)) {
+    if (++scanned % UNITS_PER_STEP === 0) {
+      yield;
+    }
+    // iterateLines always ends with a terminator-less entry. When the document
+    // ends with a newline, that entry is a phantom empty line at EOF (not a line
+    // the user sees), so a single trailing newline would otherwise read as a blank
+    // line. Skip it so trailing-newline counting matches what the editor shows.
+    if (!terminated && content === "" && from > 0) {
+      break;
+    }
     if (BLANK.test(content)) {
       blankRun += 1;
       if (blankRun >= 2 && !inCodeBlock(from)) {
@@ -63,7 +64,7 @@ export const noMultipleBlanks: LintRule = (ctx: LintContext): LintDiagnostic[] =
         // diagnostic spans only the blank line's CONTENT (zero-length for a truly
         // empty line); collapsing the run means removing the whole excess line,
         // i.e. its content PLUS its own line terminator. Read the terminator from
-        // the raw text so LF / CRLF / lone-CR are all handled (scanLines strips it
+        // the raw text so LF / CRLF / lone-CR are all handled (iterateLines strips it
         // but does not report its length). A final blank line at EOF has NO own
         // terminator (contentEnd === text length) — then delete content only; the
         // PRECEDING newline stays and remains the single surviving blank line's
