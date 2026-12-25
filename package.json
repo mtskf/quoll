@@ -44,7 +44,7 @@
   "main": "./dist/extension.cjs",
   "packageManager": "pnpm@11.10.0",
   "activationEvents": [
-    "onLanguage:markdown",
+    "onLanguage",
     "onCustomEditor:quoll.editMarkdown",
     "onCommand:quoll.editWith",
     "onCommand:quoll.toggleEditor",
@@ -229,7 +229,7 @@
         "command": "quoll.toggleEditor",
         "key": "ctrl+alt+e",
         "mac": "cmd+alt+e",
-        "when": "editorLangId == markdown && editorTextFocus && !inDiffEditor || quoll.markdownTextTabActive && !activeCustomEditorId && !inputFocus && !terminalFocus && (filesExplorerFocus || !sideBarFocus && !panelFocus && !auxiliaryBarFocus)"
+        "when": "resourceExtname =~ /^\\.md$/i && editorTextFocus && !inDiffEditor || quoll.markdownTextTabActive && !activeCustomEditorId && !inputFocus && !terminalFocus && (filesExplorerFocus || !sideBarFocus && !panelFocus && !auxiliaryBarFocus)"
       },
       {
         "command": "quoll.format",

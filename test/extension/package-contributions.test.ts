@@ -13,8 +13,10 @@ describe("package.json contributions — quoll.toggleEditor", () => {
     expect(pkg.activationEvents).toContain("onCommand:quoll.toggleEditor");
   });
 
-  it("activates when a markdown document opens, so the tab key below exists before the first toggle", () => {
-    expect(pkg.activationEvents).toContain("onLanguage:markdown");
+  it("activates when a document of any language opens, so the tab key below exists before the first toggle", () => {
+    // Not `onLanguage:markdown`: VS Code gives SKILL.md, *.prompt.md and other
+    // `.md` files languages of their own, and that list is not ours to track.
+    expect(pkg.activationEvents).toContain("onLanguage");
   });
 
   it("binds Ctrl/Cmd+Alt+E to the toggle while a markdown text tab is shown (reverse context)", () => {
@@ -26,13 +28,15 @@ describe("package.json contributions — quoll.toggleEditor", () => {
     expect(kbs).toHaveLength(1);
     expect(kbs[0].key).toBe("ctrl+alt+e");
     expect(kbs[0].mac).toBe("cmd+alt+e");
-    // Two arms. The first needs no activated extension. The second covers focus
-    // outside the text: `quoll.markdownTextTabActive` is ours (markdown-text-tab.ts),
+    // Two arms. The first needs no activated extension. It matches the file name,
+    // not `editorLangId`, for the reason above, and ignores case like
+    // isMarkdownTextInput does. The second covers focus outside the text:
+    // `quoll.markdownTextTabActive` is ours (markdown-text-tab.ts),
     // and `!inputFocus` also keeps it out of the text editor itself, so the arms
     // never overlap. `!activeCustomEditorId` closes the moment after a swap when
     // Quoll is already active but the host has not cleared our key yet.
     expect(kbs[0].when).toBe(
-      "editorLangId == markdown && editorTextFocus && !inDiffEditor || " +
+      "resourceExtname =~ /^\\.md$/i && editorTextFocus && !inDiffEditor || " +
         "quoll.markdownTextTabActive && !activeCustomEditorId && !inputFocus && !terminalFocus && " +
         "(filesExplorerFocus || !sideBarFocus && !panelFocus && !auxiliaryBarFocus)"
     );
