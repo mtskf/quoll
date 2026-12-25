@@ -15,7 +15,13 @@
 // effective style per unit (neutral units take the intersection with their
 // neighbours) → marker emission.
 
-import { nothingOpened, partSource, splitRawUrls, staysBare } from "./raw-url-text.js";
+import {
+  dropSpacedAngle,
+  nothingOpened,
+  partSource,
+  splitRawUrls,
+  staysBare,
+} from "./raw-url-text.js";
 
 export const BOLD = 1;
 export const ITALIC = 2;
@@ -209,6 +215,9 @@ function splitUrlUnits(units: readonly Unit[], opts: InlineRunOptions): Unit[] {
   const opened = nothingOpened();
   return units.flatMap((u, i): Unit[] => {
     if (u.kind !== "text" || u.neutral) {
+      if (!isNeutral(u)) {
+        dropSpacedAngle(opened); // code or a link: a word too
+      }
       return [u];
     }
     const prev = touching(units[i - 1], "prev");
