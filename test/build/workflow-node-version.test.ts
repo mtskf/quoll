@@ -1,12 +1,13 @@
-// Every setup-node step in .github/workflows must select the same Node version.
+// Every setup-node step in .github/workflows must select NODE_VERSION.
 //
 // CI on a PR runs only ci.yml. The publish jobs first run at a release and the
 // Insiders canary runs weekly, so a job left behind by a Node bump would show up
-// only there. This compares the steps with each other and names no version, so a
-// bump that changes all of them needs no edit here.
+// only there. A bump changes the workflows and NODE_VERSION together.
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
+
+const NODE_VERSION = "24";
 
 const workflowsDir = fileURLToPath(new URL("../../.github/workflows/", import.meta.url));
 
@@ -33,12 +34,10 @@ function setupNodeSteps(): { at: string; version: string | undefined }[] {
     });
 }
 
-it("selects one Node version in every workflow job", () => {
+it("selects NODE_VERSION in every workflow job", () => {
   const steps = setupNodeSteps();
   // ci.yml (2), publish.yml (3) and insiders-canary.yml (1). A pattern that
   // stopped matching would otherwise pass on an empty list.
   expect(steps.length).toBeGreaterThanOrEqual(6);
-  const expected = steps[0]?.version;
-  expect(expected).toBeDefined();
-  expect(steps.filter((step) => step.version !== expected)).toEqual([]);
+  expect(steps.filter((step) => step.version !== NODE_VERSION)).toEqual([]);
 });
