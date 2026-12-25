@@ -283,7 +283,7 @@ class FindWidget implements Panel {
       this.renderQuery();
     }
     if (queryChanged || update.docChanged || update.selectionSet) {
-      this.noticeEl.textContent = "";
+      this.setNotice("");
     }
     if (queryChanged || update.docChanged) {
       this.recount(update.state);
@@ -366,8 +366,20 @@ class FindWidget implements Panel {
     } else if (!this.query.getCursor(this.view.state).next().done) {
       // There are matches, so it was the limit. Asked of the document, not of
       // the count, which may still be running.
-      this.noticeEl.textContent = SELECT_LIMIT_NOTICE;
+      this.setNotice(SELECT_LIMIT_NOTICE);
     }
+  }
+
+  private setNotice(text: string): void {
+    this.noticeEl.textContent = text;
+    this.syncTooltip();
+  }
+
+  /** A very narrow widget has no room for the message on show (theme.ts), so
+   *  the field's tooltip carries it too. Never both: any edit of the query
+   *  clears the notice, and an invalid query cannot raise one. */
+  private syncTooltip(): void {
+    this.findField.title = this.errorEl.textContent || this.noticeEl.textContent || "";
   }
 
   private setReplaceOpen(open: boolean): void {
@@ -399,6 +411,7 @@ class FindWidget implements Panel {
       this.findField.setAttribute("aria-invalid", "true");
       this.findField.setAttribute("aria-describedby", ERROR_ID);
     }
+    this.syncTooltip();
   }
 
   private recount(state: EditorState): void {

@@ -52,6 +52,8 @@ const selectionTop = (f: Fixture) =>
   f.view.coordsAtPos(f.view.state.selection.main.from)?.top ?? Number.NaN;
 
 const LINES = Array.from({ length: 200 }, (_, i) => `word${i} text`).join("\n\n");
+/** One "fox" more than CodeMirror will select at once. */
+const OVER_LIMIT = `${LINES}\n\n${"fox ".repeat(1001)}\n`;
 
 it("Cmd-Option-F opens the replace row, and Ctrl-H still deletes backward on macOS", async () => {
   const f = await mount("alpha\n");
@@ -123,8 +125,9 @@ it("uncovers a selection that the opening widget would land on", async () => {
   expect(selectionTop(f)).toBeGreaterThanOrEqual(widgetBottom(f));
 });
 
-/** Every control is on screen, inside the widget and clear of the others. */
-function expectControlsReachable(f: Fixture) {
+/** Every control is on screen, inside the widget and clear of the others, and
+ *  every message on show can be read in full without covering a control. */
+function expectAllReachable(f: Fixture) {
   const box = get(f, ".quoll-find-widget").getBoundingClientRect();
   const column = get(f, ".cm-editor").getBoundingClientRect();
   expect(box.left).toBeGreaterThanOrEqual(column.left);
@@ -149,6 +152,25 @@ function expectControlsReachable(f: Fixture) {
       controls.push({ name: selector, r: corner.getBoundingClientRect() });
     }
   }
+  for (const name of ["count", "error", "notice"]) {
+    const el = get(f, `.quoll-find-${name}`);
+    const { clipPath, overflowY } = f.win.getComputedStyle(el);
+    if (el.textContent === "" || el.getClientRects().length === 0 || clipPath !== "none") {
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    expect(r.left, `${name} left`).toBeGreaterThanOrEqual(column.left);
+    expect(r.right, `${name} right`).toBeLessThanOrEqual(column.right);
+    expect(r.bottom, `${name} bottom`).toBeLessThanOrEqual(column.bottom);
+    // The text's own box: scrollWidth rounds away a cut of under a pixel.
+    const text = f.win.document.createRange();
+    text.selectNodeContents(el);
+    expect(text.getBoundingClientRect().right, `${name} text right`).toBeLessThanOrEqual(r.right);
+    if (overflowY !== "auto") {
+      expect(el.scrollHeight, `${name} text height`).toBeLessThanOrEqual(el.clientHeight);
+    }
+    controls.push({ name, r });
+  }
   const overlaps = controls.flatMap((a, i) =>
     controls
       .slice(i + 1)
@@ -166,13 +188,26 @@ function expectControlsReachable(f: Fixture) {
 const inputWidth = (f: Fixture) =>
   get(f, '.quoll-find-widget [aria-label="Find"]').getBoundingClientRect().width;
 
-for (const width of [800, 400, 379, 300, 260]) {
+/** Alt+Enter with more matches than can be selected: the notice comes up. */
+async function hitSelectionLimit(f: Fixture) {
+  search(f, "fox");
+  press(f, get(f, '[aria-label="Find"]'), { key: "Enter", keyCode: 13, altKey: true });
+  await frames(f);
+  expect(get(f, ".quoll-find-notice").textContent).not.toBe("");
+}
+
+for (const width of [800, 400, 379, 300, 260, 220]) {
   it(`fits a ${width}px window without covering the corner buttons`, async () => {
-    const f = await mount("alpha\n", width);
+    const f = await mount(OVER_LIMIT, width);
     press(f, f.view.contentDOM, chordReplace);
     await frames(f);
-    expectControlsReachable(f);
+    expectAllReachable(f);
     expect(inputWidth(f)).toBeGreaterThanOrEqual(70);
+    await hitSelectionLimit(f);
+    expectAllReachable(f);
+    // The longest count there is, or the longest that fits beside the field.
+    get(f, ".quoll-find-count").textContent = width === 400 ? "? of 19999+" : "19999 of 19999+";
+    expectAllReachable(f);
   });
 }
 
@@ -189,7 +224,7 @@ for (const [sidebar, width, column, minInput] of [
   ["default", 220, 43, 30],
 ] as const) {
   it(`stays usable beside a pinned outline (${sidebar} sidebar in ${width}px)`, async () => {
-    const f = await mount(LINES, width);
+    const f = await mount(OVER_LIMIT, width);
     const host = get(f, ".quoll-editor");
     if (sidebar !== "default") {
       host.style.setProperty("--quoll-outline-sidebar-width", sidebar);
@@ -209,10 +244,21 @@ for (const [sidebar, width, column, minInput] of [
     await frames(f, 12);
     expect(host.classList.contains("quoll-outline-pinned")).toBe(true);
     expect(get(f, ".cm-editor").getBoundingClientRect().width).toBeCloseTo(column, 0);
-    expectControlsReachable(f);
+    expectAllReachable(f);
     expect(inputWidth(f)).toBeGreaterThanOrEqual(minInput);
     // The space kept above the document follows the taller box.
     expect(Number.parseFloat(f.view.scrollDOM.style.paddingTop)).toBeCloseTo(widgetBottom(f), 0);
+
+    await hitSelectionLimit(f);
+    expectAllReachable(f);
+    const field = get(f, ".quoll-find-field");
+    const warningBorder = f.win.getComputedStyle(field).borderTopStyle;
+    // Under 73px there is no room to read a message: the field's border shows
+    // that there is one, and its tooltip (and assistive tech) has the text.
+    const hidden = column < 73;
+    const clip = (selector: string) => f.win.getComputedStyle(get(f, selector)).clipPath;
+    expect(clip(".quoll-find-notice")).toBe(hidden ? "inset(50%)" : "none");
+    expect(warningBorder).toBe(hidden ? "dashed" : "solid");
 
     // The buttons sit right under the field here, so the error must not drop
     // over them.
@@ -222,12 +268,12 @@ for (const [sidebar, width, column, minInput] of [
     input.value = "(";
     input.dispatchEvent(new f.win.Event("input", { bubbles: true }));
     await frames(f);
-    expectControlsReachable(f);
+    expectAllReachable(f);
     const error = get(f, ".quoll-find-error").getBoundingClientRect();
-    if (column < 73) {
-      // No room for a readable message: the red field and assistive tech carry it.
-      expect(input.getAttribute("aria-describedby")).toBe("quoll-find-error");
-      expect(f.win.getComputedStyle(get(f, ".quoll-find-error")).clipPath).toBe("inset(50%)");
+    // Told apart from the warning by more than its colour.
+    expect(f.win.getComputedStyle(field).borderTopStyle).toBe("solid");
+    expect(clip(".quoll-find-error")).toBe(hidden ? "inset(50%)" : "none");
+    if (hidden) {
       return;
     }
     expect(error.height).toBeGreaterThan(0);

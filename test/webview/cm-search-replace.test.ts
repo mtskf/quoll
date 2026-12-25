@@ -359,9 +359,12 @@ describe("find widget", () => {
         enter(ui.find, { altKey: true });
         expect(view.state.selection.ranges).toHaveLength(1);
         expect(notice(ui)).toBe("Too many matches to select (limit: 1,000)");
+        // The only place a very narrow widget shows the text.
+        expect(ui.find.title).toBe(notice(ui));
         expect(view.root.activeElement).toBe(ui.find);
         change();
         expect(notice(ui)).toBe("");
+        expect(ui.find.title).toBe("");
       }
     });
 
@@ -554,10 +557,12 @@ describe("find widget", () => {
     expect(ui.find.getAttribute("aria-invalid")).toBe("true");
     const message = ui.dom.querySelector(`#${ui.find.getAttribute("aria-describedby")}`);
     expect(message?.textContent).toMatch(/regular expression/i);
+    expect(ui.find.title).toBe(message?.textContent);
     expect(ui.count()).toBe("No results");
     type(ui.find, "[f]");
     expect(ui.find.hasAttribute("aria-invalid")).toBe(false);
     expect(ui.find.hasAttribute("aria-describedby")).toBe(false);
+    expect(ui.find.title).toBe("");
     expect(ui.count()).toBe("? of 1");
   });
 });

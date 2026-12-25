@@ -1413,6 +1413,14 @@ const findControlFocusRing = {
   outlineOffset: "-1px",
 };
 
+/** Left to assistive tech, where the widget is too narrow to show it. */
+const findVisuallyHidden = {
+  position: "absolute",
+  width: "1px",
+  height: "1px",
+  clipPath: "inset(50%)",
+};
+
 const searchPanelThemeSpec = {
   // The widget floats: with only the widget in it, the panel strip has no height,
   // border or fill of its own. (Go to line, a .cm-dialog, still gets a full strip.)
@@ -1588,7 +1596,8 @@ const searchPanelThemeSpec = {
   "@container (max-width: 459px)": {
     ".quoll-find-count": {
       minWidth: "0",
-      maxWidth: "69px",
+      // "? of 19999+"; only a larger index is cut short.
+      maxWidth: "73px",
       overflow: "hidden",
       textOverflow: "ellipsis",
     },
@@ -1605,30 +1614,29 @@ const searchPanelThemeSpec = {
     },
     ".quoll-find-field": { height: "auto", flexWrap: "wrap" },
     ".quoll-find-options": { flexWrap: "wrap", paddingBottom: "1px" },
-    // In the flow: dropped down, it would cover the buttons below the field.
-    ".quoll-find-error": {
+    // In the flow: dropped down, the error would cover the buttons below the
+    // field, and the notice could end below a short pane.
+    ".quoll-find-error, .quoll-find-notice:not(:empty)": {
       position: "static",
       flex: "1 0 100%",
+      gridColumn: "1 / -1",
       boxSizing: "border-box",
       maxHeight: "18vh",
       overflowY: "auto",
+      overflowWrap: "anywhere",
     },
+    ".quoll-find-count": { maxWidth: "none" },
     ".quoll-find-actions": { gridColumn: "2", height: "auto", flexWrap: "wrap" },
   },
   // Beside a pinned outline: the count is left to screen readers (VS Code drops
   // it in its narrow widget too).
   "@container (max-width: 219px)": {
-    ".quoll-find-count": {
-      position: "absolute",
-      width: "1px",
-      height: "1px",
-      clipPath: "inset(50%)",
-    },
+    ".quoll-find-count": findVisuallyHidden,
   },
   // A pinned outline can leave as little as a fifth of a 220px editor group.
   // Under 73px the toggle's column would cut the input below 30px, so the
-  // toggle gets its own row. The error text has no readable width left: the
-  // field's error border stays, and assistive tech still reads the message.
+  // toggle gets its own row. Messages have no readable width left: the field's
+  // border shows that there is one, its tooltip and assistive tech have the text.
   "@container (max-width: 72px)": {
     ".quoll-find-widget": {
       right: "2px",
@@ -1638,11 +1646,12 @@ const searchPanelThemeSpec = {
     },
     ".quoll-find-replace-toggle": { gridRow: "auto", width: "auto", height: "22px" },
     ".quoll-find-field, .quoll-find-actions": { gridColumn: "1" },
-    ".quoll-find-error": {
-      position: "absolute",
-      width: "1px",
-      height: "1px",
-      clipPath: "inset(50%)",
+    ".quoll-find-error, .quoll-find-notice:not(:empty)": findVisuallyHidden,
+    // Dashed: some themes (High Contrast) give errors the same colour.
+    ".quoll-find-widget:has(.quoll-find-notice:not(:empty)) .quoll-find-field:has([main-field])": {
+      border:
+        "1px dashed var(--vscode-inputValidation-warningBorder, var(--vscode-editorWarning-foreground, currentColor))",
+      outline: "none",
     },
   },
   ".cm-searchMatch": {
