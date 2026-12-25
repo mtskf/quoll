@@ -4,7 +4,6 @@
 import { stat } from "node:fs/promises";
 import { Position, Selection, type Uri, window, workspace } from "vscode";
 import { resolveRealContainment } from "../links/real-containment.js";
-import { openOwnText } from "./own-text-opens.js";
 
 /** True only when `target` exists, is a regular file, AND its REAL (symlink-
  *  canonicalised) path stays within `root`'s real path. realpath'ing BOTH sides
@@ -46,7 +45,5 @@ export async function revealCodeReference(uri: Uri, line?: number, col?: number)
   const doc = await workspace.openTextDocument(uri);
   const raw = new Position(Math.max(0, (line ?? 1) - 1), Math.max(0, (col ?? 1) - 1));
   const pos = doc.validatePosition(raw);
-  await openOwnText(uri.toString(), () =>
-    window.showTextDocument(doc, { selection: new Selection(pos, pos), preview: true })
-  );
+  await window.showTextDocument(doc, { selection: new Selection(pos, pos), preview: true });
 }
