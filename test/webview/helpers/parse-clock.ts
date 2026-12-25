@@ -22,8 +22,7 @@
  * row 2b asserts a regression outright.
  */
 export type ParseClock =
-  | { readonly kind: "frozen" }
-  | { readonly kind: "fuel"; readonly calls: number };
+  { readonly kind: "frozen" } | { readonly kind: "fuel"; readonly calls: number };
 
 export const FROZEN: ParseClock = { kind: "frozen" };
 

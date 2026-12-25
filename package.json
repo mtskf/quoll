@@ -357,7 +357,7 @@
     "@lezer/markdown": "1.8.3"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@types/mocha": "^10",
     "@types/node": "20.16.0",
     "@types/vscode": "1.94.0",
