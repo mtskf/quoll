@@ -196,6 +196,16 @@ async function hitSelectionLimit(f: Fixture) {
   expect(get(f, ".quoll-find-notice").textContent).not.toBe("");
 }
 
+/** An invalid pattern, with focus in its field: the error comes up. */
+async function enterInvalidRegexp(f: Fixture) {
+  const input = get(f, '[aria-label="Find"]') as HTMLInputElement;
+  get(f, '[aria-label="Use regular expression"]').click();
+  input.focus();
+  input.value = "(";
+  input.dispatchEvent(new f.win.Event("input", { bubbles: true }));
+  await frames(f);
+}
+
 for (const width of [800, 400, 379, 300, 260, 220]) {
   it(`fits a ${width}px window without covering the corner buttons`, async () => {
     const f = await mount(OVER_LIMIT, width);
@@ -208,6 +218,22 @@ for (const width of [800, 400, 379, 300, 260, 220]) {
     // The longest count there is, or the longest that fits beside the field.
     get(f, ".quoll-find-count").textContent = width === 400 ? "? of 19999+" : "19999 of 19999+";
     expectAllReachable(f);
+  });
+}
+
+for (const width of [800, 380]) {
+  it(`shows the regex error clear of the replace row in a ${width}px window`, async () => {
+    const f = await mount(LINES, width);
+    press(f, f.view.contentDOM, chordReplace);
+    await frames(f);
+    const box = () => get(f, ".quoll-find-widget").getBoundingClientRect().toJSON();
+    const before = box();
+    await enterInvalidRegexp(f);
+    // expectAllReachable skips a message that is not on show.
+    expect(get(f, ".quoll-find-error").getBoundingClientRect().height).toBeGreaterThan(0);
+    expectAllReachable(f);
+    // Nothing moves while a pattern is being typed.
+    expect(box()).toEqual(before);
   });
 }
 
@@ -262,12 +288,7 @@ for (const [sidebar, width, column, minInput] of [
 
     // The buttons sit right under the field here, so the error must not drop
     // over them.
-    const input = get(f, '[aria-label="Find"]') as HTMLInputElement;
-    get(f, '[aria-label="Use regular expression"]').click();
-    input.focus();
-    input.value = "(";
-    input.dispatchEvent(new f.win.Event("input", { bubbles: true }));
-    await frames(f);
+    await enterInvalidRegexp(f);
     expectAllReachable(f);
     const error = get(f, ".quoll-find-error").getBoundingClientRect();
     // Told apart from the warning by more than its colour.
