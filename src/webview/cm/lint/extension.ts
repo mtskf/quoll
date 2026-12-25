@@ -142,7 +142,7 @@ const LINT_DEBOUNCE_MS = 250;
 // How long one slice of a run may keep the thread before it hands it back. The
 // bar is 5 ms per task (PERF.md); the rest is room for the step that crosses the
 // deadline. Measurements: PERF-log.md, PERF-05.
-const LINT_SLICE_MS = 3;
+const LINT_SLICE_MS = 2;
 
 type LintRun = Steps<LintDiagnostic[]>;
 
@@ -378,7 +378,7 @@ export function toWireDiagnostics(
 ): LintDiagnosticWire[] {
   return capForWire(diagnostics).map((d) => {
     const start = doc.lineAt(d.from);
-    const end = doc.lineAt(d.to);
+    const end = d.to <= start.to ? start : doc.lineAt(d.to); // most findings end on their first line
     return {
       startLine: start.number - 1,
       startCharacter: d.from - start.from,

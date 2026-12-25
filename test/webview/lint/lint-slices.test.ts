@@ -14,7 +14,8 @@ import { RULES } from "../../../src/webview/cm/lint/rules/index.js";
 // Each clock read moves the fake clock on by 1 ms, so a slice covers only a few
 // steps. The repeated lines make the document several steps long (UNITS_PER_STEP).
 describe("the editor runs the lint in slices", () => {
-  const DOC = "# A\n\n### This is very good\n\ntext \n\n\n\n- item \n".repeat(40);
+  const PART = "# A\n\n### This is very good\n\ntext \n\n\n\n- item \n";
+  const DOC = PART.repeat(40);
   const prose = new Compartment();
   let view: EditorView;
   let published: number;
@@ -81,9 +82,10 @@ describe("the editor runs the lint in slices", () => {
   // Every point of a run is a place where typing can resume, including the gap
   // between the last slice and the publish.
   it("never publishes a result for an older document, wherever the edit lands", () => {
-    const next = `# Other \n${DOC}`;
+    const text = PART.repeat(8); // short, as every point of its run is tried
+    const next = `# Other \n${text}`;
     for (let stopAfter = 0; ; stopAfter++) {
-      setDoc(DOC);
+      setDoc(text);
       published = 0;
       vi.advanceTimersByTime(250);
       for (let i = 0; i < stopAfter; i++) {
