@@ -120,6 +120,14 @@ async function injectPrelude(url) {
   socket.close();
 }
 
+// Read before anything is started. An orphan belongs to launchd, pid 1, and that never
+// changes, so the check further down would not notice a launcher that died before now.
+const launcher = process.ppid;
+if (launcher === 1) {
+  console.error("[background-vscode] the process that launched it is gone; not starting the app");
+  process.exit(1);
+}
+
 const { [BIN_ENV]: bin, ...env } = process.env;
 if (!bin) {
   console.error(`[background-vscode] ${BIN_ENV} must name the VS Code binary to run`);
@@ -129,23 +137,34 @@ if (!bin) {
 delete env.ELECTRON_RUN_AS_NODE;
 
 // Nobody could see or close an app that outlived this script, paused or running, and
-// SIGKILL leaves no chance to clean up here. So a guardian blocks on a pipe that only
-// this process holds, and kills the app when the pipe closes. It is told the pid
-// as soon as there is one, and gets its own process group so that Ctrl+C misses it.
+// SIGKILL leaves no chance to clean up here. So a guardian reads the app's pid from a
+// pipe, then blocks until the pipe closes and kills the app. It gets its own process
+// group so that Ctrl+C misses it.
 const guardian = spawn("/bin/sh", ["-c", 'read -r pid && { read -r _; kill -9 "$pid"; }'], {
   stdio: ["pipe", "ignore", "ignore"],
   detached: true,
 });
 
+// The app writes its own pid to that pipe (fd 3): a shell does it, then becomes the app
+// under the same pid. If this script wrote it, dying just before would strand the app.
+// The shell closes its end first, which leaves this script as the only holder.
+const REGISTER_THEN_RUN = 'echo $$ >&3; exec 3>&-; exec "$0" "$@"';
+
 let preludeRan = false;
 const app = spawn(
-  bin,
-  ["--inspect-brk=127.0.0.1:0", ...KEEP_RENDERING, ...process.argv.slice(2)],
+  "/bin/sh",
+  [
+    "-c",
+    REGISTER_THEN_RUN,
+    bin,
+    "--inspect-brk=127.0.0.1:0",
+    ...KEEP_RENDERING,
+    ...process.argv.slice(2),
+  ],
   // stderr is piped because the inspector announces its URL there.
-  { env, stdio: ["inherit", "inherit", "pipe"] }
+  { env, stdio: ["inherit", "inherit", "pipe", guardian.stdin] }
 );
 if (app.pid) {
-  guardian.stdin.write(`${app.pid}\n`);
   console.error(`[background-vscode] app pid ${app.pid}`);
 }
 const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
@@ -155,7 +174,6 @@ for (const signal of signals) {
 // Covers an ordinary exit or crash of this script. Does nothing once the app has exited.
 process.on("exit", () => app.kill("SIGKILL"));
 // The same goes for an app whose launcher died: nobody is waiting for it any more.
-const launcher = process.ppid;
 setInterval(() => {
   if (process.ppid !== launcher) {
     process.exit(1);

@@ -5,7 +5,15 @@
 // also pins its shebang and executable bit, which test-electron relies on.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -271,6 +279,61 @@ describe.skipIf(process.platform === "win32")("background-vscode", { timeout: 30
     await until(() => appPid(run.stderr) > 0);
     run.child.kill("SIGKILL");
     await until(() => !alive(appPid(run.stderr)));
+  });
+
+  it("leaves no app behind when the wrapper is killed the moment the app has started", async () => {
+    const bin = shellBin("exec sleep 60");
+    const pidFile = join(dir, "pid");
+    // Preloaded into the wrapper: SIGKILL it inside the spawn() call that starts the
+    // app, so that nothing the wrapper would do next can help.
+    const hook = join(dir, "die-after-spawn.cjs");
+    writeFileSync(
+      hook,
+      `
+const cp = require("node:child_process");
+const { spawn } = cp;
+cp.spawn = (file, args, options) => {
+  const child = spawn(file, args, options);
+  if ([file, ...args].includes(${JSON.stringify(bin)})) {
+    require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+    process.kill(process.pid, "SIGKILL");
+  }
+  return child;
+};
+require("node:module").syncBuiltinESMExports();
+`
+    );
+    const run = start(bin, [], { NODE_OPTIONS: `--require=${hook}` });
+    await once(run.child, "exit");
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    appPids.push(pid);
+    expect(pid).toBeGreaterThan(0);
+    await until(() => !alive(pid));
+  });
+
+  // Only launchd is sure to adopt orphans as pid 1; on Linux it can be a subreaper.
+  it.runIf(process.platform === "darwin")(
+    "does not start the app when its launcher is already gone",
+    async () => {
+      // The shell exits at once; by the time the wrapper starts, it is an orphan.
+      const launcher = track(
+        spawn("/bin/sh", ["-c", `(sleep 0.5; exec '${SCRIPT}') &`], {
+          cwd: dir,
+          env: { ...process.env, QUOLL_BACKGROUND_VSCODE_BIN: fakeApp(PRINT_LAUNCH) },
+        })
+      );
+      await launcher.exit;
+      expect(launcher.stderr).toContain("the process that launched it is gone");
+      expect(launcher.stderr).not.toContain("app pid");
+      expect(launcher.stdout).toBe("");
+    }
+  );
+
+  it("fails clearly when the binary does not exist", async () => {
+    const run = start(join(dir, "missing"));
+    const [code] = await run.exit;
+    expect(code).toBeGreaterThan(0);
+    expect(run.stderr).toMatch(/missing.*(No such file|not found|ENOENT)/);
   });
 
   it("refuses to start without the real binary", () => {
