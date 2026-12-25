@@ -2,6 +2,7 @@ import { commands, type ExtensionContext, ExtensionMode, window } from "vscode";
 import { registerFormatCommands } from "./commands/format-commands.js";
 import { registerPastePlainCommand } from "./commands/paste-plain-command.js";
 import { QuollEditorPanel } from "./session/quoll-editor-panel.js";
+import { registerMarkdownTextTabContext } from "./surface/markdown-text-tab.js";
 import { showSafely } from "./surface/show-safely.js";
 import { __clearSurfaceMemoryForTest } from "./surface/surface-memory.js";
 import { registerSurfaceRestoreWatcher } from "./surface/surface-restore-watcher.js";
@@ -30,6 +31,7 @@ export async function activate(context: ExtensionContext) {
 
   context.subscriptions.push(QuollEditorPanel.register(context, harness));
   context.subscriptions.push(registerToggleEditor());
+  context.subscriptions.push(registerMarkdownTextTabContext());
   // Title-bar "Reopen in Text Editor" (file-code icon) — the Quoll→text half of
   // the Rich ↔ Text switch, driving the same swap path as quoll.toggleEditor's
   // to-text case. The other direction (cat icon → Quoll, quoll.editWith below)

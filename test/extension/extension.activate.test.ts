@@ -25,7 +25,7 @@ vi.mock("../../src/extension/session/quoll-editor-panel.js", () => ({
   },
 }));
 
-import type { ExtensionContext } from "vscode";
+import { commands, type ExtensionContext } from "vscode";
 import { activate } from "../../src/extension/extension.js";
 import { QuollEditorPanel } from "../../src/extension/session/quoll-editor-panel.js";
 import { ExtensionMode } from "../extension/vscode-stub.js";
@@ -57,6 +57,17 @@ describe("activate", () => {
     expect(registerMock).toHaveBeenCalledTimes(1);
     // Second arg is the harness; under Production it must be undefined.
     expect(registerMock.mock.calls[0]?.[1]).toBeUndefined();
+  });
+
+  // The toggle keybinding's `when` reads this key; without the registration it
+  // stays unset and the chord is dead outside the text.
+  it("publishes the markdown-text-tab context key", async () => {
+    const execute = vi.spyOn(commands, "executeCommand");
+    await activate(
+      asExtensionContext({ extensionMode: ExtensionMode.Production, subscriptions: [] })
+    );
+    expect(execute).toHaveBeenCalledWith("setContext", "quoll.markdownTextTabActive", false);
+    execute.mockRestore();
   });
 
   it("returns { __test: { harness } } under ExtensionMode.Test", async () => {

@@ -165,8 +165,19 @@ export function fireTabChange(e: unknown): void {
   }
 }
 
+// window.tabGroups.onDidChangeTabGroups, for markdown-text-tab.test.ts: moving
+// between editor groups changes the active tab without a tab event.
+const stubTabGroupChangeListeners: TabChangeListener[] = [];
+
+export function fireTabGroupChange(e: unknown): void {
+  for (const cb of [...stubTabGroupChangeListeners]) {
+    cb(e);
+  }
+}
+
 export function resetStubTabListeners(): void {
   stubTabChangeListeners.length = 0;
+  stubTabGroupChangeListeners.length = 0;
 }
 
 export const window = {
@@ -220,6 +231,17 @@ export const window = {
           const i = stubTabChangeListeners.indexOf(listener);
           if (i >= 0) {
             stubTabChangeListeners.splice(i, 1);
+          }
+        },
+      };
+    },
+    onDidChangeTabGroups: (listener: TabChangeListener) => {
+      stubTabGroupChangeListeners.push(listener);
+      return {
+        dispose: (): void => {
+          const i = stubTabGroupChangeListeners.indexOf(listener);
+          if (i >= 0) {
+            stubTabGroupChangeListeners.splice(i, 1);
           }
         },
       };
