@@ -1625,6 +1625,26 @@ const searchPanelThemeSpec = {
       clipPath: "inset(50%)",
     },
   },
+  // A pinned outline can leave as little as a fifth of a 220px editor group.
+  // Under 73px the toggle's column would cut the input below 30px, so the
+  // toggle gets its own row. The error text has no readable width left: the
+  // field's error border stays, and assistive tech still reads the message.
+  "@container (max-width: 72px)": {
+    ".quoll-find-widget": {
+      right: "2px",
+      width: "calc(100% - 4px)",
+      padding: "3px 1px",
+      gridTemplateColumns: "minmax(0, 1fr)",
+    },
+    ".quoll-find-replace-toggle": { gridRow: "auto", width: "auto", height: "22px" },
+    ".quoll-find-field, .quoll-find-actions": { gridColumn: "1" },
+    ".quoll-find-error": {
+      position: "absolute",
+      width: "1px",
+      height: "1px",
+      clipPath: "inset(50%)",
+    },
+  },
   ".cm-searchMatch": {
     backgroundColor: "var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33))",
   },

@@ -176,14 +176,20 @@ for (const width of [800, 400, 379, 300, 260]) {
   });
 }
 
-for (const [sidebar, column, minInput] of [
-  ["default", 139, 80],
+// The sidebar takes at most 80% of the window, so the column is at least 20% of
+// it. 220px is the narrowest editor group VS Code allows, hence the narrowest
+// column there is. 30px of input still shows a few characters and the caret.
+for (const [sidebar, width, column, minInput] of [
+  ["default", 400, 139, 80],
   // (Columns are 1px short of the arithmetic: the sidebar's border.)
   // The resize handle's limit: 80% of the window.
-  ["320px", 79, 30],
+  ["320px", 400, 79, 30],
+  ["default", 300, 59, 30],
+  ["default", 260, 51, 30],
+  ["default", 220, 43, 30],
 ] as const) {
-  it(`stays usable beside a pinned outline (${sidebar} sidebar in 400px)`, async () => {
-    const f = await mount(LINES, 400);
+  it(`stays usable beside a pinned outline (${sidebar} sidebar in ${width}px)`, async () => {
+    const f = await mount(LINES, width);
     const host = get(f, ".quoll-editor");
     if (sidebar !== "default") {
       host.style.setProperty("--quoll-outline-sidebar-width", sidebar);
@@ -218,6 +224,12 @@ for (const [sidebar, column, minInput] of [
     await frames(f);
     expectControlsReachable(f);
     const error = get(f, ".quoll-find-error").getBoundingClientRect();
+    if (column < 73) {
+      // No room for a readable message: the red field and assistive tech carry it.
+      expect(input.getAttribute("aria-describedby")).toBe("quoll-find-error");
+      expect(f.win.getComputedStyle(get(f, ".quoll-find-error")).clipPath).toBe("inset(50%)");
+      return;
+    }
     expect(error.height).toBeGreaterThan(0);
     expect(get(f, '[aria-label="Close"]').getBoundingClientRect().top).toBeGreaterThanOrEqual(
       error.bottom
