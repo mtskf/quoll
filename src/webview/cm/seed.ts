@@ -51,9 +51,28 @@ export const quollDocumentEol = Facet.define<DocumentEol, DocumentEol>({
 /** Render a CM document as the HOST's bytes: LF interior → the document's own
  *  EOL. Deliberately PURE — the EOL is an argument, not a state read — so the
  *  round-trip parity gate can use it with no `EditorState` at all. Callers
- *  inside the editor pass `state.facet(quollDocumentEol)`. */
+ *  inside the editor go through {@link createDocumentSerializer} and pass
+ *  `state.facet(quollDocumentEol)`. Exported for tests. */
 export function serializeDocument(doc: Text, eol: DocumentEol): string {
   return doc.sliceString(0, doc.length, eol);
+}
+
+/** {@link serializeDocument} that keeps its last result. One edit cycle asks for
+ *  the same document's bytes several times (post, buffer, ack comparison), and
+ *  each render costs time proportional to the document.
+ *
+ *  The key is the `Text` itself, compared by identity: a `Text` is immutable, so
+ *  the same object always renders the same bytes. The EOL is the other half of
+ *  the key because an EOL-only change can leave the document object as it is.
+ *  One slot is enough — callers read the live document, which only moves on. */
+export function createDocumentSerializer(): typeof serializeDocument {
+  let last: { doc: Text; eol: DocumentEol; text: string } | null = null;
+  return (doc, eol) => {
+    if (last === null || last.doc !== doc || last.eol !== eol) {
+      last = { doc, eol, text: serializeDocument(doc, eol) };
+    }
+    return last.text;
+  };
 }
 
 /** Split `rawText` into the clean CodeMirror `Text` line model the editor
