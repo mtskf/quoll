@@ -147,6 +147,9 @@ export interface ReturnDeps {
   closeTextTab: (textTab: Tab) => Thenable<boolean>;
   /** Whether a single click opens a preview tab (`workbench.editor.enablePreview`). */
   previewsEnabled: () => boolean;
+  /** Whether closing the tab in front shows the one that was in front before it,
+   *  not its neighbour (`workbench.editor.focusRecentEditorAfterClose`). */
+  closeGoesToLastTab: () => boolean;
 }
 
 const REAL_RETURN_DEPS: ReturnDeps = {
@@ -159,15 +162,23 @@ const REAL_RETURN_DEPS: ReturnDeps = {
   closeTextTab: (textTab) => window.tabGroups.close(textTab),
   previewsEnabled: () =>
     workspace.getConfiguration("workbench.editor").get<boolean>("enablePreview", true),
+  closeGoesToLastTab: () =>
+    workspace
+      .getConfiguration("workbench.editor")
+      .get<boolean>("focusRecentEditorAfterClose", true),
 };
 
-/** Bring the Quoll tab in `textTab`'s group forward, then close `textTab`. A text
- *  tab that is not in front of the active group (opened in the background, or left
- *  by the user) is only closed: the user stays where they are. Never saves, and
- *  leaves both tabs open when the file has unsaved changes or a step fails. Never
- *  throws: like the restore, it was not asked for by a command, so a failure is
- *  only logged. Marks the file (`isReturningToQuoll`) until it settles or is
- *  cancelled. */
+/** Bring the Quoll tab in `textTab`'s group forward, then close `textTab`. Two
+ *  cases differ, because the view must stay where the user is:
+ *  - The text tab is not in front of its group (opened in the background, or left
+ *    by the user): it is only closed, which changes nothing visible.
+ *  - It is in front, but another group is active: it is only closed if that leads
+ *    back to the Quoll tab. Otherwise the file would show nowhere, so it stays.
+ *  Call it from the text tab's opened event, before that tab comes to the front.
+ *  Never saves, and leaves both tabs open when the file has unsaved changes or a
+ *  step fails. Never throws: like the restore, it was not asked for by a command,
+ *  so a failure is only logged. Marks the file (`isReturningToQuoll`) until it
+ *  settles or is cancelled. */
 export async function returnToQuollTab(
   uri: Uri,
   textTab: Tab,
@@ -178,6 +189,11 @@ export async function returnToQuollTab(
   const column = textTab.group.viewColumn;
   const cancel = new AbortController();
   returning.set(uriKey, cancel);
+  // False too when the new tab replaced a preview tab that was in front of Quoll:
+  // VS Code reports that one closed first, and no tab as active.
+  const quollWasInFront = textTab.group.tabs.some(
+    (t) => t.isActive && isQuollTab(t, uriKey, quollViewType)
+  );
   // Looked up again after every wait: tab objects do not survive a tab change.
   // None once cancelled: the text tab is not this return's to handle any more.
   const liveTextTab = (): Tab | undefined =>
@@ -193,10 +209,13 @@ export async function returnToQuollTab(
     if (live === undefined || doc.isDirty) {
       return;
     }
-    // Otherwise only close: the user is elsewhere, and `vscode.openWith` would
-    // activate this group even with `preserveFocus`. The close does not. (A move
-    // that VS Code has not reported yet is missed: the reveal then wins.)
+    // No reveal in an inactive group: `vscode.openWith` would activate it even with
+    // `preserveFocus`. The close does not. (A move that VS Code has not reported yet
+    // is missed: the reveal then wins.)
     const bringForward = live.isActive && isActiveGroup();
+    if (live.isActive && !bringForward && !(quollWasInFront && deps.closeGoesToLastTab())) {
+      return;
+    }
     const wasPreview = live.isPreview;
     if (bringForward) {
       // The API does not say where the focus is. A single click leaves it in its

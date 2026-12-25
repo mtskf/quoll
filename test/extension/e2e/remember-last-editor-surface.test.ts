@@ -309,4 +309,22 @@ describe("remember last editor surface (session-only)", function () {
     assert.deepStrictEqual(tabKinds(uri), ["quoll@1"]);
     assert.strictEqual(vscode.window.tabGroups.activeTabGroup.viewColumn, vscode.ViewColumn.Two);
   });
+
+  it("leaves the text tab in an inactive group when another file was in front of Quoll", async () => {
+    const uri = tempMd("reopen-behind-other-group.md");
+    const inFront = tempMd("in-front.md");
+    const other = tempMd("other-group-2.md");
+    await openInQuoll(uri);
+    await vscode.window.showTextDocument(inFront, { preview: false });
+    await vscode.window.showTextDocument(other, { viewColumn: vscode.ViewColumn.Two });
+    await vscode.window.showTextDocument(uri, {
+      viewColumn: vscode.ViewColumn.One,
+      preserveFocus: true,
+      preview: false,
+    });
+    await tick(600); // give any (erroneous) return time to fire
+    assert.deepStrictEqual(tabKinds(uri), ["quoll@1", "text@1"]);
+    assert.ok(allTabs().find(textTab(uri))?.isActive, "the requested file shows");
+    assert.strictEqual(vscode.window.tabGroups.activeTabGroup.viewColumn, vscode.ViewColumn.Two);
+  });
 });

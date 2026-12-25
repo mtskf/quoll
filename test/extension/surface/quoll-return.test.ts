@@ -135,6 +135,7 @@ describe("opening a file that already has a Quoll tab", () => {
   let roundTrip: () => void;
   let deps: ReturnDeps;
   let previewsEnabled: boolean;
+  let closeGoesToLastTab: boolean;
   let closes: boolean;
   let err: MockInstance<typeof console.error>;
   let sub: { dispose(): void };
@@ -150,6 +151,7 @@ describe("opening a file that already has a Quoll tab", () => {
     window.visibleTextEditors = [];
     calls = [];
     previewsEnabled = true;
+    closeGoesToLastTab = true;
     closes = true;
     err = vi.spyOn(console, "error").mockImplementation(() => {});
     doc = { isDirty: false };
@@ -176,6 +178,7 @@ describe("opening a file that already has a Quoll tab", () => {
         return closes;
       },
       previewsEnabled: () => previewsEnabled,
+      closeGoesToLastTab: () => closeGoesToLastTab,
     };
     const restore: RestoreDeps = {
       openDoc: async () => doc as TextDocument,
@@ -519,7 +522,7 @@ describe("opening a file that already has a Quoll tab", () => {
 
   describe("focus", () => {
     // `vscode.openWith` activates its group even with `preserveFocus`, so there is
-    // no reveal: the close alone leads back to the Quoll tab (logged from 1.151.1).
+    // no reveal. Quoll was in front before the open, so the close leads back to it.
     it("stays in another editor group the user has moved to", async () => {
       showTab(2, {});
       openText(1, { pinned: true });
@@ -531,9 +534,55 @@ describe("opening a file that already has a Quoll tab", () => {
       expectOnlyQuoll();
     });
 
+    // The close would show another file, or might: the requested one stays visible.
+    it.each([
+      [
+        "another tab was in front of Quoll",
+        () => {
+          next = showTab(1, {});
+        },
+      ],
+      [
+        "a preview tab in front of Quoll was replaced",
+        () => {
+          // VS Code reports the replaced tab as closed first, with no tab active.
+          const preview = addTab(1, {});
+          activate(preview);
+          closeTab(preview);
+        },
+      ],
+      [
+        "VS Code goes to the neighbour tab after a close",
+        () => {
+          closeGoesToLastTab = false;
+        },
+      ],
+    ])("leaves the text tab in an inactive group when %s", async (_label, arrange) => {
+      arrange();
+      showTab(2, {});
+      activateGroup(2);
+      const text = openText(1, { pinned: true });
+      showText();
+      roundTrip();
+      await flush();
+      expect(calls).toEqual([]);
+      expect(groups[0]?.tabs).toContain(text);
+      expect(text.isActive).toBe(true);
+      expect(isReturningToQuoll(A)).toBe(false);
+    });
+
     it.each([
       ["another group", () => activateGroup(2)],
+      [
+        "another group that shows the same file in Quoll",
+        () => {
+          showTab(2, new TabInputCustom(uri, QUOLL));
+          activateGroup(2);
+        },
+      ],
       ["another tab", () => void showTab(1, {})],
+      // Cancelled while the Quoll tab is still in front: the text opens later.
+      ["the text editor with the switch", () => openOwnText(A, async () => {})],
     ])(
       "is not taken after a double click when the user moved to %s meanwhile",
       async (_l, move) => {
@@ -547,7 +596,7 @@ describe("opening a file that already has a Quoll tab", () => {
         const close = deps.closeTextTab;
         deps.closeTextTab = async (tab) => {
           const closed = await close(tab);
-          move();
+          await move();
           return closed;
         };
         showText();
