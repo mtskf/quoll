@@ -1,6 +1,7 @@
 // Real-chromium gates for how find matches look (searchPanelThemeSpec in
 // cm/theme.ts): happy-dom resolves neither var() nor relative colours. Colours
 // are compared as painted, so a different way to write the same look passes.
+import type { EditorSelection } from "@codemirror/state";
 import { afterEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { productionPasteFixture } from "./helpers/production-paste-fixture.js";
@@ -420,3 +421,62 @@ for (const selected of [false, true]) {
     expect(looks()).toEqual(before);
   });
 }
+
+const THEME_TEXT = { findMatchForeground: "#ffff00", findMatchHighlightForeground: "#00ffff" };
+
+for (const [name, extra] of [
+  ["with the theme's text colours", THEME_TEXT],
+  ["without them", {}],
+] as const) {
+  it(`colours the text the same in a read-only document (${name})`, async () => {
+    const f = await mount({ ...DARK_2026, ...extra });
+    await find(f, "fox");
+    const colours = async () => {
+      const seen: string[][] = [];
+      for (let nth = 0; nth < 6; nth++) {
+        await goTo(f, "fox", nth);
+        seen.push(
+          [...f.win.document.querySelectorAll(".cm-searchMatch")]
+            .flatMap(textHolders)
+            .map((el) => f.win.getComputedStyle(el).color)
+        );
+      }
+      return seen;
+    };
+    const editable = await colours();
+    expect(editable.flat().length).toBeGreaterThanOrEqual(36);
+    await f.readOnly();
+    expect(f.view.contentDOM.contentEditable).toBe("false");
+    expect(await colours()).toEqual(editable);
+  });
+}
+
+it("leaves a selection of part of a match its own text colour", async () => {
+  // Off macOS a secondary selection recolours its text while the window has focus.
+  const f = await mount({ ...DARK_2026, ...THEME_TEXT }, "a foxglove b\n\nlast\n", "Linux x86_64");
+  await find(f, "foxglove");
+  f.view.focus();
+  f.win.dispatchEvent(new f.win.Event("focus"));
+  const Selection = f.view.state.selection.constructor as typeof EditorSelection;
+  f.view.dispatch({
+    selection: Selection.create([Selection.range(2, 5), Selection.range(14, 18)], 1),
+  });
+  await frames(f);
+  const part = one(f, ".cm-searchMatch .quoll-secondary-selection");
+  expect(part.textContent).toBe("fox");
+  const probe = f.win.document.body.appendChild(f.win.document.createElement("span"));
+  probe.style.color = "HighlightText";
+  expect(f.win.getComputedStyle(part).color).toBe(f.win.getComputedStyle(probe).color);
+  expect(paint(f.win.getComputedStyle(other(f)).color)).toEqual([0, 255, 255, 255]);
+});
+
+it("colours a rendered entity like the text around it", async () => {
+  const f = await mount({ ...DARK_2026, ...THEME_TEXT }, "text\n\n# Title &#169; end\n");
+  await find(f, "Title &#169; end");
+  f.view.dispatch({ selection: { anchor: 0 } });
+  await frames(f);
+  const entity = one(f, ".cm-searchMatch .quoll-numeric-entity");
+  for (const el of [entity, ...textHolders(other(f))]) {
+    expect(paint(f.win.getComputedStyle(el).color), el.outerHTML).toEqual([0, 255, 255, 255]);
+  }
+});

@@ -1440,10 +1440,17 @@ const inkLevel = (white: number) => `clamp(0, (0.179 - y) * infinity, ${white})`
 const inkOn = (color: string) =>
   `color(from ${color} xyz-d65 ${inkLevel(0.9505)} ${inkLevel(1)} ${inkLevel(1.089)})`;
 const OTHER_MATCH = ".cm-searchMatch:not(.cm-searchMatch-selected)";
-// The text elements inside a match. Widgets can sit there too (task checkbox,
-// code block controls) and keep their own look. Chained `:not()`s, because
+// What takes a match's text colour: everything inside it but selected text and the
+// code block controls, which have their own. Named one by one, because
+// contenteditable=false does not tell controls from text: a rendered entity has it,
+// and so has the whole content of a read-only document. Chained `:not()`s, because
 // style-mod splits a selector at every comma.
-const MATCH_TEXT = ":not([contenteditable=false]):not([contenteditable=false] *)";
+const MATCH_TEXT = [
+  ":not(.quoll-secondary-selection)",
+  ":not(.quoll-copy-button-wrap *)",
+  ":not(.quoll-language-picker-label)",
+  ":not(.quoll-language-picker-label *)",
+].join("");
 
 const searchPanelThemeSpec = {
   // The widget floats: with only the widget in it, the panel strip has no height,
@@ -1704,10 +1711,9 @@ const searchPanelThemeSpec = {
   },
   // The solid fill can be any colour, so neither syntax colours nor dimmed marks
   // are safe on it.
-  [`.cm-searchMatch-selected, .cm-searchMatch-selected ${MATCH_TEXT}:not(.quoll-secondary-selection)`]:
-    {
-      color: `var(--vscode-editor-findMatchForeground, ${inkOn("var(--quoll-find-match-fill)")})`,
-    },
+  [`.cm-searchMatch-selected, .cm-searchMatch-selected ${MATCH_TEXT}`]: {
+    color: `var(--vscode-editor-findMatchForeground, ${inkOn("var(--quoll-find-match-fill)")})`,
+  },
   ".cm-searchMatch-selected .quoll-syntax-reveal": { opacity: "1" },
   // Only when the theme sets it: a var() fallback could not say "keep the syntax
   // colour".
