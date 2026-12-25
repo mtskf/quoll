@@ -31,7 +31,7 @@
     "ai",
     "agent"
   ],
-  "version": "0.1.103",
+  "version": "0.1.104",
   "publisher": "mtskf",
   "type": "module",
   "engines": {
@@ -351,13 +351,13 @@
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.2",
+    "@codemirror/view": "^6.44.3",
     "@lezer/common": "^1.5.7",
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "1.8.3"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@types/mocha": "^10",
     "@types/node": "20.16.0",
     "@types/vscode": "1.94.0",
@@ -371,9 +371,9 @@
     "happy-dom": "^21.0.4",
     "mocha": "^11",
     "ovsx": "1.5.0",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.0",
     "typescript": "^5.9.3",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vitest": "^4.1.12"
   }
 }

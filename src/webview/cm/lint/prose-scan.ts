@@ -1,4 +1,5 @@
 import type { syntaxTree } from "@codemirror/language";
+import { type Steps, walkTree } from "./steps.js";
 
 // The Lezer tree type, derived from syntaxTree's return type per repo
 // convention (avoids widening the @lezer/common direct-dep import surface —
@@ -31,43 +32,44 @@ const MASKED_NODES = new Set(["InlineCode", "URL"]);
 // body) and `ctx.tree` (the body tree); the offsets returned are therefore
 // body-relative and the engine re-adds `bodyStart` once, exactly like every
 // other body rule. Callers must NOT add any document-absolute shift themselves.
-export function collectProseParagraphs(tree: Tree, text: string): ProseParagraph[] {
-  const paragraphs: ProseParagraph[] = [];
-  tree.iterate({
-    enter: (node) => {
-      if (node.name !== "Paragraph") {
-        return undefined; // descend (into blockquotes / list items) to find paragraphs
-      }
-      const from = node.from;
-      const to = node.to;
-      // Code units of the paragraph slice; masked spans are overwritten with
-      // spaces. Splitting to a code-unit array keeps masking offset-exact (a
-      // fully-masked span replaces both halves of any surrogate pair inside it,
-      // so no half-pair is ever left dangling; prose outside spans is untouched).
-      const chars = text.slice(from, to).split("");
-      // Bounded sub-walk of this paragraph's own inline children only.
-      tree.iterate({
-        from,
-        to,
-        enter: (child) => {
-          if (!MASKED_NODES.has(child.name)) {
-            return undefined;
-          }
-          // Clamp to the paragraph span (defensive: a node the walk surfaces
-          // could in principle straddle the boundary) so the slice indices stay
-          // in range and masking never throws.
-          const start = Math.max(child.from, from) - from;
-          const end = Math.min(child.to, to) - from;
-          for (let i = start; i < end; i++) {
-            chars[i] = " ";
-          }
-          return undefined;
-        },
-      });
-      paragraphs.push({ from, text: chars.join("") });
-      return false; // a Paragraph has no nested Paragraph — skip its subtree in the outer walk
-    },
+export function* collectProseParagraphs(tree: Tree, text: string): Steps<ProseParagraph[]> {
+  const ranges: { from: number; to: number }[] = [];
+  yield* walkTree(tree, (node) => {
+    if (node.name !== "Paragraph") {
+      return undefined; // descend (into blockquotes / list items) to find paragraphs
+    }
+    ranges.push({ from: node.from, to: node.to });
+    return false; // a Paragraph has no nested Paragraph — skip its subtree
   });
+  const paragraphs: ProseParagraph[] = [];
+  for (const { from, to } of ranges) {
+    yield;
+    // Code units of the paragraph slice; masked spans are overwritten with
+    // spaces. Splitting to a code-unit array keeps masking offset-exact (a
+    // fully-masked span replaces both halves of any surrogate pair inside it,
+    // so no half-pair is ever left dangling; prose outside spans is untouched).
+    const chars = text.slice(from, to).split("");
+    // Bounded sub-walk of this paragraph's own inline children only.
+    tree.iterate({
+      from,
+      to,
+      enter: (child) => {
+        if (!MASKED_NODES.has(child.name)) {
+          return undefined;
+        }
+        // Clamp to the paragraph span (defensive: a node the walk surfaces
+        // could in principle straddle the boundary) so the slice indices stay
+        // in range and masking never throws.
+        const start = Math.max(child.from, from) - from;
+        const end = Math.min(child.to, to) - from;
+        for (let i = start; i < end; i++) {
+          chars[i] = " ";
+        }
+        return undefined;
+      },
+    });
+    paragraphs.push({ from, text: chars.join("") });
+  }
   return paragraphs;
 }
 

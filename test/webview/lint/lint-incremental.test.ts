@@ -6,6 +6,7 @@ import {
   diffRange,
   lintMarkdown,
 } from "../../../src/webview/cm/lint/engine.js";
+import { runSteps } from "../../../src/webview/cm/lint/steps.js";
 
 // The same parser object the engine parses with (markdownLanguage.parser).
 const PARSER = markdownLanguage.parser;
@@ -106,12 +107,14 @@ describe("createIncrementalLinter matches full lintMarkdown", () => {
   ].join("\n");
 
   it("is identical for the seed document", () => {
-    const inc = createIncrementalLinter();
+    const lint = createIncrementalLinter();
+    const inc = (text: string) => runSteps(lint(text));
     expect(inc(base)).toEqual(lintMarkdown(base));
   });
 
   it("stays identical across a sequence of edits (fresh parse each check)", () => {
-    const inc = createIncrementalLinter();
+    const lint = createIncrementalLinter();
+    const inc = (text: string) => runSteps(lint(text));
     let doc = base;
     inc(doc); // prime the cache
 

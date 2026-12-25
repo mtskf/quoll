@@ -9,6 +9,8 @@ const ROOT = path.resolve(HERE, "../../../"); // test/webview/lint -> repo root
 const LINT_SOURCE_FILES = [
   "src/webview/cm/lint/types.ts",
   "src/webview/cm/lint/engine.ts",
+  "src/webview/cm/lint/steps.ts",
+  "src/webview/cm/lint/heading-scan.ts",
   "src/webview/cm/lint/line-scan.ts",
   "src/webview/cm/lint/rules/index.ts",
   "src/webview/cm/lint/rules/heading-increment.ts",

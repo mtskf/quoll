@@ -955,8 +955,7 @@ function adoptedShapeFrom(state: EditorState, parent: SyntaxNode): ListMarkShape
  *  `{ changes: [], selection }` (nonsensical: the caller would early-return and
  *  drop the selection) is now unrepresentable. */
 export type ListEditPlan =
-  | { kind: "noop" }
-  | { kind: "edit"; changes: ChangeSpec[]; selection?: SelectionRange };
+  { kind: "noop" } | { kind: "edit"; changes: ChangeSpec[]; selection?: SelectionRange };
 
 /** Plan a marker-adopting Shift-Tab outdent for the item covering `headPos`:
  *  promote it to its parent's level, ADOPTING the destination run's marker
