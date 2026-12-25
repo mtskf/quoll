@@ -117,13 +117,22 @@ describe("untitled-document-lifecycle", function () {
     await discardUntitledTabs(() => (calls++ === 0 ? [staleTab] : untitledTextTabs()));
     assert.strictEqual(untitledTextTabs().length, 0, "untitled tabs left after cleanup");
 
-    // A tab that never goes away exhausts the attempts; the open error rides along as the cause.
+    // A tab that never goes away exhausts the attempts; the cause must be the
+    // LAST open error, so the listing switches to a second stale tab after the first call.
+    const otherFile = path.join(dir, "other.md");
+    await fs.writeFile(otherFile, "on disk\n");
+    const otherTab = {
+      input: new vscode.TabInputText(vscode.Uri.file(otherFile).with({ scheme: "untitled" })),
+      group: vscode.window.tabGroups.activeTabGroup,
+    } as vscode.Tab;
+    let listed = 0;
     await assert.rejects(
-      async () => discardUntitledTabs(() => [staleTab]),
+      async () => discardUntitledTabs(() => (listed++ === 0 ? [staleTab] : [otherTab])),
       (error: unknown) =>
         error instanceof Error &&
         error.message.includes("still open after 10 attempts") &&
-        error.cause instanceof Error
+        error.cause instanceof Error &&
+        error.cause.message.includes("other.md")
     );
   });
 
