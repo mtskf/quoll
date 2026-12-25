@@ -38,6 +38,7 @@ import {
   resolveSeedCaret,
   type StatusBarSlots,
 } from "../status-bar.js";
+import { isRequestedSelection } from "../surface/quoll-return.js";
 import { type Caret, clampCaret } from "./caret-handoff.js";
 import {
   claimCaretHandoff,
@@ -64,6 +65,10 @@ export interface CaretHandoffWiringDeps {
    *  armed it — the tracker then skips the caret apply so the reveal's line-range
    *  selection survives. False (the common case) → the caret is applied as before. */
   readonly consumeRevealCaretSuppression: () => boolean;
+  /** True while a text tab for this file is about to give way to this Quoll tab
+   *  (quoll-return.ts). Then only a position somebody asked for is carried over;
+   *  otherwise this panel keeps its caret and scroll as they are. */
+  readonly isReturningToQuoll: () => boolean;
 }
 
 export interface CaretHandoffWiring {
@@ -234,6 +239,9 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
     if (window.activeTextEditor !== e.textEditor) {
       return;
     }
+    if (deps.isReturningToQuoll() && !isRequestedSelection(e.kind)) {
+      return;
+    }
     const active = (e.selections[0] ?? e.textEditor.selection).active;
     lastKnownCaret = { line: active.line, character: active.character };
     pendingTextCaret = lastKnownCaret;
@@ -255,6 +263,12 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       return;
     }
     if (editor.document.uri.toString() !== uriString) {
+      return;
+    }
+    // This editor is about to give way to Quoll: do not move its caret (that
+    // could overwrite a line it was opened at), and do not take its caret over.
+    // A requested line arrives as a selection event, handled above.
+    if (deps.isReturningToQuoll()) {
       return;
     }
     // Reveal guard: the ⌘⌥K context-handoff reveal just set a line-RANGE

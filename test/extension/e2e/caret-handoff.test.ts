@@ -8,6 +8,7 @@ import {
   getHarness,
   isDocumentEvent,
   makeTempDir,
+  showTextBesideQuoll,
   tick,
   VIEW_TYPE,
 } from "./harness";
@@ -106,8 +107,7 @@ describe("caret-handoff", function () {
 
     // Switch to the DEFAULT text editor for the same uri → host applies the
     // tracked caret to its selection (onDidChangeActiveTextEditor).
-    const doc = await vscode.workspace.openTextDocument(uri);
-    const editor = await vscode.window.showTextDocument(doc, { preview: false });
+    const editor = await showTextBesideQuoll(uri, { preview: false });
     await tick(200);
 
     const active = editor.selection.active;
@@ -130,8 +130,7 @@ describe("caret-handoff", function () {
     // Open + activate the default text editor → Quoll goes inactive (wasActive
     // resets to false). Then move the text editor's caret → host tracks it via
     // onDidChangeTextEditorSelection (activeTextEditor === this editor).
-    const doc = await vscode.workspace.openTextDocument(uri);
-    const editor = await vscode.window.showTextDocument(doc, { preview: false });
+    const editor = await showTextBesideQuoll(uri, { preview: false });
     await tick(100);
     const target = new vscode.Position(3, 4);
     editor.selection = new vscode.Selection(target, target);

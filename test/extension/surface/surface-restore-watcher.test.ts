@@ -332,6 +332,10 @@ describe("restoreSurface (seamed orchestrator)", () => {
  *  old one. */
 const stubTabGroups = window.tabGroups.all as unknown as unknown[];
 
+/** The group the opened text tabs are in. A file whose Quoll tab is in this SAME
+ *  group goes back to that tab instead: quoll-return.test.ts. */
+const GROUP = { viewColumn: 1 };
+
 /** Fire a complete TabChangeEvent (VS Code always sends all three arrays). */
 function fireTabs(e: { opened?: unknown[]; closed?: unknown[] }): void {
   fireTabChange({ opened: [], closed: [], changed: [], ...e });
@@ -360,7 +364,7 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
    *  handing back the tab object it synthesised so callers can assert that THAT
    *  tab (not `undefined`, not some other tab) reaches the finalizer. */
   function fireTextOpen(): { input: TabInputText } {
-    const tab = { input: new TabInputText(restoreUri) };
+    const tab = { input: new TabInputText(restoreUri), group: GROUP };
     fireTabs({ opened: [tab] });
     return tab;
   }
@@ -459,13 +463,12 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
     }
   });
 
-  it("does NOT restore when the doc is already open in the OTHER surface (side-by-side / mid-swap)", async () => {
+  it("does NOT restore when a Quoll tab for the doc is open in another group", async () => {
     noteSurface(uriKey, "quoll");
-    // A live Quoll tab for the same uri — the forward-toggle window in which the
-    // text tab opens BEFORE the forward wrapper (finalizeForwardSwap) records the
-    // outcome after finalize. Without the sibling check the watcher would bounce
-    // it straight back to Quoll.
+    // The user put the two surfaces side by side. Without the sibling check the
+    // watcher would replace the text tab with a second Quoll tab.
     stubTabGroups.push({
+      viewColumn: 2,
       tabs: [{ input: new TabInputCustom(restoreUri, "quoll.editMarkdown") }],
     });
     const { deps, calls } = makeRestoreDeps(fakeDoc(false));
@@ -494,7 +497,10 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
     const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", deps);
     try {
       fireTabs({
-        opened: [{ input: new TabInputText(restoreUri) }, { input: new TabInputText(otherUri) }],
+        opened: [
+          { input: new TabInputText(restoreUri), group: GROUP },
+          { input: new TabInputText(otherUri), group: GROUP },
+        ],
       });
       // Synchronous: the handler loops e.opened without awaiting, and
       // restoreSurface calls deps.openDoc before its first await.
@@ -532,8 +538,8 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
 
 describe("registerSurfaceRestoreWatcher on a closed Quoll tab", () => {
   const uriKey = "file:///a.md";
-  const quollTab = () => ({ input: new TabInputCustom(restoreUri, quollVt) });
-  const textTab = () => ({ input: new TabInputText(restoreUri) });
+  const quollTab = () => ({ input: new TabInputCustom(restoreUri, quollVt), group: GROUP });
+  const textTab = () => ({ input: new TabInputText(restoreUri), group: GROUP });
   let sub: { dispose(): void };
   let calls: string[];
 

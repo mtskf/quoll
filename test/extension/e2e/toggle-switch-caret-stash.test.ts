@@ -14,6 +14,7 @@ import {
   getHarness,
   isDocumentEvent,
   makeTempDirSync,
+  showTextBesideQuoll,
   tick,
   VIEW_TYPE,
 } from "./harness";
@@ -62,7 +63,7 @@ describe("toggle onto an existing Quoll tab leaves no switch caret behind", func
     // 1. Quoll tab, then a text tab for the same doc in the same group.
     await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE);
     await harness.waitForInbound(isReady, 8000);
-    await vscode.commands.executeCommand("vscode.openWith", uri, "default");
+    await showTextBesideQuoll(uri, { preview: false });
     await tick(300);
     const editor = vscode.window.activeTextEditor;
     assert.ok(

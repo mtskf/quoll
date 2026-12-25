@@ -8,6 +8,7 @@ import {
   hideQuollByOpeningOtherDoc,
   openTempQuoll,
   pollUntil,
+  showTextBesideQuoll,
   tick,
   VIEW_TYPE,
 } from "./harness";
@@ -186,8 +187,7 @@ describe("caret handoff vs plain reveal", function () {
 
   it("visiting the text editor without moving, then a late Quoll report, still hands off", async () => {
     const a = await openWithRange(harness, TEXT_A, "visit-late", 9, 14);
-    const doc = await vscode.workspace.openTextDocument(a.uri);
-    await vscode.window.showTextDocument(doc, { preview: false });
+    await showTextBesideQuoll(a.uri, { preview: false });
     await tick(300);
     // A late report from the (now hidden) Quoll webview must not turn the
     // handoff back into a plain reveal.
@@ -247,8 +247,7 @@ describe("caret handoff vs plain reveal", function () {
 
   it("an equal-head text → Quoll switch onto an already-open panel collapses its range", async () => {
     const a = await openWithRange(harness, TEXT_A, "switch-open", 9, 14);
-    const doc = await vscode.workspace.openTextDocument(a.uri);
-    const editor = await vscode.window.showTextDocument(doc, { preview: false });
+    const editor = await showTextBesideQuoll(a.uri, { preview: false });
     await tick(300);
     // The text editor got Quoll's caret (the range head) on activation.
     assert.deepStrictEqual(

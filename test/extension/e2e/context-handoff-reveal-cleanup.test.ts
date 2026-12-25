@@ -29,6 +29,7 @@ import {
   getHarness,
   isDocumentEvent,
   openFixtureWithQuoll,
+  showTextBesideQuoll,
   tick,
   VIEW_TYPE,
 } from "./harness";
@@ -85,8 +86,7 @@ describe("context-handoff reveal cleanup (pre-existing text tab reuse)", functio
     // [custom, text] — the text tab was appended after it), leaving the text
     // tab in the background. preview:false so the tab behaves like the
     // user's own pinned tab, not a transient preview.
-    const doc = await vscode.workspace.openTextDocument(uri);
-    await vscode.window.showTextDocument(doc, {
+    await showTextBesideQuoll(uri, {
       viewColumn: vscode.ViewColumn.Active,
       preserveFocus: false,
       preview: false,

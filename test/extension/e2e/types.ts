@@ -288,6 +288,7 @@ export interface TestHarnessShape {
   readonly events: readonly RecordedEventShape[];
   readonly inboundEvents: readonly RecordedInboundShape[];
   readonly activePanel: PanelControlsShape | null;
+  openOwnText<T>(uriKey: string, open: () => Thenable<T>): Promise<T>;
   applyEditOverride: ((edit: WorkspaceEdit) => Thenable<boolean>) | null;
   webviewPostMessageOverride:
     | ((message: { type: string } & Record<string, unknown>) => Thenable<boolean>)

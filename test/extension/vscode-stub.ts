@@ -143,7 +143,19 @@ export function fireTextEditorSelection(event: unknown): void {
   }
 }
 
+// onDidChangeVisibleTextEditors, for quoll-return.test.ts: the return to a Quoll
+// tab waits until the text editor shows.
+type VisibleTextEditorsListener = (editors: unknown) => void;
+const stubVisibleTextEditorsListeners = new Set<VisibleTextEditorsListener>();
+
+export function fireVisibleTextEditors(editors: unknown): void {
+  for (const cb of [...stubVisibleTextEditorsListeners]) {
+    cb(editors);
+  }
+}
+
 export function resetStubEditorListeners(): void {
+  stubVisibleTextEditorsListeners.clear();
   stubActiveTextEditorListeners.length = 0;
   stubTextEditorSelectionListeners.length = 0;
 }
@@ -180,6 +192,9 @@ export function resetStubTabListeners(): void {
   stubTabGroupChangeListeners.length = 0;
 }
 
+// quoll-return.ts reads the host version.
+export const version = "1.151.1";
+
 export const window = {
   get activeTextEditor(): unknown {
     return undefined;
@@ -195,6 +210,14 @@ export const window = {
         if (i >= 0) {
           stubActiveTextEditorListeners.splice(i, 1);
         }
+      },
+    };
+  },
+  onDidChangeVisibleTextEditors: (cb: VisibleTextEditorsListener) => {
+    stubVisibleTextEditorsListeners.add(cb);
+    return {
+      dispose: (): void => {
+        stubVisibleTextEditorsListeners.delete(cb);
       },
     };
   },
