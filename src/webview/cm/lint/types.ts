@@ -1,5 +1,6 @@
 import type { syntaxTree } from "@codemirror/language";
 import type { ScannedLine } from "./line-scan.js";
+import type { Steps } from "./steps.js";
 
 // The Lezer tree type, derived from syntaxTree's return type rather than
 // imported from @lezer/common: `@lezer/common` is a direct dep (added in PR #66
@@ -83,8 +84,10 @@ export type LintContext = {
   readonly tree: LezerTree;
 };
 
-// A lint rule: a pure function from context to zero or more diagnostics.
-export type LintRule = (ctx: LintContext) => LintDiagnostic[];
+// A lint rule: a pure function from context to zero or more diagnostics, written
+// as pausable steps: no stretch between two yields may grow with the document
+// (see UNITS_PER_STEP in steps.ts).
+export type LintRule = (ctx: LintContext) => Steps<LintDiagnostic[]>;
 
 // Input a frontmatter rule sees: the content lines of a file-leading YAML
 // frontmatter block — the lines STRICTLY BETWEEN the opener/closer `---` fences,
@@ -100,5 +103,6 @@ export type FrontmatterLintContext = {
   readonly contentLines: readonly ScannedLine[];
 };
 
-// A frontmatter lint rule: a pure function from content lines to diagnostics.
-export type FrontmatterLintRule = (ctx: FrontmatterLintContext) => LintDiagnostic[];
+// A frontmatter lint rule: a pure function from content lines to diagnostics, in
+// pausable steps like a LintRule.
+export type FrontmatterLintRule = (ctx: FrontmatterLintContext) => Steps<LintDiagnostic[]>;

@@ -98,13 +98,17 @@ export function staysBare(token: string, prev: string, next: string): boolean {
   );
 }
 
+/** Stands for a `<` before whitespace (`< URL>`). Tokens hold no space, so no mark in one
+ *  is mistaken for it. */
+const SPACED_ANGLE = " ";
+
 // Closing marks and the openers each can close. `"`, `'` and backticks close themselves,
 // and are not here. `“` and `‘` close in some languages (`„…“`); with nothing to close,
 // they open.
 const OPENER_OF: Readonly<Record<string, string>> = {
   "]": "[",
   ")": "(",
-  ">": "<",
+  ">": `${SPACED_ANGLE}<`,
   "}": "{",
   "”": "“„",
   "“": "„",
@@ -147,6 +151,12 @@ export function nothingOpened(): Opened {
     opened[opener] = 0;
   }
   return opened;
+}
+
+/** Forget a `<` before whitespace. It opens only for a URL that is the very next word: before
+ *  anything else it can be a less-than sign (`1 < 2`). */
+export function dropSpacedAngle(opened: Opened): void {
+  opened[SPACED_ANGLE] = 0;
 }
 
 /** The open mark that `mark` closes, if any. */
@@ -303,6 +313,7 @@ export function splitRawUrls(
   next = ""
 ): readonly TextPart[] {
   if (staysBare(token, prev, next)) {
+    dropSpacedAngle(opened);
     return [{ kind: "bare", text: token }];
   }
   const parts: TextPart[] = [];
@@ -317,6 +328,9 @@ export function splitRawUrls(
     // `www.me.you@e.test` is an email address.
     if (/^www/i.test(head) && (!isWwwHost(head) || token[headEnd] === "@")) {
       continue;
+    }
+    if (from === 0 && match.index > 0) {
+      dropSpacedAngle(opened); // the token starts with other text
     }
     if (match.index === 0 && (before === '"' || before === "'")) {
       // A quote right before a URL opens, also where the style changes between them.
@@ -335,7 +349,11 @@ export function splitRawUrls(
     parts.push({ kind: "link", text: url });
     textFrom = from;
   }
+  if (from === 0) {
+    dropSpacedAngle(opened); // the token holds no URL
+  }
   trackOpened(token, from, token.length, opened, before, after);
+  opened[SPACED_ANGLE] = after === "" && token.endsWith("<") ? 1 : 0;
   if (textFrom < token.length) {
     parts.push({ kind: "text", text: token.slice(textFrom) });
   }

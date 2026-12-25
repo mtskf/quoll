@@ -1,5 +1,5 @@
 import { parseTable } from "../../../../markdown/table/index.js";
-import { collectTableRanges } from "../../table/table-ranges.js";
+import { type Steps, walkTree } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
 // Flag a GFM table BODY row whose cell count differs from the delimiter row's.
@@ -9,10 +9,9 @@ import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 // this lint surfaces each mismatched row in the Problems panel, where a short
 // row's defect is otherwise invisible in the rendered grid.
 //
-// Table detection reuses `collectTableRanges` (the ONE Lezer `Table`-node walk the
-// block widget consumes) and `parseTable` (the same pure GFM model the widget
-// renders), so lint, render, and structural ops never drift on what a "table" or a
-// "row" is. `parseTable` guarantees `header.cells.length === delimiter.cells.length`
+// A table is a Lezer `Table` node, as for the block widget, and its rows come from
+// `parseTable` (the same pure GFM model the widget renders), so lint, render, and
+// structural ops never drift on what a "table" or a "row" is. `parseTable` guarantees `header.cells.length === delimiter.cells.length`
 // (it returns null otherwise — a header/delimiter mismatch is not a GFM table at
 // all, so Lezer never forms a `Table` node for it either), so only BODY rows can be
 // ragged in a parsed table; the header is compared implicitly via the delimiter.
@@ -26,9 +25,18 @@ import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 // table whose continuation lines carry `>` markers); such nodes are skipped rather
 // than mis-attributed. Advisory only (severity "warning", no autofix): a ragged row
 // still renders, so it is a hygiene hint, not a write-blocking failure.
-export const tableColumnCount: LintRule = (ctx: LintContext): LintDiagnostic[] => {
+export const tableColumnCount: LintRule = function* (ctx: LintContext): Steps<LintDiagnostic[]> {
+  const ranges: { from: number; to: number }[] = [];
+  yield* walkTree(ctx.tree, (node) => {
+    if (node.name !== "Table") {
+      return undefined;
+    }
+    ranges.push({ from: node.from, to: node.to });
+    return false; // GFM tables don't nest
+  });
   const diagnostics: LintDiagnostic[] = [];
-  for (const range of collectTableRanges(ctx.tree)) {
+  for (const range of ranges) {
+    yield;
     const table = parseTable(ctx.text, range.from, range.to);
     if (!table) {
       continue; // Table node parseTable cannot model (e.g. blockquote-nested)

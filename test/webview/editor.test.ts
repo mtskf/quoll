@@ -6,7 +6,7 @@ import {
   foldedRanges,
   syntaxTreeAvailable,
 } from "@codemirror/language";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_CONTENT_LENGTH, PROTOCOL_VERSION } from "../../src/shared/protocol.js";
@@ -934,6 +934,40 @@ describe("editor — the outbound serializer pairing (getDoc / liveDoc)", () => 
     });
     expect(view.state.selection.ranges).toHaveLength(2);
     expect(view.state.doc.lines).toBe(3);
+  });
+
+  it("a sync cycle typed past its ack renders each document once", () => {
+    vi.useFakeTimers();
+    const { handle, view, commit } = mount();
+    // CRLF, so the "\r\n" separator tells the outbound render apart from
+    // CodeMirror's own LF reads of the same document.
+    const rendered: Text[] = [];
+    const proto = Object.getPrototypeOf(view.state.doc) as Text;
+    const sliceString = proto.sliceString;
+    vi.spyOn(proto, "sliceString").mockImplementation(function (this: Text, from, to, lineSep) {
+      if (lineSep === "\r\n") {
+        rendered.push(this);
+      }
+      return sliceString.call(this, from, to, lineSep);
+    });
+    const seed = { eol: "\r\n", canWrite: true } as const;
+    handle.applyDocument({ ...seed, content: "D1\r\n2", docVersion: 1, ...PAIR });
+    rendered.length = 0;
+    view.dispatch({ changes: { from: view.state.doc.length, insert: "3" } });
+    const posted = view.state.doc;
+    vi.advanceTimersByTime(300);
+    view.dispatch({ changes: { from: view.state.doc.length, insert: "4" } });
+    const ahead = view.state.doc;
+    handle.applyDocument({ ...seed, content: "D1\r\n23", docVersion: 2, ...PAIR });
+    commit(false);
+    vi.advanceTimersByTime(300);
+    expect(editPosts().map((m) => (m as { content: string }).content)).toEqual([
+      "D1\r\n23",
+      "D1\r\n234",
+    ]);
+    expect(rendered).toHaveLength(2);
+    expect(rendered[0]).toBe(posted);
+    expect(rendered[1]).toBe(ahead);
   });
 });
 
