@@ -8,11 +8,10 @@
 
 import { history, historyKeymap } from "@codemirror/commands";
 import { foldedRanges, forceParsing } from "@codemirror/language";
-import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { highlightSelectionMatches } from "@codemirror/search";
 import {
   Compartment,
   EditorState,
-  Prec,
   type StateEffect,
   type Text,
   Transaction,
@@ -50,6 +49,7 @@ import { fencedCodeCopyButton } from "./cm/fenced-code/fenced-code-copy-button.j
 import { fencedCodeEnterKeymap } from "./cm/fenced-code/fenced-code-enter-keymap.js";
 import { quollCodeHighlighting } from "./cm/fenced-code/fenced-code-highlight-languages.js";
 import { fencedCodeLanguagePicker } from "./cm/fenced-code/fenced-code-language-picker.js";
+import { quollFindWidget } from "./cm/find-widget.js";
 import { quollFloatingToolbarScroll } from "./cm/floating-toolbar-scroll.js";
 import { quollFolding, reconcileReseedFolds } from "./cm/fold/index.js";
 import {
@@ -713,11 +713,11 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         history(),
         keymap.of([...quollDefaultKeymap, ...historyKeymap]),
         // In-editor find & replace over the raw-Markdown text canonical
-        // (@codemirror/search core module). `search({ top: true })` mounts the
-        // panel at the top (VS Code-like). A replace is an ordinary transaction,
+        // (@codemirror/search core module behind Quoll's own VS Code-like
+        // widget, cm/find-widget.ts). A replace is an ordinary transaction,
         // so it rides the normal dispatchTransactions → edit-sync → host write-lock →
         // verified-write pipeline. In read-only
-        // mode CM's replace commands return false and the panel omits its replace
+        // mode CM's replace commands return false and the widget omits its replace
         // UI (both guard on EditorState.readOnly, set when canWrite=false), so
         // there is no UI/host divergence. highlightSelectionMatches underlines
         // other occurrences of the current selection. The panel's runtime <style>
@@ -726,16 +726,18 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // searchKeymap accepted chords (documented so a future upstream addition
         // is a conscious review point, per plan review): Mod-f open panel;
         // F3 / Mod-g next (Shift → previous); Escape close (panel-scoped);
-        // Mod-Shift-l select all matches; Mod-Alt-g go-to-line; Mod-d select next
-        // occurrence. None collide with Quoll's existing chords. Enter / Shift-Enter
-        // cycling is the panel field's own handler, not this keymap. Prec.high
-        // matches the house convention for focus-scoped editor chords
-        // (apply-fix / context-handoff / list-indent keymaps) and defends Mod-f
-        // against any future defaultKeymap addition. Styled by quollSearchPanelTheme
-        // below (an EditorView.theme — the CM search panel base styles are injected
-        // UNLAYERED, which styles.css's @layer rules cannot beat; see cm/theme.ts).
-        search({ top: true }),
-        Prec.high(keymap.of(searchKeymap)),
+        // Mod-Shift-l select all copies of the selected text; Mod-Alt-g
+        // go-to-line; Mod-d select next occurrence. The widget adds Cmd-Alt-f
+        // (macOS) / Ctrl-h (Windows, Linux) to open with replace. None collide with
+        // Quoll's existing chords. Enter / Shift-Enter cycling and Alt-Enter
+        // (select all matches) are the widget's own handler, not this keymap.
+        // Prec.high (inside quollFindWidget) matches the house convention for
+        // focus-scoped editor chords (apply-fix / context-handoff / list-indent
+        // keymaps) and defends Mod-f against any future defaultKeymap addition.
+        // Styled by quollSearchPanelTheme below (an EditorView.theme — CM's panel
+        // base styles are injected UNLAYERED, which styles.css's @layer rules
+        // cannot beat; see cm/theme.ts).
+        quollFindWidget(),
         highlightSelectionMatches(),
         quollSearchPanelTheme,
         quollMarkdownLanguage(),

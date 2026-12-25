@@ -71,7 +71,7 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 ### And the rest
 
 - **Formatting shortcuts** — bold, italic, code, link and strikethrough on the usual keys (see [Keyboard shortcuts](#keyboard-shortcuts)), plus a whole-document formatter.
-- **Find and replace** — `Ctrl/Cmd+F` opens the search panel, with replace and Replace All.
+- **Find and replace** — `Ctrl/Cmd+F` opens a find widget like VS Code's, with a match count and toggles for match case, whole word and regular expression. Its arrow (or `Cmd+Option+F` / `Ctrl+H`) opens the replace row, with Replace and Replace All.
 - **Links that open** — click a link, or press `Ctrl/Cmd+Enter` with the caret in it, to open a workspace file, jump to a `#heading`, or open a code reference such as `src/foo.ts:42`.
 - **Rich blocks, rendered in place** — headings, lists, blockquotes, callouts (`[!TIP]`, `[!NOTE]`, …), images, and fenced code.
 - **Frontmatter panel** — YAML frontmatter renders as a metadata block.
@@ -98,6 +98,8 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 | Toggle the task on the caret's or selected line | `Cmd+L` | `Ctrl+L` | no |
 | Toggle the outline panel | `Cmd+Option+O` | `Ctrl+Alt+O` | no |
 | Find / next match | `Cmd+F` / `Cmd+G` or `F3` | `Ctrl+F` / `Ctrl+G` or `F3` | no |
+| Find and replace | `Cmd+Option+F` | `Ctrl+H` | no |
+| Select all matches, up to 1,000 (from the Find or Replace field) | `Option+Enter` | `Alt+Enter` | no |
 | Open the link at the caret | `Cmd+Enter` | `Ctrl+Enter` | no |
 | Apply the lint fix at the caret | `Cmd+.` | `Ctrl+.` | no |
 | Fold / unfold, collapse / expand the block at the caret | `Cmd+Option+[` / `Cmd+Option+]` | `Ctrl+Shift+[` / `Ctrl+Shift+]` | no |
