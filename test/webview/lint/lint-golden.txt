@@ -1,0 +1,752 @@
+## autolinks.md
+
+## autolinks.md + prose
+
+## fenced-code-langs.md
+
+## fenced-code-langs.md + prose
+
+## frontmatter-with-dashes-in-body.md
+
+## frontmatter-with-dashes-in-body.md + prose
+{"from":307,"to":318,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+
+## frontmatter.md
+
+## frontmatter.md + prose
+
+## gfm-table-crlf.md
+
+## gfm-table-crlf.md + prose
+
+## gfm-table.md
+
+## gfm-table.md + prose
+
+## hard-break-ambiguity.md
+
+## hard-break-ambiguity.md + prose
+{"from":264,"to":268,"severity":"info","code":"filler-words","message":"Filler word \"just\"; consider removing it."}
+
+## inline-marks.md
+
+## inline-marks.md + prose
+
+## inline-pipes-in-code.md
+
+## inline-pipes-in-code.md + prose
+
+## math-special-chars.md
+
+## math-special-chars.md + prose
+
+## mixed-task-bullet.md
+
+## mixed-task-bullet.md + prose
+
+## nested-lists.md
+
+## nested-lists.md + prose
+
+## relative-images.md
+
+## relative-images.md + prose
+
+## table-1col-pipeless-body.md
+
+## table-1col-pipeless-body.md + prose
+
+## table-alignment.md
+
+## table-alignment.md + prose
+
+## table-empty-cells.md
+
+## table-empty-cells.md + prose
+
+## table-in-cell-image.md
+
+## table-in-cell-image.md + prose
+
+## table-in-cell-link.md
+
+## table-in-cell-link.md + prose
+
+## table-multi-backslash.md
+
+## table-multi-backslash.md + prose
+
+## table-trailing-line-ws.md
+
+## table-trailing-line-ws.md + prose
+
+## task-list.md
+
+## task-list.md + prose
+
+## thematic-break.md
+
+## thematic-break.md + prose
+
+## empty
+
+## empty + prose
+
+## newline only
+
+## newline only + prose
+
+## newline only (CRLF)
+
+## newline only (CRLF) + prose
+
+## newline only (CR)
+
+## newline only (CR) + prose
+
+## one trailing blank
+
+## one trailing blank + prose
+
+## one trailing blank (CRLF)
+
+## one trailing blank (CRLF) + prose
+
+## one trailing blank (CR)
+
+## one trailing blank (CR) + prose
+
+## blank run at EOF
+{"from":6,"to":6,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":6,"to":7,"insert":""}}
+{"from":7,"to":7,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":7,"to":8,"insert":""}}
+
+## blank run at EOF + prose
+{"from":6,"to":6,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":6,"to":7,"insert":""}}
+{"from":7,"to":7,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":7,"to":8,"insert":""}}
+
+## blank run at EOF (CRLF)
+{"from":8,"to":8,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":8,"to":10,"insert":""}}
+{"from":10,"to":10,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":10,"to":12,"insert":""}}
+
+## blank run at EOF (CRLF) + prose
+{"from":8,"to":8,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":8,"to":10,"insert":""}}
+{"from":10,"to":10,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":10,"to":12,"insert":""}}
+
+## blank run at EOF (CR)
+{"from":6,"to":6,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":6,"to":7,"insert":""}}
+{"from":7,"to":7,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":7,"to":8,"insert":""}}
+
+## blank run at EOF (CR) + prose
+{"from":6,"to":6,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":6,"to":7,"insert":""}}
+{"from":7,"to":7,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":7,"to":8,"insert":""}}
+
+## whitespace-only last line
+{"from":6,"to":8,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":6,"to":8,"insert":""}}
+
+## whitespace-only last line + prose
+{"from":6,"to":8,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":6,"to":8,"insert":""}}
+
+## whitespace-only last line (CRLF)
+{"from":8,"to":10,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":8,"to":10,"insert":""}}
+
+## whitespace-only last line (CRLF) + prose
+{"from":8,"to":10,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":8,"to":10,"insert":""}}
+
+## whitespace-only last line (CR)
+{"from":6,"to":8,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":6,"to":8,"insert":""}}
+
+## whitespace-only last line (CR) + prose
+{"from":6,"to":8,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":6,"to":8,"insert":""}}
+
+## two spaces at EOF
+{"from":4,"to":6,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (2 spaces); remove it.","fix":{"from":4,"to":6,"insert":""}}
+
+## two spaces at EOF + prose
+{"from":4,"to":6,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (2 spaces); remove it.","fix":{"from":4,"to":6,"insert":""}}
+
+## structural
+{"from":11,"to":28,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":30,"to":30,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":30,"to":31,"insert":""}}
+{"from":31,"to":31,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":31,"to":32,"insert":""}}
+{"from":32,"to":40,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":41,"to":50,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":60,"to":61,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":60,"to":61,"insert":""}}
+{"from":87,"to":90,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":87,"to":90,"insert":""}}
+{"from":94,"to":95,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":94,"to":95,"insert":""}}
+{"from":135,"to":136,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":135,"to":136,"insert":""}}
+{"from":158,"to":163,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":164,"to":178,"severity":"warning","code":"table-column-count","message":"Table row has 3 cells but the table defines 2 columns (per the delimiter row)."}
+{"from":177,"to":178,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":177,"to":178,"insert":""}}
+{"from":179,"to":200,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":204,"to":212,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":266,"to":267,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":266,"to":267,"insert":""}}
+{"from":270,"to":277,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":279,"to":279,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":279,"to":280,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+
+## structural + prose
+{"from":11,"to":28,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":30,"to":30,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":30,"to":31,"insert":""}}
+{"from":31,"to":31,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":31,"to":32,"insert":""}}
+{"from":32,"to":40,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":41,"to":50,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":60,"to":61,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":60,"to":61,"insert":""}}
+{"from":87,"to":90,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":87,"to":90,"insert":""}}
+{"from":94,"to":95,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":94,"to":95,"insert":""}}
+{"from":135,"to":136,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":135,"to":136,"insert":""}}
+{"from":158,"to":163,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":164,"to":178,"severity":"warning","code":"table-column-count","message":"Table row has 3 cells but the table defines 2 columns (per the delimiter row)."}
+{"from":177,"to":178,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":177,"to":178,"insert":""}}
+{"from":179,"to":200,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":204,"to":212,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":266,"to":267,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":266,"to":267,"insert":""}}
+{"from":270,"to":277,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":279,"to":279,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":279,"to":280,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+
+## structural (CRLF)
+{"from":13,"to":31,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":34,"to":34,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":34,"to":36,"insert":""}}
+{"from":36,"to":36,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":36,"to":38,"insert":""}}
+{"from":38,"to":47,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":68,"to":69,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":68,"to":69,"insert":""}}
+{"from":97,"to":100,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":97,"to":100,"insert":""}}
+{"from":105,"to":106,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":105,"to":106,"insert":""}}
+{"from":148,"to":149,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":148,"to":149,"insert":""}}
+{"from":195,"to":196,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":195,"to":196,"insert":""}}
+{"from":225,"to":234,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":243,"to":244,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":243,"to":244,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+{"from":300,"to":308,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":311,"to":311,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":311,"to":313,"insert":""}}
+{"from":328,"to":329,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":328,"to":329,"insert":""}}
+
+## structural (CRLF) + prose
+{"from":13,"to":31,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":34,"to":34,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":34,"to":36,"insert":""}}
+{"from":36,"to":36,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":36,"to":38,"insert":""}}
+{"from":38,"to":47,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":68,"to":69,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":68,"to":69,"insert":""}}
+{"from":97,"to":100,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":97,"to":100,"insert":""}}
+{"from":105,"to":106,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":105,"to":106,"insert":""}}
+{"from":148,"to":149,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":148,"to":149,"insert":""}}
+{"from":195,"to":196,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":195,"to":196,"insert":""}}
+{"from":225,"to":234,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":243,"to":244,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":243,"to":244,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+{"from":300,"to":308,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":311,"to":311,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":311,"to":313,"insert":""}}
+{"from":328,"to":329,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":328,"to":329,"insert":""}}
+
+## structural (CR)
+{"from":30,"to":30,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":30,"to":31,"insert":""}}
+{"from":31,"to":31,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":31,"to":32,"insert":""}}
+{"from":60,"to":61,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":60,"to":61,"insert":""}}
+{"from":87,"to":90,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":87,"to":90,"insert":""}}
+{"from":94,"to":95,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":94,"to":95,"insert":""}}
+{"from":135,"to":136,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":135,"to":136,"insert":""}}
+{"from":177,"to":178,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":177,"to":178,"insert":""}}
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":266,"to":267,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":266,"to":267,"insert":""}}
+{"from":279,"to":279,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":279,"to":280,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+
+## structural (CR) + prose
+{"from":30,"to":30,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":30,"to":31,"insert":""}}
+{"from":31,"to":31,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":31,"to":32,"insert":""}}
+{"from":60,"to":61,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":60,"to":61,"insert":""}}
+{"from":87,"to":90,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":87,"to":90,"insert":""}}
+{"from":94,"to":95,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":94,"to":95,"insert":""}}
+{"from":135,"to":136,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":135,"to":136,"insert":""}}
+{"from":177,"to":178,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":177,"to":178,"insert":""}}
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":266,"to":267,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":266,"to":267,"insert":""}}
+{"from":279,"to":279,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":279,"to":280,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+
+## structural with a final newline
+{"from":11,"to":28,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":30,"to":30,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":30,"to":31,"insert":""}}
+{"from":31,"to":31,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":31,"to":32,"insert":""}}
+{"from":32,"to":40,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":41,"to":50,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":60,"to":61,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":60,"to":61,"insert":""}}
+{"from":87,"to":90,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":87,"to":90,"insert":""}}
+{"from":94,"to":95,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":94,"to":95,"insert":""}}
+{"from":135,"to":136,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":135,"to":136,"insert":""}}
+{"from":158,"to":163,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":164,"to":178,"severity":"warning","code":"table-column-count","message":"Table row has 3 cells but the table defines 2 columns (per the delimiter row)."}
+{"from":177,"to":178,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":177,"to":178,"insert":""}}
+{"from":179,"to":200,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":204,"to":212,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":266,"to":267,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":266,"to":267,"insert":""}}
+{"from":270,"to":277,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":279,"to":279,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":279,"to":280,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+
+## structural with a final newline + prose
+{"from":11,"to":28,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":30,"to":30,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":30,"to":31,"insert":""}}
+{"from":31,"to":31,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":31,"to":32,"insert":""}}
+{"from":32,"to":40,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":41,"to":50,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":60,"to":61,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":60,"to":61,"insert":""}}
+{"from":87,"to":90,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":87,"to":90,"insert":""}}
+{"from":94,"to":95,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":94,"to":95,"insert":""}}
+{"from":135,"to":136,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":135,"to":136,"insert":""}}
+{"from":158,"to":163,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":164,"to":178,"severity":"warning","code":"table-column-count","message":"Table row has 3 cells but the table defines 2 columns (per the delimiter row)."}
+{"from":177,"to":178,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":177,"to":178,"insert":""}}
+{"from":179,"to":200,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":204,"to":212,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":266,"to":267,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":266,"to":267,"insert":""}}
+{"from":270,"to":277,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":279,"to":279,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":279,"to":280,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+
+## structural with a final newline (CRLF)
+{"from":13,"to":31,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":34,"to":34,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":34,"to":36,"insert":""}}
+{"from":36,"to":36,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":36,"to":38,"insert":""}}
+{"from":38,"to":47,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":68,"to":69,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":68,"to":69,"insert":""}}
+{"from":97,"to":100,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":97,"to":100,"insert":""}}
+{"from":105,"to":106,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":105,"to":106,"insert":""}}
+{"from":148,"to":149,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":148,"to":149,"insert":""}}
+{"from":195,"to":196,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":195,"to":196,"insert":""}}
+{"from":225,"to":234,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":243,"to":244,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":243,"to":244,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+{"from":300,"to":308,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":311,"to":311,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":311,"to":313,"insert":""}}
+{"from":328,"to":329,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":328,"to":329,"insert":""}}
+{"from":334,"to":338,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"#\"; repeated headings can collide as link anchors."}
+
+## structural with a final newline (CRLF) + prose
+{"from":13,"to":31,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":34,"to":34,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":34,"to":36,"insert":""}}
+{"from":36,"to":36,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":36,"to":38,"insert":""}}
+{"from":38,"to":47,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":68,"to":69,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":68,"to":69,"insert":""}}
+{"from":97,"to":100,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":97,"to":100,"insert":""}}
+{"from":105,"to":106,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":105,"to":106,"insert":""}}
+{"from":148,"to":149,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":148,"to":149,"insert":""}}
+{"from":195,"to":196,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":195,"to":196,"insert":""}}
+{"from":225,"to":234,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":243,"to":244,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":243,"to":244,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+{"from":300,"to":308,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":311,"to":311,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":311,"to":313,"insert":""}}
+{"from":328,"to":329,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":328,"to":329,"insert":""}}
+{"from":334,"to":338,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"#\"; repeated headings can collide as link anchors."}
+
+## structural with a final newline (CR)
+{"from":30,"to":30,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":30,"to":31,"insert":""}}
+{"from":31,"to":31,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":31,"to":32,"insert":""}}
+{"from":60,"to":61,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":60,"to":61,"insert":""}}
+{"from":87,"to":90,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":87,"to":90,"insert":""}}
+{"from":94,"to":95,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":94,"to":95,"insert":""}}
+{"from":135,"to":136,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":135,"to":136,"insert":""}}
+{"from":177,"to":178,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":177,"to":178,"insert":""}}
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":266,"to":267,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":266,"to":267,"insert":""}}
+{"from":279,"to":279,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":279,"to":280,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+
+## structural with a final newline (CR) + prose
+{"from":30,"to":30,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":30,"to":31,"insert":""}}
+{"from":31,"to":31,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":31,"to":32,"insert":""}}
+{"from":60,"to":61,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":60,"to":61,"insert":""}}
+{"from":87,"to":90,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":87,"to":90,"insert":""}}
+{"from":94,"to":95,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":94,"to":95,"insert":""}}
+{"from":135,"to":136,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":135,"to":136,"insert":""}}
+{"from":177,"to":178,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":177,"to":178,"insert":""}}
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":266,"to":267,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":266,"to":267,"insert":""}}
+{"from":279,"to":279,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":279,"to":280,"insert":""}}
+{"from":295,"to":296,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":295,"to":296,"insert":""}}
+
+## literal
+{"from":195,"to":196,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":195,"to":196,"insert":""}}
+{"from":245,"to":246,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":245,"to":246,"insert":""}}
+{"from":268,"to":269,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":268,"to":269,"insert":""}}
+
+## literal + prose
+{"from":195,"to":196,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":195,"to":196,"insert":""}}
+{"from":245,"to":246,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":245,"to":246,"insert":""}}
+{"from":268,"to":269,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":268,"to":269,"insert":""}}
+
+## literal (CRLF)
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":274,"to":275,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":274,"to":275,"insert":""}}
+{"from":300,"to":301,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":300,"to":301,"insert":""}}
+
+## literal (CRLF) + prose
+{"from":221,"to":222,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":221,"to":222,"insert":""}}
+{"from":274,"to":275,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":274,"to":275,"insert":""}}
+{"from":300,"to":301,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":300,"to":301,"insert":""}}
+
+## literal (CR)
+{"from":21,"to":21,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":21,"to":22,"insert":""}}
+{"from":84,"to":84,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":84,"to":85,"insert":""}}
+{"from":195,"to":196,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":195,"to":196,"insert":""}}
+{"from":245,"to":246,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":245,"to":246,"insert":""}}
+{"from":268,"to":269,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":268,"to":269,"insert":""}}
+
+## literal (CR) + prose
+{"from":21,"to":21,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":21,"to":22,"insert":""}}
+{"from":84,"to":84,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":84,"to":85,"insert":""}}
+{"from":195,"to":196,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":195,"to":196,"insert":""}}
+{"from":245,"to":246,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":245,"to":246,"insert":""}}
+{"from":268,"to":269,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":268,"to":269,"insert":""}}
+
+## prose
+
+## prose + prose
+{"from":8,"to":14,"severity":"info","code":"filler-words","message":"Filler word \"really\"; consider removing it."}
+{"from":15,"to":20,"severity":"info","code":"filler-words","message":"Filler word \"quite\"; consider removing it."}
+{"from":30,"to":41,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":68,"to":85,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":90,"to":94,"severity":"info","code":"filler-words","message":"Filler word \"Just\"; consider removing it."}
+{"from":108,"to":123,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":111,"to":118,"severity":"info","code":"filler-words","message":"Filler word \"clearly\"; consider removing it."}
+{"from":145,"to":151,"severity":"info","code":"filler-words","message":"Filler word \"really\"; consider removing it."}
+{"from":199,"to":215,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":202,"to":210,"severity":"info","code":"filler-words","message":"Filler word \"actually\"; consider removing it."}
+{"from":218,"to":393,"severity":"info","code":"long-sentence","message":"Long sentence (35 words); consider splitting it."}
+{"from":406,"to":560,"severity":"info","code":"long-sentence","message":"Long sentence (31 words); consider splitting it."}
+
+## prose (CRLF)
+
+## prose (CRLF) + prose
+{"from":8,"to":14,"severity":"info","code":"filler-words","message":"Filler word \"really\"; consider removing it."}
+{"from":15,"to":20,"severity":"info","code":"filler-words","message":"Filler word \"quite\"; consider removing it."}
+{"from":30,"to":41,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":68,"to":85,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":92,"to":96,"severity":"info","code":"filler-words","message":"Filler word \"Just\"; consider removing it."}
+{"from":110,"to":125,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":113,"to":120,"severity":"info","code":"filler-words","message":"Filler word \"clearly\"; consider removing it."}
+{"from":149,"to":155,"severity":"info","code":"filler-words","message":"Filler word \"really\"; consider removing it."}
+{"from":203,"to":219,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":206,"to":214,"severity":"info","code":"filler-words","message":"Filler word \"actually\"; consider removing it."}
+{"from":224,"to":399,"severity":"info","code":"long-sentence","message":"Long sentence (35 words); consider splitting it."}
+{"from":414,"to":568,"severity":"info","code":"long-sentence","message":"Long sentence (31 words); consider splitting it."}
+
+## prose (CR)
+
+## prose (CR) + prose
+{"from":8,"to":14,"severity":"info","code":"filler-words","message":"Filler word \"really\"; consider removing it."}
+{"from":15,"to":20,"severity":"info","code":"filler-words","message":"Filler word \"quite\"; consider removing it."}
+{"from":30,"to":41,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":68,"to":85,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":90,"to":94,"severity":"info","code":"filler-words","message":"Filler word \"Just\"; consider removing it."}
+{"from":108,"to":123,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":111,"to":118,"severity":"info","code":"filler-words","message":"Filler word \"clearly\"; consider removing it."}
+{"from":145,"to":151,"severity":"info","code":"filler-words","message":"Filler word \"really\"; consider removing it."}
+{"from":199,"to":215,"severity":"info","code":"passive-voice","message":"Passive voice; consider an active construction."}
+{"from":202,"to":210,"severity":"info","code":"filler-words","message":"Filler word \"actually\"; consider removing it."}
+{"from":218,"to":393,"severity":"info","code":"long-sentence","message":"Long sentence (35 words); consider splitting it."}
+{"from":406,"to":560,"severity":"info","code":"long-sentence","message":"Long sentence (31 words); consider splitting it."}
+
+## closed frontmatter
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":87,"to":104,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":106,"to":106,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":106,"to":107,"insert":""}}
+{"from":107,"to":107,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":107,"to":108,"insert":""}}
+{"from":108,"to":116,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":117,"to":126,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":136,"to":137,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":136,"to":137,"insert":""}}
+{"from":163,"to":166,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":163,"to":166,"insert":""}}
+{"from":170,"to":171,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":170,"to":171,"insert":""}}
+{"from":211,"to":212,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":211,"to":212,"insert":""}}
+{"from":234,"to":239,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":240,"to":254,"severity":"warning","code":"table-column-count","message":"Table row has 3 cells but the table defines 2 columns (per the delimiter row)."}
+{"from":253,"to":254,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":253,"to":254,"insert":""}}
+{"from":255,"to":276,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":280,"to":288,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":297,"to":298,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":297,"to":298,"insert":""}}
+{"from":342,"to":343,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":342,"to":343,"insert":""}}
+{"from":346,"to":353,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":355,"to":355,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":355,"to":356,"insert":""}}
+{"from":371,"to":372,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":371,"to":372,"insert":""}}
+
+## closed frontmatter + prose
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":87,"to":104,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":106,"to":106,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":106,"to":107,"insert":""}}
+{"from":107,"to":107,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":107,"to":108,"insert":""}}
+{"from":108,"to":116,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":117,"to":126,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":136,"to":137,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":136,"to":137,"insert":""}}
+{"from":163,"to":166,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":163,"to":166,"insert":""}}
+{"from":170,"to":171,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":170,"to":171,"insert":""}}
+{"from":211,"to":212,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":211,"to":212,"insert":""}}
+{"from":234,"to":239,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":240,"to":254,"severity":"warning","code":"table-column-count","message":"Table row has 3 cells but the table defines 2 columns (per the delimiter row)."}
+{"from":253,"to":254,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":253,"to":254,"insert":""}}
+{"from":255,"to":276,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":280,"to":288,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":297,"to":298,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":297,"to":298,"insert":""}}
+{"from":342,"to":343,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":342,"to":343,"insert":""}}
+{"from":346,"to":353,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":355,"to":355,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":355,"to":356,"insert":""}}
+{"from":371,"to":372,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":371,"to":372,"insert":""}}
+
+## closed frontmatter (CRLF)
+{"from":29,"to":39,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":41,"to":54,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":99,"to":117,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":120,"to":120,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":120,"to":122,"insert":""}}
+{"from":122,"to":122,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":122,"to":124,"insert":""}}
+{"from":124,"to":133,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":154,"to":155,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":154,"to":155,"insert":""}}
+{"from":183,"to":186,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":183,"to":186,"insert":""}}
+{"from":191,"to":192,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":191,"to":192,"insert":""}}
+{"from":234,"to":235,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":234,"to":235,"insert":""}}
+{"from":281,"to":282,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":281,"to":282,"insert":""}}
+{"from":311,"to":320,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":329,"to":330,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":329,"to":330,"insert":""}}
+{"from":381,"to":382,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":381,"to":382,"insert":""}}
+{"from":386,"to":394,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":397,"to":397,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":397,"to":399,"insert":""}}
+{"from":414,"to":415,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":414,"to":415,"insert":""}}
+{"from":420,"to":424,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"#\"; repeated headings can collide as link anchors."}
+
+## closed frontmatter (CRLF) + prose
+{"from":29,"to":39,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":41,"to":54,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":99,"to":117,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":120,"to":120,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":120,"to":122,"insert":""}}
+{"from":122,"to":122,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":122,"to":124,"insert":""}}
+{"from":124,"to":133,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":154,"to":155,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":154,"to":155,"insert":""}}
+{"from":183,"to":186,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":183,"to":186,"insert":""}}
+{"from":191,"to":192,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":191,"to":192,"insert":""}}
+{"from":234,"to":235,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":234,"to":235,"insert":""}}
+{"from":281,"to":282,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":281,"to":282,"insert":""}}
+{"from":311,"to":320,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":329,"to":330,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":329,"to":330,"insert":""}}
+{"from":381,"to":382,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":381,"to":382,"insert":""}}
+{"from":386,"to":394,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":397,"to":397,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":397,"to":399,"insert":""}}
+{"from":414,"to":415,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":414,"to":415,"insert":""}}
+{"from":420,"to":424,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"#\"; repeated headings can collide as link anchors."}
+
+## closed frontmatter (CR)
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":106,"to":106,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":106,"to":107,"insert":""}}
+{"from":107,"to":107,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":107,"to":108,"insert":""}}
+{"from":136,"to":137,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":136,"to":137,"insert":""}}
+{"from":163,"to":166,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":163,"to":166,"insert":""}}
+{"from":170,"to":171,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":170,"to":171,"insert":""}}
+{"from":211,"to":212,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":211,"to":212,"insert":""}}
+{"from":253,"to":254,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":253,"to":254,"insert":""}}
+{"from":297,"to":298,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":297,"to":298,"insert":""}}
+{"from":342,"to":343,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":342,"to":343,"insert":""}}
+{"from":355,"to":355,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":355,"to":356,"insert":""}}
+{"from":371,"to":372,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":371,"to":372,"insert":""}}
+
+## closed frontmatter (CR) + prose
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":106,"to":106,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":106,"to":107,"insert":""}}
+{"from":107,"to":107,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":107,"to":108,"insert":""}}
+{"from":136,"to":137,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":136,"to":137,"insert":""}}
+{"from":163,"to":166,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":163,"to":166,"insert":""}}
+{"from":170,"to":171,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":170,"to":171,"insert":""}}
+{"from":211,"to":212,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":211,"to":212,"insert":""}}
+{"from":253,"to":254,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":253,"to":254,"insert":""}}
+{"from":297,"to":298,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":297,"to":298,"insert":""}}
+{"from":342,"to":343,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":342,"to":343,"insert":""}}
+{"from":355,"to":355,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":355,"to":356,"insert":""}}
+{"from":371,"to":372,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":371,"to":372,"insert":""}}
+
+## frontmatter only
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+
+## frontmatter only + prose
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+
+## frontmatter only (CRLF)
+{"from":29,"to":39,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":41,"to":54,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+
+## frontmatter only (CRLF) + prose
+{"from":29,"to":39,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":41,"to":54,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+
+## frontmatter only (CR)
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+
+## frontmatter only (CR) + prose
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+
+## unclosed leading fence
+{"from":12,"to":13,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":12,"to":13,"insert":""}}
+{"from":15,"to":15,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":15,"to":16,"insert":""}}
+{"from":27,"to":44,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":46,"to":46,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":46,"to":47,"insert":""}}
+{"from":47,"to":47,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":47,"to":48,"insert":""}}
+{"from":48,"to":56,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":57,"to":66,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":76,"to":77,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":76,"to":77,"insert":""}}
+{"from":103,"to":106,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":103,"to":106,"insert":""}}
+{"from":110,"to":111,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":110,"to":111,"insert":""}}
+{"from":151,"to":152,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":151,"to":152,"insert":""}}
+{"from":174,"to":179,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":180,"to":194,"severity":"warning","code":"table-column-count","message":"Table row has 3 cells but the table defines 2 columns (per the delimiter row)."}
+{"from":193,"to":194,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":193,"to":194,"insert":""}}
+{"from":195,"to":216,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":220,"to":228,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":237,"to":238,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":237,"to":238,"insert":""}}
+{"from":282,"to":283,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":282,"to":283,"insert":""}}
+{"from":286,"to":293,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":295,"to":295,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":295,"to":296,"insert":""}}
+{"from":311,"to":312,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":311,"to":312,"insert":""}}
+
+## unclosed leading fence + prose
+{"from":12,"to":13,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":12,"to":13,"insert":""}}
+{"from":15,"to":15,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":15,"to":16,"insert":""}}
+{"from":27,"to":44,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":46,"to":46,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":46,"to":47,"insert":""}}
+{"from":47,"to":47,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":47,"to":48,"insert":""}}
+{"from":48,"to":56,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":57,"to":66,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":76,"to":77,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":76,"to":77,"insert":""}}
+{"from":103,"to":106,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":103,"to":106,"insert":""}}
+{"from":110,"to":111,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":110,"to":111,"insert":""}}
+{"from":151,"to":152,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":151,"to":152,"insert":""}}
+{"from":174,"to":179,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":180,"to":194,"severity":"warning","code":"table-column-count","message":"Table row has 3 cells but the table defines 2 columns (per the delimiter row)."}
+{"from":193,"to":194,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":193,"to":194,"insert":""}}
+{"from":195,"to":216,"severity":"warning","code":"table-column-count","message":"Table row has 1 cell but the table defines 2 columns (per the delimiter row)."}
+{"from":220,"to":228,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":237,"to":238,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":237,"to":238,"insert":""}}
+{"from":282,"to":283,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":282,"to":283,"insert":""}}
+{"from":286,"to":293,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":295,"to":295,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":295,"to":296,"insert":""}}
+{"from":311,"to":312,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":311,"to":312,"insert":""}}
+
+## unclosed leading fence (CRLF)
+{"from":13,"to":14,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":13,"to":14,"insert":""}}
+{"from":18,"to":18,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":18,"to":20,"insert":""}}
+{"from":33,"to":51,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":54,"to":54,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":54,"to":56,"insert":""}}
+{"from":56,"to":56,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":56,"to":58,"insert":""}}
+{"from":58,"to":67,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":88,"to":89,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":88,"to":89,"insert":""}}
+{"from":117,"to":120,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":117,"to":120,"insert":""}}
+{"from":125,"to":126,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":125,"to":126,"insert":""}}
+{"from":168,"to":169,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":168,"to":169,"insert":""}}
+{"from":215,"to":216,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":215,"to":216,"insert":""}}
+{"from":245,"to":254,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":263,"to":264,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":263,"to":264,"insert":""}}
+{"from":315,"to":316,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":315,"to":316,"insert":""}}
+{"from":320,"to":328,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":331,"to":331,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":331,"to":333,"insert":""}}
+{"from":348,"to":349,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":348,"to":349,"insert":""}}
+{"from":354,"to":358,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"#\"; repeated headings can collide as link anchors."}
+
+## unclosed leading fence (CRLF) + prose
+{"from":13,"to":14,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":13,"to":14,"insert":""}}
+{"from":18,"to":18,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":18,"to":20,"insert":""}}
+{"from":33,"to":51,"severity":"warning","code":"heading-increment","message":"Heading levels should increment by one: an h1 is followed by an h3 (expected h2 or lower)."}
+{"from":54,"to":54,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":54,"to":56,"insert":""}}
+{"from":56,"to":56,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":56,"to":58,"insert":""}}
+{"from":58,"to":67,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":88,"to":89,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":88,"to":89,"insert":""}}
+{"from":117,"to":120,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":117,"to":120,"insert":""}}
+{"from":125,"to":126,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":125,"to":126,"insert":""}}
+{"from":168,"to":169,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":168,"to":169,"insert":""}}
+{"from":215,"to":216,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":215,"to":216,"insert":""}}
+{"from":245,"to":254,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":263,"to":264,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":263,"to":264,"insert":""}}
+{"from":315,"to":316,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":315,"to":316,"insert":""}}
+{"from":320,"to":328,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"Title\"; repeated headings can collide as link anchors."}
+{"from":331,"to":331,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":331,"to":333,"insert":""}}
+{"from":348,"to":349,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":348,"to":349,"insert":""}}
+{"from":354,"to":358,"severity":"warning","code":"duplicate-heading-text","message":"Duplicate heading text \"#\"; repeated headings can collide as link anchors."}
+
+## unclosed leading fence (CR)
+{"from":12,"to":13,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":12,"to":13,"insert":""}}
+{"from":15,"to":15,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":15,"to":16,"insert":""}}
+{"from":46,"to":46,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":46,"to":47,"insert":""}}
+{"from":47,"to":47,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":47,"to":48,"insert":""}}
+{"from":76,"to":77,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":76,"to":77,"insert":""}}
+{"from":103,"to":106,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":103,"to":106,"insert":""}}
+{"from":110,"to":111,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":110,"to":111,"insert":""}}
+{"from":151,"to":152,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":151,"to":152,"insert":""}}
+{"from":193,"to":194,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":193,"to":194,"insert":""}}
+{"from":237,"to":238,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":237,"to":238,"insert":""}}
+{"from":282,"to":283,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":282,"to":283,"insert":""}}
+{"from":295,"to":295,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":295,"to":296,"insert":""}}
+{"from":311,"to":312,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":311,"to":312,"insert":""}}
+
+## unclosed leading fence (CR) + prose
+{"from":0,"to":319,"severity":"info","code":"long-sentence","message":"Long sentence (37 words); consider splitting it."}
+{"from":12,"to":13,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":12,"to":13,"insert":""}}
+{"from":15,"to":15,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":15,"to":16,"insert":""}}
+{"from":46,"to":46,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":46,"to":47,"insert":""}}
+{"from":47,"to":47,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":47,"to":48,"insert":""}}
+{"from":76,"to":77,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":76,"to":77,"insert":""}}
+{"from":103,"to":106,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (3 spaces); remove it.","fix":{"from":103,"to":106,"insert":""}}
+{"from":110,"to":111,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace includes a tab; remove it.","fix":{"from":110,"to":111,"insert":""}}
+{"from":151,"to":152,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":151,"to":152,"insert":""}}
+{"from":193,"to":194,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":193,"to":194,"insert":""}}
+{"from":237,"to":238,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":237,"to":238,"insert":""}}
+{"from":282,"to":283,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":282,"to":283,"insert":""}}
+{"from":295,"to":295,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":295,"to":296,"insert":""}}
+{"from":311,"to":312,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":311,"to":312,"insert":""}}
+
+## body opening with a thematic break
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":84,"to":85,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":84,"to":85,"insert":""}}
+{"from":87,"to":87,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":87,"to":88,"insert":""}}
+{"from":96,"to":97,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":96,"to":97,"insert":""}}
+
+## body opening with a thematic break + prose
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":84,"to":85,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":84,"to":85,"insert":""}}
+{"from":87,"to":87,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":87,"to":88,"insert":""}}
+{"from":96,"to":97,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":96,"to":97,"insert":""}}
+
+## body opening with a thematic break (CRLF)
+{"from":29,"to":39,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":41,"to":54,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":95,"to":96,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":95,"to":96,"insert":""}}
+{"from":100,"to":100,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":100,"to":102,"insert":""}}
+{"from":111,"to":112,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":111,"to":112,"insert":""}}
+
+## body opening with a thematic break (CRLF) + prose
+{"from":29,"to":39,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":41,"to":54,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":95,"to":96,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":95,"to":96,"insert":""}}
+{"from":100,"to":100,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":100,"to":102,"insert":""}}
+{"from":111,"to":112,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":111,"to":112,"insert":""}}
+
+## body opening with a thematic break (CR)
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":84,"to":85,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":84,"to":85,"insert":""}}
+{"from":87,"to":87,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":87,"to":88,"insert":""}}
+{"from":96,"to":97,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":96,"to":97,"insert":""}}
+
+## body opening with a thematic break (CR) + prose
+{"from":26,"to":36,"severity":"warning","code":"frontmatter-duplicate-key","message":"Duplicate frontmatter key \"title\"; duplicates an earlier key."}
+{"from":37,"to":50,"severity":"warning","code":"frontmatter-malformed-line","message":"Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."}
+{"from":84,"to":85,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":84,"to":85,"insert":""}}
+{"from":87,"to":87,"severity":"info","code":"no-multiple-blanks","message":"Multiple consecutive blank lines; collapse to a single blank line.","wholeLine":true,"fix":{"from":87,"to":88,"insert":""}}
+{"from":96,"to":97,"severity":"warning","code":"no-trailing-spaces","message":"Trailing whitespace (1 space); remove it.","fix":{"from":96,"to":97,"insert":""}}
