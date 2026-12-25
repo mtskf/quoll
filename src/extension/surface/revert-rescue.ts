@@ -43,8 +43,7 @@ export interface RescueContext {
 }
 
 export type RescueDecision =
-  | { readonly rescue: false }
-  | { readonly rescue: true; readonly content: string };
+  { readonly rescue: false } | { readonly rescue: true; readonly content: string };
 
 export interface AliveRevertContext {
   /** A reducer applyEdit was in flight (write lock held). When true the
