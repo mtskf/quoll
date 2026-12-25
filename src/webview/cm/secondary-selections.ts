@@ -158,6 +158,9 @@ const windowFocus = ViewPlugin.define((view) => {
 // a strong colour there; on macOS it leaves the text as it is.
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
+// The property carries the colour past the !important reset in styles.css.
+const selectedText = { color: "HighlightText", "--quoll-ink-override": "HighlightText" };
+
 const theme = EditorView.theme({
   // The colours the browser paints the main selection with: `Highlight`, and
   // while the window is unfocused a grey that CSS has no name for (measured in
@@ -172,7 +175,7 @@ const theme = EditorView.theme({
       "linear-gradient(var(--quoll-secondary-selection-fill) 0 0) center / 100% 1lh repeat-x",
     paddingBlock: "round(up, (1lh - 1em) / 2, 1px)",
   },
-  [`&[${WINDOW_FOCUSED}] .quoll-secondary-selection`]: IS_MAC ? {} : { color: "HighlightText" },
+  [`&[${WINDOW_FOCUSED}] .quoll-secondary-selection`]: IS_MAC ? {} : selectedText,
   ".quoll-secondary-line-breaks": { pointerEvents: "none" },
   ".quoll-secondary-line-break": {
     backgroundColor: "var(--quoll-secondary-selection-fill)",
@@ -185,7 +188,7 @@ const theme = EditorView.theme({
       forcedColorAdjust: "none",
       "--quoll-secondary-selection-fill": "Highlight",
     },
-    ".quoll-secondary-selection": { color: "HighlightText" },
+    ".quoll-secondary-selection": selectedText,
   },
 });
 

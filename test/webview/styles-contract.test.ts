@@ -51,7 +51,9 @@ describe("styles.css — nascent-setext de-style", () => {
 
   it("resets font-weight and colour to plain body text with !important", () => {
     expect(rule).toMatch(/font-weight\s*:\s*400\s*!important/);
-    expect(rule).toMatch(/color\s*:\s*var\(--vscode-editor-foreground\)\s*!important/);
+    expect(rule).toMatch(
+      /color\s*:\s*var\(--quoll-ink-override,\s*var\(--vscode-editor-foreground\)\)\s*!important/
+    );
   });
 
   // Inline-emphasis survival keep-rules (theme.ts quollTokenMarkers tags strong /
@@ -71,7 +73,7 @@ describe("styles.css — nascent-setext de-style", () => {
 
   it("re-asserts the accent-green link colour on the link token with !important", () => {
     expect(linkKeep).toMatch(
-      /color\s*:\s*var\(--quoll-accent-green,\s*var\(--vscode-textLink-foreground\)\)\s*!important/
+      /color\s*:\s*var\(\s*--quoll-ink-override,\s*var\(--quoll-accent-green,\s*var\(--vscode-textLink-foreground\)\)\s*\)\s*!important/
     );
   });
 

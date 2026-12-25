@@ -413,11 +413,15 @@ export const quollCodeHighlightSpec: TagStyle[] = [
 // in editor.ts; pinned by cm-decoration-setext-nascent-render.test.ts.
 const TOK_STRONG_CLASS = "quoll-tok-strong";
 const TOK_LINK_CLASS = "quoll-tok-link";
+// For the find matches below, not the reset: the tokens quollHighlightSpec gives a
+// background and a spread shadow, which a match has to clear.
+const TOK_FILLED_CLASS = "quoll-tok-filled";
 
 export const quollTokenMarkers = syntaxHighlighting(
   HighlightStyle.define([
     { tag: t.strong, class: TOK_STRONG_CLASS },
     { tag: [t.link, t.url], class: TOK_LINK_CLASS },
+    { tag: [t.monospace, highlightTag], class: TOK_FILLED_CLASS },
   ])
 );
 
@@ -773,6 +777,8 @@ export const bulletMarkerThemeSpec = {
     // char keeps its advance width, so revealing it (caret-on) never shifts the
     // content column. `position: relative` anchors the ::before marker.
     color: "transparent",
+    // Also when a find match recolours the text (searchPanelThemeSpec).
+    WebkitTextFillColor: "transparent",
     position: "relative",
     // First-line half of the marker → text gap (list-marker-restyle). The span
     // exists only caret-off (bulletMarkerReveal emits nothing caret-on), so this is
@@ -1406,8 +1412,10 @@ export const quollCollapseToggleTheme = EditorView.theme(collapseToggleThemeSpec
 // UNLAYERED, and styles.css is fully @layer-scoped — a layered rule can never
 // beat an unlayered baseTheme declaration regardless of specificity (see
 // styles.css cascade note). EditorView.theme is also unlayered AND beats
-// baseTheme in CM's cascade. Every colour is a --vscode-* passthrough. Sizes
-// follow VS Code's own find widget (419px wide, 25px fields, 22px buttons).
+// baseTheme in CM's cascade. Colours come from --vscode-* tokens; for the matches
+// some are made opaque, and black or white is computed from one where the theme
+// sets no colour. Sizes follow VS Code's own find widget (419px wide, 25px fields,
+// 22px buttons).
 const findControlFocusRing = {
   outline: "1px solid var(--vscode-focusBorder)",
   outlineOffset: "-1px",
@@ -1420,6 +1428,25 @@ const findVisuallyHidden = {
   height: "1px",
   clipPath: "inset(50%)",
 };
+
+const findMatchHighlightFill =
+  "var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33))";
+const opaque = (color: string) => `rgb(from ${color} r g b / 1)`;
+// Black or white, whichever reads better on `color`. The two have equal contrast
+// (4.58:1) at relative luminance 0.179, so the better one never has less.
+// `infinity` makes it a switch: with any finite slope, a colour close enough to
+// the turning point gets a tone in between, close to its own.
+const inkLevel = (white: number) => `clamp(0, (0.179 - y) * infinity, ${white})`;
+const inkOn = (color: string) =>
+  `color(from ${color} xyz-d65 ${inkLevel(0.9505)} ${inkLevel(1)} ${inkLevel(1.089)})`;
+const OTHER_MATCH = ".cm-searchMatch:not(.cm-searchMatch-selected)";
+// What takes a match's text colour: everything inside it but selected text and the
+// code block controls, which have their own. Named one by one, because
+// contenteditable=false does not tell controls from text: a rendered entity has it,
+// and so has the whole content of a read-only document. Chained `:not()`s, because
+// style-mod splits a selector at every comma.
+const MATCH_TEXT =
+  ":not(.quoll-secondary-selection):not(.quoll-copy-button-wrap *):not(.quoll-language-picker-label):not(.quoll-language-picker-label *)";
 
 const searchPanelThemeSpec = {
   // The widget floats: with only the widget in it, the panel strip has no height,
@@ -1660,11 +1687,59 @@ const searchPanelThemeSpec = {
       outline: "none",
     },
   },
+  // Every match gets the theme's tint plus an edge, and the current one a solid
+  // fill plus a thicker edge: some themes give both almost the same faint tint
+  // (Dark 2026), and most set no border. `outline` because it moves no text and
+  // paints over neighbouring fills. CodeMirror's match mark is the outermost
+  // element, so a match over bold, link or code text still has one edge.
   ".cm-searchMatch": {
-    backgroundColor: "var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33))",
+    backgroundColor: findMatchHighlightFill,
+    borderRadius: "2px",
+    outline: `1px solid var(--vscode-editor-findMatchHighlightBorder, ${opaque(findMatchHighlightFill)})`,
+    outlineOffset: "-1px",
+    // For the !important reset in styles.css; no override when the theme sets none.
+    "--quoll-ink-override": "var(--vscode-editor-findMatchHighlightForeground)",
   },
   ".cm-searchMatch-selected": {
-    backgroundColor: "var(--vscode-editor-findMatchBackground, rgba(234, 92, 0, 0.66))",
+    "--quoll-find-match-fill": opaque(
+      "var(--vscode-editor-findMatchBackground, rgba(234, 92, 0, 0.66))"
+    ),
+    "--quoll-ink-override": `var(--vscode-editor-findMatchForeground, ${inkOn("var(--quoll-find-match-fill)")})`,
+    backgroundColor: "var(--quoll-find-match-fill)",
+    outline: `2px solid var(--vscode-editor-findMatchBorder, ${inkOn("var(--vscode-editor-background, #fff)")})`,
+    outlineOffset: "0",
+  },
+  // Inline code and ==highlight== have fills that would hide the match's.
+  [`.cm-searchMatch .${TOK_FILLED_CLASS}`]: {
+    backgroundColor: "transparent",
+    boxShadow: "none",
+  },
+  // The solid fill can be any colour, so neither syntax colours nor dimmed marks
+  // are safe on it.
+  [`.cm-searchMatch-selected, .cm-searchMatch-selected ${MATCH_TEXT}`]: {
+    color: "var(--quoll-ink-override)",
+  },
+  ".cm-searchMatch-selected .quoll-syntax-reveal": { opacity: "1" },
+  // Only when the theme sets it: a var() fallback could not say "keep the syntax
+  // colour".
+  "@container style(--vscode-editor-findMatchHighlightForeground)": {
+    [`${OTHER_MATCH}, ${OTHER_MATCH} ${MATCH_TEXT}`]: {
+      color: "var(--vscode-editor-findMatchHighlightForeground)",
+    },
+  },
+  // The current match is exactly a selected range, so its fill already shows the
+  // selection. Drawn on top, the selection would tint the fill and hide the edge.
+  ".cm-searchMatch-selected::selection, .cm-searchMatch-selected *::selection": {
+    backgroundColor: "transparent",
+  },
+  // Same for the selections Quoll draws when every match is selected. Forced
+  // colours keep them: the fill is gone there.
+  "@media (forced-colors: none)": {
+    ".cm-searchMatch.cm-searchMatch-selected .quoll-secondary-selection": {
+      backgroundImage: "none",
+      color: "inherit",
+      "--quoll-ink-override": "inherit",
+    },
   },
   // highlightSelectionMatches() injects a hardcoded baseTheme with
   // `.cm-selectionMatch { backgroundColor: "#99ff7780" }` (fixed green).
