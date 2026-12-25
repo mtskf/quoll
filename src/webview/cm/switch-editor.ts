@@ -8,8 +8,8 @@
 // contributes.keybindings, so it fires reliably while the Quoll webview holds
 // focus — same rationale as the context-handoff / outline chords (a focused
 // webview iframe captures keydown; an in-webview handler is the reliable in-focus
-// path). package.json binds the SAME chord to `quoll.toggleEditor` ONLY in the
-// text-editor context (the reverse direction) — deliberately NOT in the
+// path). package.json binds the SAME chord to `quoll.toggleEditor` ONLY while a
+// markdown text tab is shown (the reverse direction) — deliberately NOT in the
 // custom-editor context, which would double-fire with this handler and bounce.
 //
 // Why a raw keydown handler keyed on `event.code`, NOT a `Mod-Alt-e` CM keymap:

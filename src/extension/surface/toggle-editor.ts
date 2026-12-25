@@ -18,13 +18,15 @@
 // handler in src/webview/cm/switch-editor.ts, matched on the physical
 // `event.code` — NOT a package.json keybinding. A forward workbench keybinding
 // scoped to `activeCustomEditorId` would double-fire with that handler and can
-// bounce the switch. package.json binds the chord to this command ONLY in the
-// text-editor (reverse) context.
+// bounce the switch. package.json binds the chord to this command ONLY while a
+// markdown text tab is shown (the reverse context): in the text itself, or, via
+// the context key from markdown-text-tab.ts, with focus outside it.
 
-import { commands, TabInputCustom, TabInputText, type TextEditor, window, workspace } from "vscode";
+import { commands, TabInputCustom, type TextEditor, window, workspace } from "vscode";
 import { stashSwitchCaret, takeSwitchCaret } from "../handoff/editor-switch-caret.js";
 import { QuollEditorPanel } from "../session/quoll-editor-panel.js";
 import { canEditWith } from "./can-edit-with.js";
+import { isMarkdownTextInput } from "./markdown-text-tab.js";
 import { openWith } from "./open-with.js";
 import { showSafely } from "./show-safely.js";
 import { noteSurface } from "./surface-memory.js";
@@ -48,10 +50,6 @@ export function decideSwitchTarget(ctx: {
     return "to-quoll";
   }
   return "none";
-}
-
-function isMarkdownUri(uri: { path: string }): boolean {
-  return uri.path.toLowerCase().endsWith(".md");
 }
 
 function surfaceError(prefix: string, err: unknown): void {
@@ -129,17 +127,15 @@ export function registerToggleEditor(): { dispose(): void } {
     const onQuollTab =
       input instanceof TabInputCustom && input.viewType === QuollEditorPanel.viewType;
     const activeEditor = window.activeTextEditor;
-    // Reverse requires the ACTIVE TAB to be a plain text editor (TabInputText —
-    // a diff tab is TabInputTextDiff, excluded) for a markdown file, AND the
-    // active text editor to be that same document. Gating on the tab input (not
+    // Reverse requires the ACTIVE TAB to be a plain text editor for a markdown
+    // file (isMarkdownTextInput — a diff tab is excluded), AND the active text
+    // editor to be that same document. Gating on the tab input (not
     // window.activeTextEditor alone) keeps a markdown diff side from being
     // mis-toggled into Quoll (the "diff editor → no-op" contract above).
     const reverseEditor =
-      !onQuollTab &&
-      input instanceof TabInputText &&
+      isMarkdownTextInput(input) &&
       activeEditor !== undefined &&
-      activeEditor.document.uri.toString() === input.uri.toString() &&
-      isMarkdownUri(activeEditor.document.uri)
+      activeEditor.document.uri.toString() === input.uri.toString()
         ? activeEditor
         : null;
     const activeMarkdownUriKey = reverseEditor ? reverseEditor.document.uri.toString() : null;

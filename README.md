@@ -94,7 +94,7 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 | Bold / italic / code | `Cmd+B` / `Cmd+I` / `Cmd+E` | `Ctrl+B` / `Ctrl+I` / `Ctrl+E` | yes |
 | Link / strikethrough | `Cmd+K` / `Cmd+Shift+X` | `Ctrl+K` / `Ctrl+Shift+X` | yes |
 | Paste as plain text | `Cmd+Shift+V` | `Ctrl+Shift+V` | yes |
-| Switch between Quoll and the text editor | `Cmd+Option+E` | `Ctrl+Alt+E` | from the text editor only |
+| Switch between Quoll and the text editor | `Cmd+Option+E` | `Ctrl+Alt+E` | text editor to Quoll only |
 | Toggle the task on the caret's or selected line | `Cmd+L` | `Ctrl+L` | no |
 | Toggle the outline panel | `Cmd+Option+O` | `Ctrl+Alt+O` | no |
 | Find / next match | `Cmd+F` / `Cmd+G` or `F3` | `Ctrl+F` / `Ctrl+G` or `F3` | no |
@@ -108,6 +108,8 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 | Add the file to Codex | `Cmd+J` | `Ctrl+J` | no |
 
 Shortcuts marked "no" are handled inside the editor, so they don't appear in Keyboard Shortcuts and can't be rebound. The rebindable ones are `quoll.format`, `quoll.pastePlain` and `quoll.toggleEditor`; if another app (such as a clipboard manager) takes `Cmd+Shift+V`, rebind `quoll.pastePlain`.
+
+The switch to Quoll works while a `.md` file is showing in the text editor, even if you last clicked in the Explorer. It does nothing while you are typing in a terminal or an input field.
 
 The Command Palette also has **Edit with Quoll**, **Quoll: Reopen in Text Editor** and **Quoll: Format Document**.
 
