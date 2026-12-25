@@ -30,13 +30,14 @@ describe("package.json contributions — quoll.toggleEditor", () => {
     expect(kbs[0].mac).toBe("cmd+alt+e");
     // Two arms. The first needs no activated extension. It matches the file name,
     // not `editorLangId`, for the reason above, and ignores case like
-    // isMarkdownTextInput does. The second covers focus outside the text:
+    // isMarkdownTextInput does. Not `resourceExtname`: it is empty for a file
+    // named just `.md`. The second covers focus outside the text:
     // `quoll.markdownTextTabActive` is ours (markdown-text-tab.ts),
     // and `!inputFocus` also keeps it out of the text editor itself, so the arms
     // never overlap. `!activeCustomEditorId` closes the moment after a swap when
     // Quoll is already active but the host has not cleared our key yet.
     expect(kbs[0].when).toBe(
-      "resourceExtname =~ /^\\.md$/i && editorTextFocus && !inDiffEditor || " +
+      "resourceFilename =~ /\\.md$/i && editorTextFocus && !inDiffEditor || " +
         "quoll.markdownTextTabActive && !activeCustomEditorId && !inputFocus && !terminalFocus && " +
         "(filesExplorerFocus || !sideBarFocus && !panelFocus && !auxiliaryBarFocus)"
     );

@@ -229,7 +229,7 @@
         "command": "quoll.toggleEditor",
         "key": "ctrl+alt+e",
         "mac": "cmd+alt+e",
-        "when": "resourceExtname =~ /^\\.md$/i && editorTextFocus && !inDiffEditor || quoll.markdownTextTabActive && !activeCustomEditorId && !inputFocus && !terminalFocus && (filesExplorerFocus || !sideBarFocus && !panelFocus && !auxiliaryBarFocus)"
+        "when": "resourceFilename =~ /\\.md$/i && editorTextFocus && !inDiffEditor || quoll.markdownTextTabActive && !activeCustomEditorId && !inputFocus && !terminalFocus && (filesExplorerFocus || !sideBarFocus && !panelFocus && !auxiliaryBarFocus)"
       },
       {
         "command": "quoll.format",
