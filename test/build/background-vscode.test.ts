@@ -99,6 +99,28 @@ NODE_PATH='${dir}/modules' exec '${process.execPath}' "$inspect" '${dir}/app.cjs
   return bin;
 }
 
+/** An executable that is not a debuggable app: `body` is the whole shell script. */
+function shellBin(body: string): string {
+  const bin = join(dir, "shell-bin");
+  writeFileSync(bin, `#!/bin/sh\n${body}\n`);
+  chmodSync(bin, 0o755);
+  return bin;
+}
+
+/** `bin`, with its inspector announcement delivered in two pieces cut inside the URL. */
+function splitAnnouncement(bin: string): string {
+  const log = join(dir, "stderr.log");
+  // exec, so that the app itself is the process the wrapper started.
+  return shellBin(`: > '${log}'
+(
+  until read -r line < '${log}'; do sleep 0.1; done
+  printf '%s' "\${line%-*}-"
+  sleep 0.5
+  printf '%s\\n' "\${line##*-}"
+) >&2 &
+exec '${bin}' "$@" 2> '${log}'`);
+}
+
 function start(bin: string | undefined, args: string[] = [], env: NodeJS.ProcessEnv = {}) {
   const child = spawn(SCRIPT, args, {
     cwd: dir,
@@ -138,7 +160,8 @@ async function until(condition: () => boolean): Promise<void> {
   await expect.poll(condition, { timeout: 15_000 }).toBe(true);
 }
 
-describe("background-vscode", { timeout: 30_000 }, () => {
+// The wrapper is for macOS; the fakes need a POSIX shell, shebangs and signals.
+describe.skipIf(process.platform === "win32")("background-vscode", { timeout: 30_000 }, () => {
   it("stands in for the binary: arguments, environment, output and exit code", async () => {
     const run = start(fakeApp(PRINT_LAUNCH), ["--user-data-dir=/x y", "a.md"], {
       MARKER: "kept",
@@ -173,6 +196,25 @@ describe("background-vscode", { timeout: 30_000 }, () => {
     expect(run.stdout).not.toContain("APP RAN");
     expect(appPid(run.stderr)).toBeGreaterThan(0);
     expect(alive(appPid(run.stderr))).toBe(false);
+  });
+
+  it("waits for the whole inspector URL when it arrives in pieces", async () => {
+    const run = start(splitAnnouncement(fakeApp(USE_WINDOWS)));
+    expect(await run.exit, run.stderr).toEqual([0, null]);
+    expect(JSON.parse(run.stdout).atFirstLine).toEqual(["policy:prohibited"]);
+  });
+
+  it("does not call an app that exited before the prelude a success", async () => {
+    const run = start(shellBin("exit 0"));
+    expect(await run.exit).toEqual([1, null]);
+    expect(run.stderr).toContain("the app exited before the prelude ran");
+  });
+
+  it.each([
+    ["exit 5", [5, null]],
+    ["kill -TERM $$", [null, "SIGTERM"]],
+  ])("keeps an early failure as it is: %s", async (body, expected) => {
+    expect(await start(shellBin(body)).exit).toEqual(expected);
   });
 
   it.each(["SIGTERM", "SIGINT"] as const)(
@@ -219,6 +261,14 @@ describe("background-vscode", { timeout: 30_000 }, () => {
   it("leaves no app behind when the wrapper itself is killed", async () => {
     const run = start(fakeApp(WAIT));
     await until(() => run.stdout.includes("READY"));
+    run.child.kill("SIGKILL");
+    await until(() => !alive(appPid(run.stderr)));
+  });
+
+  it("leaves no app behind when the wrapper is killed before the prelude", async () => {
+    // No inspector announcement, so the wrapper is still waiting when it dies.
+    const run = start(shellBin("exec sleep 60"));
+    await until(() => appPid(run.stderr) > 0);
     run.child.kill("SIGKILL");
     await until(() => !alive(appPid(run.stderr)));
   });

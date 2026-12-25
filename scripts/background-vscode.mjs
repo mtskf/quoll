@@ -77,14 +77,6 @@ function prelude(require) {
     // Page content can ask for focus without going through BrowserWindow.focus().
     created.setFocusable(false);
   });
-
-  // Nobody could see or close an app that outlived a killed wrapper.
-  const wrapper = process.ppid;
-  setInterval(() => {
-    if (process.ppid !== wrapper) {
-      process.kill(process.pid, "SIGKILL");
-    }
-  }, 1000).unref();
 }
 
 /** Run `prelude` in the paused process behind this inspector URL, then resume it. */
@@ -123,6 +115,7 @@ async function injectPrelude(url) {
   if (exceptionDetails) {
     throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
   }
+  preludeRan = true; // before resuming: a short-lived app can exit before the reply
   await send("Debugger.disable"); // resumes
   socket.close();
 }
@@ -135,19 +128,33 @@ if (!bin) {
 // Inherited from any shell inside VS Code; it would start the binary as plain Node.
 delete env.ELECTRON_RUN_AS_NODE;
 
+// Nobody could see or close an app that outlived this script, paused or running, and
+// SIGKILL leaves no chance to clean up here. So a guardian blocks on a pipe that only
+// this process holds, and kills the app when the pipe closes. It is told the pid
+// as soon as there is one, and gets its own process group so that Ctrl+C misses it.
+const guardian = spawn("/bin/sh", ["-c", 'read -r pid && { read -r _; kill -9 "$pid"; }'], {
+  stdio: ["pipe", "ignore", "ignore"],
+  detached: true,
+});
+
+let preludeRan = false;
 const app = spawn(
   bin,
   ["--inspect-brk=127.0.0.1:0", ...KEEP_RENDERING, ...process.argv.slice(2)],
   // stderr is piped because the inspector announces its URL there.
   { env, stdio: ["inherit", "inherit", "pipe"] }
 );
+if (app.pid) {
+  guardian.stdin.write(`${app.pid}\n`);
+  console.error(`[background-vscode] app pid ${app.pid}`);
+}
 const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
 for (const signal of signals) {
   process.on(signal, () => app.kill(signal));
 }
-// Covers a crash of this script. Does nothing once the app has exited.
+// Covers an ordinary exit or crash of this script. Does nothing once the app has exited.
 process.on("exit", () => app.kill("SIGKILL"));
-// See the matching check in the prelude: here it is our own launcher that died.
+// The same goes for an app whose launcher died: nobody is waiting for it any more.
 const launcher = process.ppid;
 setInterval(() => {
   if (process.ppid !== launcher) {
@@ -166,7 +173,8 @@ const timeout = setTimeout(() => fail("the prelude did not run in time"), PRELUD
 let head = "";
 const findInspector = (chunk) => {
   head += chunk;
-  const url = /Debugger listening on (ws:\/\/\S+)/.exec(head)?.[1];
+  // Up to the newline: a chunk can end in the middle of the URL.
+  const url = /Debugger listening on (ws:\/\/\S+)\n/.exec(head)?.[1];
   if (url) {
     app.stderr.off("data", findInspector);
     injectPrelude(url).then(
@@ -177,11 +185,10 @@ const findInspector = (chunk) => {
 };
 app.stderr.on("data", findInspector);
 app.stderr.pipe(process.stderr);
-if (app.pid) {
-  console.error(`[background-vscode] app pid ${app.pid}`);
-}
 
 const [code, signal] = await once(app, "exit");
+// First of all: from here on the pid may belong to another process.
+guardian.kill("SIGKILL");
 clearTimeout(timeout);
 // The last lines may still be in the pipe. Helper processes can hold it open after
 // the app is gone, so do not wait for its end forever.
@@ -193,4 +200,8 @@ if (signal && !failed) {
   }
   process.kill(process.pid, signal);
 }
-process.exit(failed ? 1 : code);
+if (code === 0 && !preludeRan) {
+  console.error("[background-vscode] the app exited before the prelude ran");
+  process.exit(1);
+}
+process.exit(code ?? 1);
