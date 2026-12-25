@@ -6,7 +6,7 @@ text kept as the single source of truth.
 
 ## Prerequisites
 
-- **Node.js 20+**
+- **Node.js 24.5+** (CI runs Node 24)
 - **pnpm** — this is a pnpm-only project. A stray `package-lock.json` is
   rejected on purpose; do not use `npm` or `yarn` to install.
   (`corepack enable` will pick up the pinned pnpm version.)
