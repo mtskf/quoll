@@ -2,6 +2,17 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.1.105 — 2026-12-25
+
+### Fixed
+
+- Pasting formatted text that has a web address in angle brackets, with a space after the `<`, now links only the address. Before, the closing `>` and the text after it became part of the link.
+- Pasting formatted text keeps pieces of inline code separate when they touch each other, and keeps inline code as code when a backtick comes right before it.
+
+### Changed
+
+- Typing in very long documents is smoother. The lint check no longer causes a short freeze after you pause, though its warnings can appear slightly later in these documents.
+
 ## 0.1.104 — 2026-12-24
 
 ### Fixed
