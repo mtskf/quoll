@@ -349,6 +349,9 @@ export function splitRawUrls(
     parts.push({ kind: "link", text: url });
     textFrom = from;
   }
+  if (from === 0) {
+    dropSpacedAngle(opened); // the token holds no URL
+  }
   trackOpened(token, from, token.length, opened, before, after);
   opened[SPACED_ANGLE] = after === "" && token.endsWith("<") ? 1 : 0;
   if (textFrom < token.length) {

@@ -418,6 +418,7 @@ describe("raw URLs in rich prose", () => {
 
   it.each([
     ["a number", "1 < 2 https://e.test/a_b>c", ["https://e.test/a_b>c"]],
+    ["a word that ends in `>`", "<a < b> https://e.test/a_b>c", ["https://e.test/a_b>c"]],
     ["a number in the same word", "1 < 2、https://e.test/a_b>c", ["https://e.test/a_b>c"]],
     [
       "an email address that starts like a URL",
