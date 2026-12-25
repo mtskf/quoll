@@ -81,7 +81,9 @@ describe("registerMarkdownTextTabContext", () => {
     await vi.waitFor(() =>
       expect(error).toHaveBeenCalledExactlyOnceWith("[quoll] setContext rejected", failure)
     );
+    // Registration already made this same call, so count only the new one.
+    execute.mockClear();
     fireTabChange({});
-    expect(execute).toHaveBeenLastCalledWith(...setContextCall(true));
+    expect(execute.mock.calls).toEqual([setContextCall(true)]);
   });
 });
