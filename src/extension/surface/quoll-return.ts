@@ -194,7 +194,8 @@ export async function returnToQuollTab(
       return;
     }
     // Otherwise only close: the user is elsewhere, and `vscode.openWith` would
-    // activate this group even with `preserveFocus`. The close does not.
+    // activate this group even with `preserveFocus`. The close does not. (A move
+    // that VS Code has not reported yet is missed: the reveal then wins.)
     const bringForward = live.isActive && isActiveGroup();
     const wasPreview = live.isPreview;
     if (bringForward) {

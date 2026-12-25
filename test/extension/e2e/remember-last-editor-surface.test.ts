@@ -291,4 +291,22 @@ describe("remember last editor surface (session-only)", function () {
     await tick(600); // give any (erroneous) return time to fire
     assert.deepStrictEqual(tabKinds(uri), ["text@1"]);
   });
+
+  it("does not pull the user back from another group they moved to meanwhile", async () => {
+    const uri = tempMd("reopen-other-group.md");
+    const other = tempMd("other-group.md");
+    await openInQuoll(uri);
+    await vscode.window.showTextDocument(other, { viewColumn: vscode.ViewColumn.Two });
+    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+    const opening = vscode.window.showTextDocument(uri, {
+      viewColumn: vscode.ViewColumn.One,
+      preview: false,
+    });
+    await vscode.commands.executeCommand("workbench.action.focusSecondEditorGroup");
+    await opening;
+    await waitFor(() => !allTabs().some(textTab(uri)));
+    await tick(300);
+    assert.deepStrictEqual(tabKinds(uri), ["quoll@1"]);
+    assert.strictEqual(vscode.window.tabGroups.activeTabGroup.viewColumn, vscode.ViewColumn.Two);
+  });
 });
