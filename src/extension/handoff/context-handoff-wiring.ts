@@ -30,6 +30,7 @@ import {
   workspace,
 } from "vscode";
 import type { EditSettledBarrier } from "../session/edit-settled-barrier.js";
+import { openOwnText } from "../surface/own-text-opens.js";
 import { handleCodexContextHandoff } from "./handle-codex-context-handoff.js";
 import { type HandoffRevealSelection, handleContextHandoff } from "./handle-context-handoff.js";
 import {
@@ -187,12 +188,14 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
     // residual (see reveal-caret-suppression.ts) — a disarm here would clear the
     // SHARED latch and strip an overlapping sibling reveal's protection.
     deps.armRevealCaretSuppression();
-    await window.showTextDocument(document, {
-      viewColumn: visibleColumn ?? ViewColumn.Active,
-      preserveFocus: false,
-      preview: true,
-      selection: new Selection(start, end),
-    });
+    await openOwnText(uriString, () =>
+      window.showTextDocument(document, {
+        viewColumn: visibleColumn ?? ViewColumn.Active,
+        preserveFocus: false,
+        preview: true,
+        selection: new Selection(start, end),
+      })
+    );
     return async () => {
       // Phase (a): close the DELTA text tabs (reveal-opened only). When the
       // reveal reused a pre-existing tab there is no delta — the user's own
