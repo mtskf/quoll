@@ -43,7 +43,7 @@
 //      tool's primary genuine-stale signal, so it cannot be downgraded to a
 //      warning without gutting detection. Decision: accept the
 //      branch-name-identity limitation. Full cost/rarity weighing:
-//      .claude/docs/LEARNING.md → "Claude Workflow" (2026-07-29).
+//      .claude/docs/LEARNING.md → "Test infrastructure" (2026-07-29).
 //  (b) NUMBER-ONLY match — PR numbers are reused across repo generations, so a
 //      match resting solely on a `(#N)` / `(PR #N)` number is REPORT-ONLY
 //      (a warning), never a hard STALE verdict. A conforming in-flight entry
