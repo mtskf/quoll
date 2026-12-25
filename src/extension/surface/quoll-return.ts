@@ -11,7 +11,8 @@
 //
 // The Tabs API does not say who opened a tab. What is told apart, and how:
 //   - Text that Quoll opens itself: marked (own-text-opens.ts).
-//   - Text in another group, or no Quoll tab in the group: read off the tab.
+//   - Text in another group than the Quoll tab, or in a group that is not active:
+//     read off the tab and the active group. Such a tab stays.
 //   - Unsaved changes: read off the tab, and checked again before the close.
 //   - Reopen Editor With → Text Editor: VS Code opens the text tab and closes
 //     the Quoll tab in one step but sends two events. A round trip to the main
@@ -147,9 +148,6 @@ export interface ReturnDeps {
   closeTextTab: (textTab: Tab) => Thenable<boolean>;
   /** Whether a single click opens a preview tab (`workbench.editor.enablePreview`). */
   previewsEnabled: () => boolean;
-  /** Whether closing the tab in front shows the one that was in front before it,
-   *  not its neighbour (`workbench.editor.focusRecentEditorAfterClose`). */
-  closeGoesToLastTab: () => boolean;
 }
 
 const REAL_RETURN_DEPS: ReturnDeps = {
@@ -162,23 +160,15 @@ const REAL_RETURN_DEPS: ReturnDeps = {
   closeTextTab: (textTab) => window.tabGroups.close(textTab),
   previewsEnabled: () =>
     workspace.getConfiguration("workbench.editor").get<boolean>("enablePreview", true),
-  closeGoesToLastTab: () =>
-    workspace
-      .getConfiguration("workbench.editor")
-      .get<boolean>("focusRecentEditorAfterClose", true),
 };
 
-/** Bring the Quoll tab in `textTab`'s group forward, then close `textTab`. Two
- *  cases differ, because the view must stay where the user is:
- *  - The text tab is not in front of its group (opened in the background, or left
- *    by the user): it is only closed, which changes nothing visible.
- *  - It is in front, but another group is active: it is only closed if that leads
- *    back to the Quoll tab. Otherwise the file would show nowhere, so it stays.
- *  Call it from the text tab's opened event, before that tab comes to the front.
- *  Never saves, and leaves both tabs open when the file has unsaved changes or a
- *  step fails. Never throws: like the restore, it was not asked for by a command,
- *  so a failure is only logged. Marks the file (`isReturningToQuoll`) until it
- *  settles or is cancelled. */
+/** Bring the Quoll tab in `textTab`'s group forward, then close `textTab`. A text
+ *  tab in front of a group that is not active stays. One behind another tab is only
+ *  closed: nothing visible changes, and no line is lost (VS Code itself drops a line
+ *  requested for a tab it opens in the background). Never saves, and leaves both
+ *  tabs open when the file has unsaved changes or a step fails. Never throws: like
+ *  the restore, it was not asked for by a command, so a failure is only logged.
+ *  Marks the file (`isReturningToQuoll`) until it settles or is cancelled. */
 export async function returnToQuollTab(
   uri: Uri,
   textTab: Tab,
@@ -189,11 +179,6 @@ export async function returnToQuollTab(
   const column = textTab.group.viewColumn;
   const cancel = new AbortController();
   returning.set(uriKey, cancel);
-  // False too when the new tab replaced a preview tab that was in front of Quoll:
-  // VS Code reports that one closed first, and no tab as active.
-  const quollWasInFront = textTab.group.tabs.some(
-    (t) => t.isActive && isQuollTab(t, uriKey, quollViewType)
-  );
   // Looked up again after every wait: tab objects do not survive a tab change.
   // None once cancelled: the text tab is not this return's to handle any more.
   const liveTextTab = (): Tab | undefined =>
@@ -209,15 +194,16 @@ export async function returnToQuollTab(
     if (live === undefined || doc.isDirty) {
       return;
     }
-    // No reveal in an inactive group: `vscode.openWith` would activate it even with
-    // `preserveFocus`. The close does not. (A move that VS Code has not reported yet
-    // is missed: the reveal then wins.)
-    const bringForward = live.isActive && isActiveGroup();
-    if (live.isActive && !bringForward && !(quollWasInFront && deps.closeGoesToLastTab())) {
+    const wasInFront = live.isActive;
+    const wasPreview = live.isPreview;
+    if (wasInFront && !isActiveGroup()) {
+      // Opened there while the user is in another group, or they have moved on.
+      // `vscode.openWith` would pull them back, even with `preserveFocus`; a close
+      // alone could hide the file or drop a requested line. (A move that VS Code has
+      // not reported yet is missed: the reveal then wins.)
       return;
     }
-    const wasPreview = live.isPreview;
-    if (bringForward) {
+    if (wasInFront) {
       // The API does not say where the focus is. A single click leaves it in its
       // list (Explorer, search results) and opens a preview tab, or a pinned one
       // when previews are off. Take the focus only when it must be in the editor.
@@ -228,7 +214,7 @@ export async function returnToQuollTab(
         return;
       }
     }
-    const pinnedMeanwhile = bringForward && wasPreview && !live.isPreview;
+    const pinnedMeanwhile = wasInFront && wasPreview && !live.isPreview;
     if (!(await deps.closeTextTab(live))) {
       console.error("[quoll] closing the extra text tab was cancelled", { uri: uriKey });
       return;

@@ -546,7 +546,7 @@ describe("caret-handoff wiring: a text editor that is giving way to Quoll", () =
   // would stay armed and cost the next switch its caret.
   it("spends the reveal's caret suppression when the reveal ends a running return", async () => {
     const uri = { toString: () => DOC_URI } as never;
-    const tab = { group: { viewColumn: 1, tabs: [] } } as never;
+    const tab = { group: { viewColumn: 1 } } as never;
     let settle = (): void => {};
     const running = returnToQuollTab(uri, tab, "quoll.editMarkdown", {
       mainThreadRoundTrip: () =>
@@ -557,7 +557,6 @@ describe("caret-handoff wiring: a text editor that is giving way to Quoll", () =
       revealQuoll: async () => undefined,
       closeTextTab: async () => true,
       previewsEnabled: () => true,
-      closeGoesToLastTab: () => true,
     });
     isReturning = () => isReturningToQuoll(DOC_URI);
     expect(isReturning()).toBe(true);

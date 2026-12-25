@@ -135,7 +135,6 @@ describe("opening a file that already has a Quoll tab", () => {
   let roundTrip: () => void;
   let deps: ReturnDeps;
   let previewsEnabled: boolean;
-  let closeGoesToLastTab: boolean;
   let closes: boolean;
   let err: MockInstance<typeof console.error>;
   let sub: { dispose(): void };
@@ -151,7 +150,6 @@ describe("opening a file that already has a Quoll tab", () => {
     window.visibleTextEditors = [];
     calls = [];
     previewsEnabled = true;
-    closeGoesToLastTab = true;
     closes = true;
     err = vi.spyOn(console, "error").mockImplementation(() => {});
     doc = { isDirty: false };
@@ -178,7 +176,6 @@ describe("opening a file that already has a Quoll tab", () => {
         return closes;
       },
       previewsEnabled: () => previewsEnabled,
-      closeGoesToLastTab: () => closeGoesToLastTab,
     };
     const restore: RestoreDeps = {
       openDoc: async () => doc as TextDocument,
@@ -521,54 +518,25 @@ describe("opening a file that already has a Quoll tab", () => {
   });
 
   describe("focus", () => {
-    // `vscode.openWith` activates its group even with `preserveFocus`, so there is
-    // no reveal. Quoll was in front before the open, so the close leads back to it.
-    it("stays in another editor group the user has moved to", async () => {
-      showTab(2, {});
-      openText(1, { pinned: true });
-      showText();
-      activateGroup(2);
-      roundTrip();
-      await flush();
-      expect(calls).toEqual(["close text"]);
-      expectOnlyQuoll();
-    });
-
-    // The close would show another file, or might: the requested one stays visible.
+    // A reveal would activate the group, and a close alone could hide the file or
+    // drop a requested line. So the text tab stays.
     it.each([
-      [
-        "another tab was in front of Quoll",
-        () => {
-          next = showTab(1, {});
-        },
-      ],
-      [
-        "a preview tab in front of Quoll was replaced",
-        () => {
-          // VS Code reports the replaced tab as closed first, with no tab active.
-          const preview = addTab(1, {});
-          activate(preview);
-          closeTab(preview);
-        },
-      ],
-      [
-        "VS Code goes to the neighbour tab after a close",
-        () => {
-          closeGoesToLastTab = false;
-        },
-      ],
-    ])("leaves the text tab in an inactive group when %s", async (_label, arrange) => {
-      arrange();
+      ["the file was opened into it", true],
+      ["the user has moved to another one", false],
+    ])("leaves the text tab in a group that is not active: %s", async (_label, before) => {
       showTab(2, {});
-      activateGroup(2);
+      if (before) {
+        activateGroup(2);
+      }
       const text = openText(1, { pinned: true });
       showText();
+      activateGroup(2);
       roundTrip();
       await flush();
       expect(calls).toEqual([]);
-      expect(groups[0]?.tabs).toContain(text);
+      expect(groups[0]?.tabs).toEqual([quoll, text]);
       expect(text.isActive).toBe(true);
-      expect(isReturningToQuoll(A)).toBe(false);
+      expect(err).not.toHaveBeenCalled();
     });
 
     it.each([

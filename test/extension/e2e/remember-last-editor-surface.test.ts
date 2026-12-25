@@ -292,39 +292,23 @@ describe("remember last editor surface (session-only)", function () {
     assert.deepStrictEqual(tabKinds(uri), ["text@1"]);
   });
 
-  // `preserveFocus` gives the state of a user who has moved on, without a race: the
-  // text tab is in front of its group while another group is the active one.
-  it("closes the text tab without activating its group when the user is in another one", async () => {
-    const uri = tempMd("reopen-other-group.md");
+  it("a line requested in a group that is not active stays visible, and so does the focus", async () => {
+    const uri = tempMd("reopen-inactive-group.md");
     const other = tempMd("other-group.md");
     await openInQuoll(uri);
     await vscode.window.showTextDocument(other, { viewColumn: vscode.ViewColumn.Two });
+    const at = new vscode.Position(2, 3);
     await vscode.window.showTextDocument(uri, {
       viewColumn: vscode.ViewColumn.One,
       preserveFocus: true,
-      preview: false,
-    });
-    await waitFor(() => !allTabs().some(textTab(uri)));
-    await tick(300);
-    assert.deepStrictEqual(tabKinds(uri), ["quoll@1"]);
-    assert.strictEqual(vscode.window.tabGroups.activeTabGroup.viewColumn, vscode.ViewColumn.Two);
-  });
-
-  it("leaves the text tab in an inactive group when another file was in front of Quoll", async () => {
-    const uri = tempMd("reopen-behind-other-group.md");
-    const inFront = tempMd("in-front.md");
-    const other = tempMd("other-group-2.md");
-    await openInQuoll(uri);
-    await vscode.window.showTextDocument(inFront, { preview: false });
-    await vscode.window.showTextDocument(other, { viewColumn: vscode.ViewColumn.Two });
-    await vscode.window.showTextDocument(uri, {
-      viewColumn: vscode.ViewColumn.One,
-      preserveFocus: true,
-      preview: false,
+      selection: new vscode.Range(at, at),
     });
     await tick(600); // give any (erroneous) return time to fire
     assert.deepStrictEqual(tabKinds(uri), ["quoll@1", "text@1"]);
-    assert.ok(allTabs().find(textTab(uri))?.isActive, "the requested file shows");
+    const shown = vscode.window.visibleTextEditors.find(
+      (e) => e.document.uri.toString() === uri.toString()
+    );
+    assert.ok(shown?.selection.active.isEqual(at), "the requested line shows");
     assert.strictEqual(vscode.window.tabGroups.activeTabGroup.viewColumn, vscode.ViewColumn.Two);
   });
 });
