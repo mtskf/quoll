@@ -419,6 +419,11 @@ describe("raw URLs in rich prose", () => {
   it.each([
     ["a number", "1 < 2 https://e.test/a_b>c", ["https://e.test/a_b>c"]],
     ["a number in the same word", "1 < 2、https://e.test/a_b>c", ["https://e.test/a_b>c"]],
+    [
+      "an email address that starts like a URL",
+      "1 < www.me.you@e.test、https://e.test/a_b>c",
+      ["https://e.test/a_b>c"],
+    ],
     // The same shape as the comparison above, so it is read the same way.
     ["a label", "< 詳細: https://e.test/a_b>を", ["https://e.test/a_b>を"]],
     [

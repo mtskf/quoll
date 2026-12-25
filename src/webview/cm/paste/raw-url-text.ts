@@ -133,7 +133,6 @@ const MARKS = new RegExp(
   `\`+|["'${[...Object.keys(OPENER_OF), ...OPENERS].join("").replace(/[[\]]/g, "\\$&")}]`,
   "g"
 );
-const STARTS_AS_URL = /^(?:https?:\/\/|www\.)/i;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const BACKTICKS = /`+/y;
 const WORD_GOES_ON = /[\p{Script=Latin}\d%]/u; // `%`: percent-encoded
@@ -322,9 +321,6 @@ export function splitRawUrls(
   const after = next.trim();
   let textFrom = 0; // start of the text not in `parts` yet
   let from = 0; // end of the last URL
-  if (!STARTS_AS_URL.test(token)) {
-    dropSpacedAngle(opened);
-  }
   RAW_URL_HEAD.lastIndex = 0;
   for (let match = RAW_URL_HEAD.exec(token); match; match = RAW_URL_HEAD.exec(token)) {
     const head = trimHead(match[0]);
@@ -332,6 +328,9 @@ export function splitRawUrls(
     // `www.me.you@e.test` is an email address.
     if (/^www/i.test(head) && (!isWwwHost(head) || token[headEnd] === "@")) {
       continue;
+    }
+    if (from === 0 && match.index > 0) {
+      dropSpacedAngle(opened); // the token starts with other text
     }
     if (match.index === 0 && (before === '"' || before === "'")) {
       // A quote right before a URL opens, also where the style changes between them.
