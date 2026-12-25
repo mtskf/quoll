@@ -6,7 +6,7 @@ import {
   runRuleSafely,
 } from "../../../src/webview/cm/lint/engine.js";
 import { iterateLines } from "../../../src/webview/cm/lint/line-scan.js";
-import { runSteps, walkTree } from "../../../src/webview/cm/lint/steps.js";
+import { runSteps, UNITS_PER_STEP, walkTree } from "../../../src/webview/cm/lint/steps.js";
 import type { LintContext, LintRule } from "../../../src/webview/cm/lint/types.js";
 
 const PARSER = markdownLanguage.parser;
@@ -114,5 +114,22 @@ describe("a run dropped part-way", () => {
       }
       expect(runSteps(lint(third))).toEqual(lintMarkdown(third));
     }
+  });
+});
+
+describe("a large frontmatter block", () => {
+  // Three passes read every line: finding the closer, collecting the lines, and
+  // classifying them. Each has to pause, or the whole block is one long step.
+  it("is linted in steps, with the same findings", () => {
+    const keys = Array.from({ length: 1000 }, (_, i) => `k${i}: v`);
+    const text = `---\n${keys.join("\n")}\nk5: again\nmalformed\n---\nbody \n`;
+    const steps = [...createIncrementalLinter()(text)].length;
+    expect(steps).toBeGreaterThanOrEqual(3 * Math.floor(keys.length / UNITS_PER_STEP));
+    const at = (needle: string) => text.indexOf(needle);
+    expect(lintMarkdown(text).map((d) => [d.code, d.from, d.to])).toEqual([
+      ["frontmatter-duplicate-key", at("k5: again"), at("\nmalformed")],
+      ["frontmatter-malformed-line", at("malformed"), at("malformed") + 9],
+      ["no-trailing-spaces", at("body ") + 4, at("body ") + 5],
+    ]);
   });
 });

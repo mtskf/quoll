@@ -72,7 +72,7 @@ export const lintField = StateField.define<readonly LintDiagnostic[]>({
         return effect.value;
       }
     }
-    // No fresh result yet (still inside the debounce window). Map the held
+    // No fresh result yet (the debounce or a sliced run is still pending). Map the held
     // diagnostics through the change so their ranges stay positionally valid:
     // no out-of-bounds `to`, no misplaced underline, and a range the edit
     // collapses is dropped. Matches @codemirror/lint's between-runs mapping, and
@@ -90,8 +90,8 @@ export const lintField = StateField.define<readonly LintDiagnostic[]>({
           // merges the blank line into its neighbour can leave the mapped offset off
           // a line start; keep the diagnostic only while its anchor is still a line
           // start (so the gutter dot / hover stay attributed to the right line),
-          // otherwise drop it and let the next fresh compute (<= 250ms) republish the
-          // corrected set. This avoids the per-keystroke flicker — the diagnostic is
+          // otherwise drop it and let the next fresh compute republish the corrected
+          // set. This avoids the per-keystroke flicker — the diagnostic is
           // mapped, not dropped — while keeping the line anchor honest.
           const from = tr.changes.mapPos(d.from, -1);
           if (tr.newDoc.lineAt(from).from === from) {
@@ -171,7 +171,9 @@ const lintComputePlugin = ViewPlugin.fromClass(
       // Recompute on a doc change OR a prose-gate toggle. The toggle reconfigures
       // the prose compartment (a transaction with no doc change), so compare the
       // facet across the transaction; when it flips, re-lint so the prose
-      // underlines appear/clear within one debounce window (≤ LINT_DEBOUNCE_MS).
+      // underlines appear/clear. The run starts LINT_DEBOUNCE_MS after the last edit
+      // or toggle and publishes when its last slice is done: soon after on a small
+      // document, up to about a second later at 1 MB (PERF-log.md, PERF-05).
       const proseToggled =
         update.startState.facet(proseLintEnabled) !== update.state.facet(proseLintEnabled);
       if (update.docChanged || proseToggled) {
@@ -395,7 +397,7 @@ export function toWireDiagnostics(
 // (the host bridge in editor.ts posts it as a `lint-diagnostics` message → the
 // Problems panel). Fires on every `setLintDiagnostics` effect (the debounced
 // fresh compute) — NOT on the intermediate doc-change re-maps, so the host is
-// updated at the lint cadence (≤ one post per debounce window), never per
+// updated at the lint cadence (at most one post per finished run), never per
 // keystroke. The `setLintDiagnostics` transaction carries no doc change, so
 // `view.state.doc` at update() time is the exact document the offsets index into.
 // No mount-time constructor fire: in production the editor always mounts with an

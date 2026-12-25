@@ -1,5 +1,5 @@
 import { FENCE_LINE } from "../../../markdown/frontmatter.js";
-import { iterateLines, type ScannedLine, scanLines } from "./line-scan.js";
+import { iterateLines, type ScannedLine } from "./line-scan.js";
 import { type Steps, UNITS_PER_STEP } from "./steps.js";
 
 // Offset where body content begins after a file-leading YAML frontmatter block,
@@ -48,12 +48,20 @@ export function* leadingFrontmatterBodyStart(raw: string): Steps<number> {
 // content between the fences. This confines all fence (`FENCE_LINE`) knowledge to
 // this module so the frontmatter lint RULE stays free of any `src/markdown/`
 // import — it receives only content lines to classify.
-export function frontmatterContentLines(block: string): ScannedLine[] {
-  const lines = scanLines(block);
-  for (let n = 1; n < lines.length; n++) {
-    const line = lines[n];
-    if (line !== undefined && FENCE_LINE.test(line.content)) {
-      return lines.slice(1, n); // strictly between opener (0) and closer (n)
+export function* frontmatterContentLines(block: string): Steps<ScannedLine[]> {
+  const content: ScannedLine[] = [];
+  let opened = false;
+  let scanned = 0;
+  for (const line of iterateLines(block)) {
+    if (++scanned % UNITS_PER_STEP === 0) {
+      yield;
+    }
+    if (!opened) {
+      opened = true; // the opener
+    } else if (FENCE_LINE.test(line.content)) {
+      return content;
+    } else {
+      content.push(line);
     }
   }
   return []; // no closer in the block

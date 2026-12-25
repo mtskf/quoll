@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createIncrementalLinter, lintMarkdown } from "../../../src/webview/cm/lint/engine.js";
-import { frontmatterContentLines } from "../../../src/webview/cm/lint/frontmatter-range.js";
-import { scanLines } from "../../../src/webview/cm/lint/line-scan.js";
+import * as frontmatterRange from "../../../src/webview/cm/lint/frontmatter-range.js";
+import { iterateLines } from "../../../src/webview/cm/lint/line-scan.js";
 import { frontmatterStructure } from "../../../src/webview/cm/lint/rules/frontmatter-structure.js";
 import { runSteps } from "../../../src/webview/cm/lint/steps.js";
+
+const frontmatterContentLines = (block: string) =>
+  runSteps(frontmatterRange.frontmatterContentLines(block));
 
 describe("frontmatterContentLines", () => {
   it("returns the lines strictly between the fences, with absolute offsets", () => {
@@ -38,7 +41,8 @@ describe("frontmatterContentLines", () => {
 // Build a context from the CONTENT string (the lines between fences only). The
 // rule is fence-agnostic, so tests feed it content directly; offsets are relative
 // to `content` here (== absolute in production, where content starts at offset 0).
-const runRule = (content: string) => frontmatterStructure({ contentLines: scanLines(content) });
+const runRule = (content: string) =>
+  runSteps(frontmatterStructure({ contentLines: [...iterateLines(content)] }));
 const dup = (c: string) => runRule(c).filter((d) => d.code === "frontmatter-duplicate-key");
 const malformed = (c: string) => runRule(c).filter((d) => d.code === "frontmatter-malformed-line");
 

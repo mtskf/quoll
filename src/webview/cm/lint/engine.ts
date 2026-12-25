@@ -90,7 +90,7 @@ function* lintBody(
 // that block's length (0 when the document has no frontmatter). The block starts
 // at document offset 0, so its content-line offsets are already absolute and are
 // merged WITHOUT the body-rule shift.
-function lintFrontmatter(raw: string, bodyStart: number): LintDiagnostic[] {
+function* lintFrontmatter(raw: string, bodyStart: number): Steps<LintDiagnostic[]> {
   if (bodyStart === 0) {
     return []; // no leading frontmatter block at all
   }
@@ -98,19 +98,23 @@ function lintFrontmatter(raw: string, bodyStart: number): LintDiagnostic[] {
   // when the block has no content lines, so a future FRONTMATTER_RULE that flags
   // an EMPTY block (e.g. required-key-missing) still fires; today's rule simply
   // returns [] on an empty content set.
-  const contentLines = frontmatterContentLines(raw.slice(0, bodyStart));
-  return FRONTMATTER_RULES.flatMap((rule) => rule({ contentLines }));
+  const contentLines = yield* frontmatterContentLines(raw.slice(0, bodyStart));
+  const diagnostics: LintDiagnostic[] = [];
+  for (const rule of FRONTMATTER_RULES) {
+    for (const d of yield* rule({ contentLines })) {
+      diagnostics.push(d);
+    }
+  }
+  return diagnostics;
 }
 
 // Merge the frontmatter-pass findings (absolute) with the body findings (shifted
-// to absolute) and sort by position (from, then to). Shared by BOTH entry points
-// so they produce identical output for a given (raw, tree).
+// to absolute) and sort by position (from, then to).
 function combine(
-  raw: string,
-  bodyDiagnostics: LintDiagnostic[],
-  bodyStart: number
+  frontmatterDiagnostics: LintDiagnostic[],
+  bodyDiagnostics: LintDiagnostic[]
 ): LintDiagnostic[] {
-  const diagnostics = [...lintFrontmatter(raw, bodyStart), ...bodyDiagnostics];
+  const diagnostics = [...frontmatterDiagnostics, ...bodyDiagnostics];
   diagnostics.sort((a, b) => a.from - b.from || a.to - b.to);
   return diagnostics;
 }
@@ -192,7 +196,8 @@ export function createIncrementalLinter(): (
     // is deliberate — do NOT move these below `lintBody` "to be safe".
     prevBody = text;
     prevTree = tree;
-    return combine(raw, yield* lintBody(text, tree, bodyStart, options), bodyStart);
+    const body = yield* lintBody(text, tree, bodyStart, options);
+    return combine(yield* lintFrontmatter(raw, bodyStart), body);
   };
 }
 

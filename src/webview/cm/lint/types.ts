@@ -103,5 +103,6 @@ export type FrontmatterLintContext = {
   readonly contentLines: readonly ScannedLine[];
 };
 
-// A frontmatter lint rule: a pure function from content lines to diagnostics.
-export type FrontmatterLintRule = (ctx: FrontmatterLintContext) => LintDiagnostic[];
+// A frontmatter lint rule: a pure function from content lines to diagnostics, in
+// pausable steps like a LintRule.
+export type FrontmatterLintRule = (ctx: FrontmatterLintContext) => Steps<LintDiagnostic[]>;

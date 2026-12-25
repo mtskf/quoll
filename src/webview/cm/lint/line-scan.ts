@@ -35,8 +35,3 @@ export function* iterateLines(text: string): Generator<ScannedLine, void, undefi
   }
   yield { content: text.slice(from), from, terminated: false }; // final line (no terminator)
 }
-
-/** `iterateLines` as an array. */
-export function scanLines(text: string): ScannedLine[] {
-  return [...iterateLines(text)];
-}
