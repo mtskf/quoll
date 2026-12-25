@@ -451,24 +451,32 @@ for (const [name, extra] of [
   });
 }
 
-it("leaves a selection of part of a match its own text colour", async () => {
-  // Off macOS a secondary selection recolours its text while the window has focus.
-  const f = await mount({ ...DARK_2026, ...THEME_TEXT }, "a foxglove b\n\nlast\n", "Linux x86_64");
-  await find(f, "foxglove");
-  f.view.focus();
-  f.win.dispatchEvent(new f.win.Event("focus"));
-  const Selection = f.view.state.selection.constructor as typeof EditorSelection;
-  f.view.dispatch({
-    selection: Selection.create([Selection.range(2, 5), Selection.range(14, 18)], 1),
+for (const [where, doc] of [
+  ["body text", "a foxglove b\n\nlast\n"],
+  ["a paragraph above a lone dash", "a foxglove b\n-\n\nlast\n"],
+]) {
+  it(`leaves a selection of part of a match its own text colour (${where})`, async () => {
+    // Off macOS a secondary selection recolours its text while the window has focus.
+    const f = await mount({ ...DARK_2026, ...THEME_TEXT }, doc, "Linux x86_64");
+    await find(f, "foxglove");
+    f.view.focus();
+    f.win.dispatchEvent(new f.win.Event("focus"));
+    const Selection = f.view.state.selection.constructor as typeof EditorSelection;
+    f.view.dispatch({
+      selection: Selection.create(
+        [Selection.range(2, 5), Selection.range(doc.length - 5, doc.length - 1)],
+        1
+      ),
+    });
+    await frames(f);
+    const part = one(f, ".cm-searchMatch .quoll-secondary-selection");
+    expect(part.textContent).toBe("fox");
+    const probe = f.win.document.body.appendChild(f.win.document.createElement("span"));
+    probe.style.color = "HighlightText";
+    expect(f.win.getComputedStyle(part).color).toBe(f.win.getComputedStyle(probe).color);
+    expect(paint(f.win.getComputedStyle(other(f)).color)).toEqual([0, 255, 255, 255]);
   });
-  await frames(f);
-  const part = one(f, ".cm-searchMatch .quoll-secondary-selection");
-  expect(part.textContent).toBe("fox");
-  const probe = f.win.document.body.appendChild(f.win.document.createElement("span"));
-  probe.style.color = "HighlightText";
-  expect(f.win.getComputedStyle(part).color).toBe(f.win.getComputedStyle(probe).color);
-  expect(paint(f.win.getComputedStyle(other(f)).color)).toEqual([0, 255, 255, 255]);
-});
+}
 
 it("colours a rendered entity like the text around it", async () => {
   const f = await mount({ ...DARK_2026, ...THEME_TEXT }, "text\n\n# Title &#169; end\n");
@@ -478,5 +486,40 @@ it("colours a rendered entity like the text around it", async () => {
   const entity = one(f, ".cm-searchMatch .quoll-numeric-entity");
   for (const el of [entity, ...textHolders(other(f))]) {
     expect(paint(f.win.getComputedStyle(el).color), el.outerHTML).toEqual([0, 255, 255, 255]);
+  }
+});
+
+// A lone dash under a paragraph resets its text to body colours with !important.
+const NASCENT_DOC = "fox and [fox](https://a.test) foxglove\n-\n\nlast\n";
+
+it("colours matches in a paragraph above a lone dash", async () => {
+  const tokens = { ...DARK_2026, foreground: "#ffffff", findMatchBackground: "#ffffff" };
+  const f = await mount(tokens, NASCENT_DOC);
+  const root = f.win.document.documentElement.style;
+  const colours = (match: Element) =>
+    textHolders(match).map((el) => paint(f.win.getComputedStyle(el).color));
+  const link = () => paint(f.win.getComputedStyle(one(f, ".quoll-tok-link")).color);
+  const linkBefore = link();
+  await find(f, "fox");
+  expect(one(f, ".cm-searchMatch-selected .quoll-setext-nascent-raw")).toBeTruthy();
+  expect(colours(current(f))).toEqual([[0, 0, 0, 255]]);
+  // The theme sets no colour for the others: body text and link colours stay.
+  expect(link()).toEqual(linkBefore);
+  await goTo(f, "fox", 1);
+  expect(colours(current(f))).toEqual([[0, 0, 0, 255]]);
+  expect(colours(other(f))).toEqual([[255, 255, 255, 255]]);
+
+  root.setProperty("--vscode-editor-findMatchForeground", "#ff0000");
+  root.setProperty("--vscode-editor-findMatchHighlightForeground", "#00ffff");
+  for (const nth of [0, 1]) {
+    await goTo(f, "fox", nth);
+    expect(colours(current(f))).toEqual([[255, 0, 0, 255]]);
+    const others = [...f.win.document.querySelectorAll(".cm-searchMatch")].filter(
+      (match) => match !== current(f)
+    );
+    expect(others.flatMap(colours)).toEqual([
+      [0, 255, 255, 255],
+      [0, 255, 255, 255],
+    ]);
   }
 });

@@ -1691,11 +1691,14 @@ const searchPanelThemeSpec = {
     borderRadius: "2px",
     outline: `1px solid var(--vscode-editor-findMatchHighlightBorder, ${opaque(findMatchHighlightFill)})`,
     outlineOffset: "-1px",
+    // For the !important reset in styles.css; no override when the theme sets none.
+    "--quoll-ink-override": "var(--vscode-editor-findMatchHighlightForeground)",
   },
   ".cm-searchMatch-selected": {
     "--quoll-find-match-fill": opaque(
       "var(--vscode-editor-findMatchBackground, rgba(234, 92, 0, 0.66))"
     ),
+    "--quoll-ink-override": `var(--vscode-editor-findMatchForeground, ${inkOn("var(--quoll-find-match-fill)")})`,
     backgroundColor: "var(--quoll-find-match-fill)",
     outline: `2px solid var(--vscode-editor-findMatchBorder, ${inkOn("var(--vscode-editor-background, #fff)")})`,
     outlineOffset: "0",
@@ -1708,7 +1711,7 @@ const searchPanelThemeSpec = {
   // The solid fill can be any colour, so neither syntax colours nor dimmed marks
   // are safe on it.
   [`.cm-searchMatch-selected, .cm-searchMatch-selected ${MATCH_TEXT}`]: {
-    color: `var(--vscode-editor-findMatchForeground, ${inkOn("var(--quoll-find-match-fill)")})`,
+    color: "var(--quoll-ink-override)",
   },
   ".cm-searchMatch-selected .quoll-syntax-reveal": { opacity: "1" },
   // Only when the theme sets it: a var() fallback could not say "keep the syntax
@@ -1729,6 +1732,7 @@ const searchPanelThemeSpec = {
     ".cm-searchMatch.cm-searchMatch-selected .quoll-secondary-selection": {
       backgroundImage: "none",
       color: "inherit",
+      "--quoll-ink-override": "inherit",
     },
   },
   // highlightSelectionMatches() injects a hardcoded baseTheme with

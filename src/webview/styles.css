@@ -1478,16 +1478,22 @@ html body {
  * `!important` (higher specificity breaks the important tie), and the token span is
  * always a descendant of the mark span (highlight rides Prec.high, so it nests
  * inside the reveal mark). So a formatted paragraph above a lone dash keeps its
- * bold/link while the heading size/colour still drop to body. */
+ * bold/link while the heading size/colour still drop to body.
+ *
+ * Text over a fill of its own (a find match, a secondary selection) sets
+ * --quoll-ink-override, because no other colour rule can beat these. */
 .quoll-setext-nascent-raw,
 .quoll-setext-nascent-raw * {
   font-size: var(--quoll-editor-font-size, var(--vscode-font-size)) !important;
   font-weight: 400 !important;
-  color: var(--vscode-editor-foreground) !important;
+  color: var(--quoll-ink-override, var(--vscode-editor-foreground)) !important;
 }
 .quoll-setext-nascent-raw .quoll-tok-strong {
   font-weight: 700 !important;
 }
 .quoll-setext-nascent-raw .quoll-tok-link {
-  color: var(--quoll-accent-green, var(--vscode-textLink-foreground)) !important;
+  color: var(
+    --quoll-ink-override,
+    var(--quoll-accent-green, var(--vscode-textLink-foreground))
+  ) !important;
 }
