@@ -1,4 +1,5 @@
 import {
+  type EditorState,
   type Extension,
   Facet,
   type Range,
@@ -20,18 +21,18 @@ import {
   MAX_LINT_MESSAGE_LENGTH,
 } from "../../../shared/protocol.js";
 import { createIncrementalLinter, lintMarkdown } from "./engine.js";
+import type { Steps } from "./steps.js";
 import type { LintDiagnostic, LintSeverity } from "./types.js";
 
 // Fail-open wrapper: lint is advisory, so a parser/rule throw must degrade to
 // "no diagnostics" + a logged error rather than break the editor transaction.
-// Generic over the linter fn so both the one-shot full parse (`lintMarkdown`)
-// and the per-view incremental linter share one guard.
-function safeLint(
-  lint: (raw: string) => readonly LintDiagnostic[],
-  text: string
-): readonly LintDiagnostic[] {
+// Generic over the work so both the one-shot full lint and one slice of the
+// per-view run share one guard. `null` means the slice ended before the run did.
+function safeLint<T extends readonly LintDiagnostic[] | null>(
+  lint: () => T
+): T | readonly LintDiagnostic[] {
   try {
-    return lint(text);
+    return lint();
   } catch (err) {
     console.error("[quoll] lint threw; surfacing no diagnostics", err);
     return [];
@@ -63,7 +64,7 @@ export const setLintDiagnostics = StateEffect.define<readonly LintDiagnostic[]>(
 export const lintField = StateField.define<readonly LintDiagnostic[]>({
   create(state) {
     const prose = state.facet(proseLintEnabled);
-    return safeLint((raw) => lintMarkdown(raw, { prose }), state.doc.toString());
+    return safeLint(() => lintMarkdown(state.doc.toString(), { prose }));
   },
   update(value, tr) {
     for (const effect of tr.effects) {
@@ -138,14 +139,25 @@ const lintDecorationsField = StateField.define<DecorationSet>({
 
 const LINT_DEBOUNCE_MS = 250;
 
+// How long one slice of a run may keep the thread before it hands it back. The
+// bar is 5 ms per task (PERF.md); the rest is room for the step that crosses the
+// deadline. Measurements: PERF-log.md, PERF-05.
+const LINT_SLICE_MS = 3;
+
+type LintRun = Steps<LintDiagnostic[]>;
+
 // Recompute off the keystroke critical path: on every doc change, (re)arm a
-// trailing-edge debounce; when it fires, lint the latest document text and
-// publish via setLintDiagnostics. Mirrors the codebase's existing
-// debounce/bounded-recompute pattern (edit-sync, image-field) so lint never
-// stalls typing on a large document. Display-only: the dispatch carries an
-// effect, never a change.
+// trailing-edge debounce; when it fires, lint the latest document text in slices
+// of about LINT_SLICE_MS, one task each, and publish via setLintDiagnostics when
+// the run ends. A small document finishes in its first slice. Mirrors the
+// codebase's existing debounce/bounded-recompute pattern (edit-sync, image-field)
+// so lint never stalls typing on a large document. Display-only: the dispatch
+// carries an effect, never a change.
 const lintComputePlugin = ViewPlugin.fromClass(
   class {
+    // The one pending task: the debounce, the next slice of a run, or its publish.
+    // Clearing it is what drops a run, so a result only ever reaches the document
+    // it was computed from.
     private timer: ReturnType<typeof setTimeout> | undefined;
     // One incremental linter per view: it caches the previous parse tree and
     // reuses it via TreeFragment, so a typing pause re-parses only the changed
@@ -168,26 +180,64 @@ const lintComputePlugin = ViewPlugin.fromClass(
     }
 
     private schedule(view: EditorView): void {
-      if (this.timer !== undefined) {
-        clearTimeout(this.timer);
-      }
-      this.timer = setTimeout(() => {
-        this.timer = undefined;
-        // Read the facet at FIRE time (post-transaction state), so the newest
-        // toggle value is used even if it landed after this was scheduled.
-        const prose = view.state.facet(proseLintEnabled);
-        view.dispatch({
-          effects: setLintDiagnostics.of(
-            safeLint((raw) => this.lint(raw, { prose }), view.state.doc.toString())
-          ),
-        });
-      }, LINT_DEBOUNCE_MS);
+      this.defer(LINT_DEBOUNCE_MS, () => {
+        const run = this.start(view.state);
+        const result = this.runSlice(run);
+        if (result === null) {
+          this.resume(view, run);
+        } else {
+          this.publish(view, result);
+        }
+      });
+    }
+
+    // Reads the state at FIRE time (post-transaction), so the newest text and
+    // prose toggle are used even if they landed after the run was scheduled.
+    private *start(state: EditorState): LintRun {
+      const raw = state.doc.toString();
+      yield; // a copy of the whole document: counted in the slice like any other step
+      return yield* this.lint(raw, { prose: state.facet(proseLintEnabled) });
+    }
+
+    private resume(view: EditorView, run: LintRun): void {
+      this.defer(0, () => {
+        const result = this.runSlice(run);
+        if (result === null) {
+          this.resume(view, run);
+        } else {
+          // A task of its own: the slice may already have used its time, and
+          // publishing a large set costs a few ms more.
+          this.defer(0, () => this.publish(view, result));
+        }
+      });
+    }
+
+    /** Advance `run` for one slice: its result, or null when there is more to do. */
+    private runSlice(run: LintRun): readonly LintDiagnostic[] | null {
+      return safeLint(() => {
+        const deadline = performance.now() + LINT_SLICE_MS;
+        do {
+          const step = run.next();
+          if (step.done) {
+            return step.value;
+          }
+        } while (performance.now() < deadline);
+        return null;
+      });
+    }
+
+    private publish(view: EditorView, diagnostics: readonly LintDiagnostic[]): void {
+      view.dispatch({ effects: setLintDiagnostics.of(diagnostics) });
+    }
+
+    /** Make `task` the one pending task, replacing any other. */
+    private defer(ms: number, task: () => void): void {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(task, ms);
     }
 
     destroy(): void {
-      if (this.timer !== undefined) {
-        clearTimeout(this.timer);
-      }
+      clearTimeout(this.timer);
     }
   }
 );

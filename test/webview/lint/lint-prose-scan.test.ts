@@ -1,9 +1,10 @@
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { describe, expect, it } from "vitest";
 import { collectProseParagraphs, countWords } from "../../../src/webview/cm/lint/prose-scan.js";
+import { runSteps } from "../../../src/webview/cm/lint/steps.js";
 
 const PARSER = markdownLanguage.parser;
-const paras = (doc: string) => collectProseParagraphs(PARSER.parse(doc), doc);
+const paras = (doc: string) => runSteps(collectProseParagraphs(PARSER.parse(doc), doc));
 
 describe("prose-scan: collectProseParagraphs", () => {
   it("returns each Paragraph's text with its absolute start offset", () => {

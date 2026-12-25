@@ -1,5 +1,6 @@
 import { FENCE_LINE } from "../../../markdown/frontmatter.js";
-import { type ScannedLine, scanLines } from "./line-scan.js";
+import { iterateLines, type ScannedLine, scanLines } from "./line-scan.js";
+import { type Steps, UNITS_PER_STEP } from "./steps.js";
 
 // Offset where body content begins after a file-leading YAML frontmatter block,
 // or 0 when the document has none. The lint engine slices this prefix off before
@@ -9,29 +10,34 @@ import { type ScannedLine, scanLines } from "./line-scan.js";
 //
 // Detection mirrors the webview widget detector: opener
 // at doc start, close at the first subsequent bare `---` line — single-sourced on
-// the `FENCE_LINE` predicate. Line splitting is delegated to `scanLines`, so
+// the `FENCE_LINE` predicate. Line splitting is delegated to `iterateLines`, so
 // LF / CRLF / lone-CR are handled uniformly and the returned offset lands on the
 // first byte AFTER the closer's line terminator. No closer → not frontmatter per
 // CommonMark (a leading `---` is a thematic break + prose), so we return 0 and the
 // whole document lints normally.
-export function leadingFrontmatterBodyStart(raw: string): number {
-  const lines = scanLines(raw);
-  const opener = lines[0];
-  // Need an opener line and at least a closer line below it. (`scanLines` always
-  // appends a terminator-less EOF entry, so `length < 2` means opener-only.)
-  if (lines.length < 2 || opener === undefined || !FENCE_LINE.test(opener.content)) {
-    return 0;
-  }
-  for (let n = 1; n < lines.length; n++) {
-    const line = lines[n];
-    if (line !== undefined && FENCE_LINE.test(line.content)) {
-      // Closer at line n. Body starts at the following line's first byte, or at
-      // end-of-text when the closer is the last line (empty body after it).
-      const next = lines[n + 1];
-      return next ? next.from : raw.length;
+export function* leadingFrontmatterBodyStart(raw: string): Steps<number> {
+  let opened = false;
+  let closed = false;
+  let scanned = 0;
+  for (const { content, from } of iterateLines(raw)) {
+    if (++scanned % UNITS_PER_STEP === 0) {
+      yield;
+    }
+    if (closed) {
+      return from; // the line after the closer
+    }
+    const isFence = FENCE_LINE.test(content);
+    if (opened) {
+      closed = isFence;
+    } else if (isFence) {
+      opened = true;
+    } else {
+      return 0; // the first line is not a fence: no need to read further
     }
   }
-  return 0; // no closer → not frontmatter
+  // Out of lines: the closer was the last one (empty body after it), or there
+  // was no closer → not frontmatter.
+  return closed ? raw.length : 0;
 }
 
 // The content lines of a file-leading YAML frontmatter block: the lines STRICTLY

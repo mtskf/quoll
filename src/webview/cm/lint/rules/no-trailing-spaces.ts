@@ -1,5 +1,11 @@
-import { classifyDocument, type Range } from "../../../../markdown/format/segment.js";
-import { scanLines } from "../line-scan.js";
+import {
+  classifyDocument,
+  collectUntouched,
+  type Range,
+  type UntouchedRanges,
+} from "../../../../markdown/format/segment.js";
+import { iterateLines } from "../line-scan.js";
+import { type Steps, UNITS_PER_STEP, walkTree } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
 // Trailing whitespace run at the end of a line's content (terminator stripped).
@@ -22,12 +28,16 @@ type Candidate = { lineFrom: number; from: number; to: number; ws: string };
 // - any line of a protected block (frontmatter, code, HTML / comment /
 //   processing-instruction block) and the whitespace inside a multi-line literal
 //   inline span (inline code, raw HTML, comment, processing instruction, link
-//   title) — the same ranges Format Document reads from `classifyDocument`;
+//   title) — the same nodes Format Document leaves alone (`collectUntouched`);
 // - a run directly after an odd number of backslashes.
 // Table rows stay in scope: GFM trims cell content, so the trim is inert there.
-export const noTrailingSpaces: LintRule = (ctx: LintContext): LintDiagnostic[] => {
+export const noTrailingSpaces: LintRule = function* (ctx: LintContext): Steps<LintDiagnostic[]> {
   const candidates: Candidate[] = [];
-  for (const { content, from, terminated } of scanLines(ctx.text)) {
+  let scanned = 0;
+  for (const { content, from, terminated } of iterateLines(ctx.text)) {
+    if (++scanned % UNITS_PER_STEP === 0) {
+      yield;
+    }
     const match = TRAILING_WS.exec(content);
     if (match === null || !HAS_CONTENT.test(content)) {
       continue;
@@ -62,13 +72,17 @@ export const noTrailingSpaces: LintRule = (ctx: LintContext): LintDiagnostic[] =
     return []; // the common case: no classification walk at all
   }
 
-  const { protectedRanges, literalSpans } = classify(ctx);
+  const { protectedRanges, literalSpans } = yield* collectUntouchedSteps(ctx);
   // Candidates arrive in document order, so each test is a forward cursor.
   const inProtected = intersects(protectedRanges);
   const inLiteral = intersects(literalSpans);
-  return candidates
-    .filter((c) => !inProtected(c.lineFrom, c.to) && !inLiteral(c.from, c.to))
-    .map(({ from, to, ws }) => ({
+  const diagnostics: LintDiagnostic[] = [];
+  for (const { lineFrom, from, to, ws } of candidates) {
+    yield;
+    if (inProtected(lineFrom, to) || inLiteral(from, to)) {
+      continue;
+    }
+    diagnostics.push({
       from,
       to, // end of content, before the terminator
       severity: "warning",
@@ -81,7 +95,9 @@ export const noTrailingSpaces: LintRule = (ctx: LintContext): LintDiagnostic[] =
       // which re-lints fresh before applying — never automatically. Same range
       // as the underline so the squiggle and its fix describe the same bytes.
       fix: { from, to, insert: "" },
-    }));
+    });
+  }
+  return diagnostics;
 };
 
 // True when `text` before `end` ends with an odd number of backslashes, i.e. the
@@ -97,15 +113,21 @@ function endsWithOddBackslashes(text: string, end: number): boolean {
 // Protected ranges and multi-line literal spans in raw-text offsets. The live
 // webview text is LF-only, so the lint tree is reused and nothing is re-parsed
 // (it comes from the editor's GFM parser; the protected / literal node names are
-// the same @lezer/markdown nodes `classifyDocument` looks for).
+// the same @lezer/markdown nodes `classifyDocument` looks for). Tables are not
+// entered, as there: a cell is one line, so it holds no multi-line span.
 // `classifyDocument`'s parser splits lines on "\n" only, so raw CRLF / lone-CR
 // text (the engine's raw-Markdown contract) is LF-normalised and re-parsed, and
-// the ranges are mapped back. The engine slices frontmatter off before body
-// rules run, so frontmatter detection is off: a body opening with a `---` line
-// (a thematic break after the real frontmatter) is not frontmatter.
-function classify(ctx: LintContext): { protectedRanges: Range[]; literalSpans: Range[] } {
+// the ranges are mapped back — in one go, not in steps, since the live webview
+// never gets here. The engine slices frontmatter off before body rules run, so
+// frontmatter detection is off: a body opening with a `---` line (a thematic break
+// after the real frontmatter) is not frontmatter.
+function* collectUntouchedSteps(ctx: LintContext): Steps<UntouchedRanges> {
   if (!ctx.text.includes("\r")) {
-    return classifyDocument(ctx.text, { tree: ctx.tree, detectFrontmatter: false });
+    const found: UntouchedRanges = { protectedRanges: [], literalSpans: [] };
+    yield* walkTree(ctx.tree, (node) =>
+      node.name === "Table" || collectUntouched(node, ctx.text, found) ? false : undefined
+    );
+    return found;
   }
   // LF-text offset of each "\n" that replaced a two-char CRLF.
   const crlfAt: number[] = [];

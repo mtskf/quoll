@@ -1,4 +1,5 @@
 import { collectProseParagraphs, countWords } from "../prose-scan.js";
+import type { Steps } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
 // Flag a sentence longer than this many words. 30 is a common readability
@@ -14,9 +15,10 @@ function terminatorRegex(): RegExp {
   return /[.!?]+(?=\s|$)/g;
 }
 
-export const longSentence: LintRule = (ctx: LintContext): LintDiagnostic[] => {
+export const longSentence: LintRule = function* (ctx: LintContext): Steps<LintDiagnostic[]> {
   const diagnostics: LintDiagnostic[] = [];
-  for (const para of collectProseParagraphs(ctx.tree, ctx.text)) {
+  for (const para of yield* collectProseParagraphs(ctx.tree, ctx.text)) {
+    yield;
     const t = para.text;
 
     // Emit a diagnostic for the sentence spanning [start, end) if it is too long,

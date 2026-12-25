@@ -4,6 +4,7 @@ import { createIncrementalLinter, lintMarkdown } from "../../../src/webview/cm/l
 import { frontmatterContentLines } from "../../../src/webview/cm/lint/frontmatter-range.js";
 import { scanLines } from "../../../src/webview/cm/lint/line-scan.js";
 import { frontmatterStructure } from "../../../src/webview/cm/lint/rules/frontmatter-structure.js";
+import { runSteps } from "../../../src/webview/cm/lint/steps.js";
 
 describe("frontmatterContentLines", () => {
   it("returns the lines strictly between the fences, with absolute offsets", () => {
@@ -180,7 +181,8 @@ describe("lint engine: frontmatter-structure integration", () => {
 
 describe("createIncrementalLinter parity for frontmatter findings", () => {
   it("matches full lintMarkdown across edits that toggle a frontmatter defect", () => {
-    const inc = createIncrementalLinter();
+    const lint = createIncrementalLinter();
+    const inc = (text: string) => runSteps(lint(text));
     // Seed with a duplicate key + a malformed line.
     let doc = "---\ntitle: a\ntitle: b\nnope\n---\n# A\n\n### C\n";
     expect(inc(doc)).toEqual(lintMarkdown(doc));

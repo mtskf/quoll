@@ -1,8 +1,10 @@
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import type { ChangedRange } from "@lezer/common";
 import { TreeFragment } from "@lezer/common";
+import { commonAffixLengths } from "../../../shared/minimal-span.js";
 import { frontmatterContentLines, leadingFrontmatterBodyStart } from "./frontmatter-range.js";
 import { FRONTMATTER_RULES, PROSE_RULES, RULES } from "./rules/index.js";
+import { runSteps, type Steps } from "./steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "./types.js";
 
 // Caller-selected lint options. A named-field bag (not a positional boolean) so
@@ -22,9 +24,9 @@ export type LintOptions = { readonly prose?: boolean };
 // Exported for the isolation unit test (a throwing rule yields [] without taking
 // down the others); not part of the engine's public entry-point surface.
 // Exported for tests.
-export function runRuleSafely(rule: LintRule, ctx: LintContext): LintDiagnostic[] {
+export function* runRuleSafely(rule: LintRule, ctx: LintContext): Steps<LintDiagnostic[]> {
   try {
-    return rule(ctx);
+    return yield* rule(ctx);
   } catch (err) {
     console.error("[quoll] lint rule threw; skipping it", err);
     return [];
@@ -40,30 +42,48 @@ export function runRuleSafely(rule: LintRule, ctx: LintContext): LintDiagnostic[
 // while dropping @codemirror/lang-html transitively. Mirrors the host-side
 // URL-walker swap (#6). `.parse(text)` is synchronous and returns a COMPLETE tree
 // (unlike CodeMirror's time-budgeted `syntaxTree(state)`), so rules see the whole
-// document. Hoisted to module scope so the parser is referenced once, not per call.
+// document; `parseSteps` below is that same parse with a pause between its steps.
+// Hoisted to module scope so the parser is referenced once, not per call.
 const PARSER = markdownLanguage.parser;
 
 // The parse tree type, taken from the parser's own return type so the cache
 // field stays honest if the parser's tree shape ever changes upstream.
 type ParseTree = ReturnType<typeof PARSER.parse>;
 
+// `PARSER.parse(text, fragments)`, pausable. One `advance()` handles one block
+// (or one reused fragment), so a single huge block is still one step.
+function* parseSteps(text: string, fragments?: readonly TreeFragment[]): Steps<ParseTree> {
+  const parse = PARSER.startParse(text, fragments);
+  for (;;) {
+    const tree = parse.advance();
+    if (tree !== null) {
+      return tree;
+    }
+    yield;
+  }
+}
+
 // Run every body lint rule over an already-parsed body and return the findings
 // re-offset back into whole-document coordinates by the sliced-off frontmatter
 // length. UNSORTED — `combine` merges these with the frontmatter findings and
 // sorts the union once.
-function lintBody(
+function* lintBody(
   text: string,
   tree: ParseTree,
   bodyStart: number,
   options: LintOptions
-): LintDiagnostic[] {
+): Steps<LintDiagnostic[]> {
   const ctx: LintContext = { text, tree };
   // Prose rules run only when opted in; appended after the structural rules
   // (combine() sorts the merged output by position).
   const rules = options.prose === true ? [...RULES, ...PROSE_RULES] : RULES;
-  return rules
-    .flatMap((rule) => runRuleSafely(rule, ctx))
-    .map((d) => (bodyStart > 0 ? shiftDiagnostic(d, bodyStart) : d));
+  const diagnostics: LintDiagnostic[] = [];
+  for (const rule of rules) {
+    for (const d of yield* runRuleSafely(rule, ctx)) {
+      diagnostics.push(bodyStart > 0 ? shiftDiagnostic(d, bodyStart) : d);
+    }
+  }
+  return diagnostics;
 }
 
 // Run the frontmatter lint pass over the sliced-off leading block. `bodyStart` is
@@ -104,8 +124,8 @@ function combine(
 // default of skipping front matter. This lives in the engine (not a rule) so
 // tree-walking rules never SEE the frontmatter heading — a post-filter of
 // findings-in-range could not undo a cross-boundary duplicate/increment.
-function sliceBody(raw: string): [text: string, bodyStart: number] {
-  const bodyStart = leadingFrontmatterBodyStart(raw);
+function* sliceBody(raw: string): Steps<[text: string, bodyStart: number]> {
+  const bodyStart = yield* leadingFrontmatterBodyStart(raw);
   return [bodyStart > 0 ? raw.slice(bodyStart) : raw, bodyStart];
 }
 
@@ -117,8 +137,8 @@ function sliceBody(raw: string): [text: string, bodyStart: number] {
 // on pathological input (the parser's own failure mode); callers that drive the
 // editor wrap it in `safeLint` (extension.ts) for fail-open behaviour.
 export function lintMarkdown(raw: string, options: LintOptions = {}): LintDiagnostic[] {
-  const [text, bodyStart] = sliceBody(raw);
-  return combine(raw, lintBody(text, PARSER.parse(text), bodyStart, options), bodyStart);
+  // A linter with nothing cached parses in full.
+  return runSteps(createIncrementalLinter()(raw, options));
 }
 
 // A single conservative changed range bracketing where two strings differ:
@@ -130,19 +150,7 @@ export function lintMarkdown(raw: string, options: LintOptions = {}): LintDiagno
 // correctness. Identical strings yield an empty range (full reuse).
 // Exported for tests.
 export function diffRange(a: string, b: string): ChangedRange {
-  const max = Math.min(a.length, b.length);
-  let prefix = 0;
-  while (prefix < max && a.charCodeAt(prefix) === b.charCodeAt(prefix)) {
-    prefix += 1;
-  }
-  let suffix = 0;
-  const maxSuffix = Math.min(a.length - prefix, b.length - prefix);
-  while (
-    suffix < maxSuffix &&
-    a.charCodeAt(a.length - 1 - suffix) === b.charCodeAt(b.length - 1 - suffix)
-  ) {
-    suffix += 1;
-  }
+  const { prefix, suffix } = commonAffixLengths(a, b);
   return { fromA: prefix, toA: a.length - suffix, fromB: prefix, toB: b.length - suffix };
 }
 
@@ -156,24 +164,27 @@ export function diffRange(a: string, b: string): ChangedRange {
 // parse yields the same node structure as a full parse — the property
 // `syntaxTree(state)` cannot offer (it may be incomplete). Instance-per-
 // EditorView: the debounced compute plugin owns one, cleared implicitly when the
-// plugin is destroyed. Pinned by the tree-shape parity + diagnostics-equivalence
-// tests, not taken on faith.
+// plugin is destroyed. Each call returns a run that may be paused or dropped at
+// any step: the cache is written only when a parse completes, so a dropped run
+// leaves a valid (text, tree) pair behind. Pinned by the tree-shape parity +
+// diagnostics-equivalence tests, not taken on faith.
 export function createIncrementalLinter(): (
   raw: string,
   options?: LintOptions
-) => LintDiagnostic[] {
+) => Steps<LintDiagnostic[]> {
   let prevBody: string | null = null;
   let prevTree: ParseTree | null = null;
-  return (raw: string, options: LintOptions = {}): LintDiagnostic[] => {
-    const [text, bodyStart] = sliceBody(raw);
+  return function* (raw: string, options: LintOptions = {}): Steps<LintDiagnostic[]> {
+    const [text, bodyStart] = yield* sliceBody(raw);
     let tree: ParseTree;
     if (prevBody === null || prevTree === null) {
-      tree = PARSER.parse(text);
+      tree = yield* parseSteps(text);
     } else {
       const fragments = TreeFragment.applyChanges(TreeFragment.addTree(prevTree), [
         diffRange(prevBody, text),
       ]);
-      tree = PARSER.parse(text, fragments);
+      yield; // on a large text the diff and the first parse step are both long
+      tree = yield* parseSteps(text, fragments);
     }
     // The cache records the completed PARSE, not lint success: update it here,
     // before running the rules, so that even if a rule below throws the cached
@@ -181,7 +192,7 @@ export function createIncrementalLinter(): (
     // is deliberate — do NOT move these below `lintBody` "to be safe".
     prevBody = text;
     prevTree = tree;
-    return combine(raw, lintBody(text, tree, bodyStart, options), bodyStart);
+    return combine(raw, yield* lintBody(text, tree, bodyStart, options), bodyStart);
   };
 }
 

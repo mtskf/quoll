@@ -1,4 +1,5 @@
-import { collectHeadings } from "../../headings.js";
+import { collectHeadingSteps } from "../heading-scan.js";
+import type { Steps } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
 // Reduce an ATX heading line to its comparable text: drop an optional
@@ -29,10 +30,13 @@ function headingText(raw: string): string {
 // matching heading-increment.ts. Empty headings are ignored (no text to compare).
 // The diagnostic range covers the whole heading node, so the underline is always
 // visible. severity "warning": a likely-unintended repeat is more than cosmetic.
-export const duplicateHeadingText: LintRule = (ctx: LintContext): LintDiagnostic[] => {
+export const duplicateHeadingText: LintRule = function* (
+  ctx: LintContext
+): Steps<LintDiagnostic[]> {
   const seen = new Set<string>();
   const diagnostics: LintDiagnostic[] = [];
-  for (const h of collectHeadings(ctx.tree)) {
+  for (const h of yield* collectHeadingSteps(ctx.tree)) {
+    yield;
     const text = headingText(ctx.text.slice(h.from, h.to));
     if (text === "") {
       continue; // empty heading: nothing to compare

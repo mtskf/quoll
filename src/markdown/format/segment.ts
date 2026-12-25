@@ -1,12 +1,12 @@
 // Classify a Markdown document with the shared GFM parser into byte-untouched
 // protected ranges, Table node ranges, multi-line literal inline spans, and
 // list marker groups, in ONE tree.iterate walk (enter returns false to skip
-// descent — the precedent is cm/table/table-ranges.ts; a manual cursor walk
+// descent; a manual cursor walk
 // leaks adjacent protected blocks). Frontmatter is detected by its opening/closing --- fences. Tables
 // are the parser's Table nodes (filtered against protected ranges), NOT the
 // line-based parseAllTables (which absorbs interrupters / includes list
 // markers — see Decision Log).
-import type { SyntaxNode, Tree } from "@lezer/common";
+import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 import { FENCE_LINE } from "../frontmatter.js";
 import { gfmParser } from "../gfm-parser.js";
 
@@ -32,12 +32,14 @@ export type Range = { from: number; to: number };
 export type ListMarkInfo = { from: number; to: number; text: string };
 export type OrderedList = { marks: ListMarkInfo[] };
 export type BulletList = { marks: ListMarkInfo[]; adjacencySafe: boolean };
-export type DocClassification = {
+export type UntouchedRanges = {
   protectedRanges: Range[];
-  tableRanges: Range[];
   // Literal inline spans that cross a line break (single-line spans can never
   // contain a line end, so they are not collected).
   literalSpans: Range[];
+};
+export type DocClassification = UntouchedRanges & {
+  tableRanges: Range[];
   orderedLists: OrderedList[];
   bulletLists: BulletList[];
 };
@@ -45,6 +47,28 @@ export type DocClassification = {
 // Exported for tests.
 export function rangesIntersect(ranges: readonly Range[], from: number, to: number): boolean {
   return ranges.some((r) => r.from < to && from < r.to);
+}
+
+/** Record `node` in `out` when its bytes reach the output verbatim. True for
+ *  every such node, recorded or not: nothing inside it is of interest, so the
+ *  caller must not descend. The one definition of "untouched", shared with the
+ *  no-trailing-spaces lint rule. */
+export function collectUntouched(
+  node: SyntaxNodeRef,
+  source: string,
+  out: UntouchedRanges
+): boolean {
+  if (PROTECTED_NODES.has(node.name)) {
+    out.protectedRanges.push({ from: node.from, to: node.to });
+    return true;
+  }
+  if (LITERAL_INLINE_NODES.has(node.name)) {
+    if (source.slice(node.from, node.to).includes("\n")) {
+      out.literalSpans.push({ from: node.from, to: node.to });
+    }
+    return true;
+  }
+  return false;
 }
 
 // The nearest sibling that is a real block, skipping syntactic *Mark nodes
@@ -95,17 +119,16 @@ function frontmatterRange(source: string): Range | null {
   return null; // no closing fence -> not frontmatter
 }
 
-// Options for a caller that classifies a slice it has already parsed — the lint
-// engine's frontmatter-free body. `tree` (a complete parse of `source`) skips a
-// second full parse; `detectFrontmatter: false` stops a body that merely opens
+// Options for a caller that classifies a slice — the lint engine's
+// frontmatter-free body. `detectFrontmatter: false` stops a body that merely opens
 // with a `---` line from reading as frontmatter. @lezer/markdown splits lines on
 // "\n" only, so a lone-CR source parses as one line (see the no-trailing-spaces
 // lint rule for the normalise-and-map-back pattern).
-export type ClassifyOptions = { tree?: Tree; detectFrontmatter?: boolean };
+export type ClassifyOptions = { detectFrontmatter?: boolean };
 
 export function classifyDocument(
   source: string,
-  { tree = gfmParser.parse(source), detectFrontmatter = true }: ClassifyOptions = {}
+  { detectFrontmatter = true }: ClassifyOptions = {}
 ): DocClassification {
   const protectedRanges: Range[] = [];
   const tableRanges: Range[] = [];
@@ -118,11 +141,10 @@ export function classifyDocument(
     protectedRanges.push(fm);
   }
 
-  tree.iterate({
+  gfmParser.parse(source).iterate({
     enter: (node) => {
-      if (PROTECTED_NODES.has(node.name)) {
-        protectedRanges.push({ from: node.from, to: node.to });
-        return false; // do not descend into protected content
+      if (collectUntouched(node, source, { protectedRanges, literalSpans })) {
+        return false;
       }
       if (node.name === "Table") {
         // Parser is the authority for table extent/membership. Exclude a table
@@ -132,12 +154,6 @@ export function classifyDocument(
           tableRanges.push({ from: node.from, to: node.to });
         }
         return false; // GFM tables don't nest; cells not needed
-      }
-      if (LITERAL_INLINE_NODES.has(node.name)) {
-        if (source.slice(node.from, node.to).includes("\n")) {
-          literalSpans.push({ from: node.from, to: node.to });
-        }
-        return false; // literal content has no inline children of interest
       }
       if (node.name === "OrderedList") {
         const marks = collectListMarks(node.node, source);

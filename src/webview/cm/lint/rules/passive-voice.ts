@@ -1,4 +1,5 @@
 import { collectProseParagraphs } from "../prose-scan.js";
+import type { Steps } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
 // A `write-good`-style passive-voice heuristic: a form of "to be" followed
@@ -80,9 +81,10 @@ function passiveRegex(): RegExp {
   return new RegExp(`\\b${BE}\\s+(?:\\w+ly\\s+)?(?:\\w+ed|${IRREGULAR})\\b`, "gi");
 }
 
-export const passiveVoice: LintRule = (ctx: LintContext): LintDiagnostic[] => {
+export const passiveVoice: LintRule = function* (ctx: LintContext): Steps<LintDiagnostic[]> {
   const diagnostics: LintDiagnostic[] = [];
-  for (const para of collectProseParagraphs(ctx.tree, ctx.text)) {
+  for (const para of yield* collectProseParagraphs(ctx.tree, ctx.text)) {
+    yield;
     const re = passiveRegex();
     let m: RegExpExecArray | null = re.exec(para.text);
     while (m !== null) {
