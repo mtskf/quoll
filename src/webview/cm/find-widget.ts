@@ -41,6 +41,9 @@ import { MatchCounter, type MatchResult } from "./find-match-counter.js";
 const WIDGET_CLASS = "quoll-find-widget";
 const ERROR_ID = "quoll-find-error";
 
+/** Shown when Alt+Enter hits selectMatches' own limit of 1,000. */
+const SELECT_LIMIT_NOTICE = "Too many matches to select (limit: 1,000)";
+
 /** Expand the replace row of the open widget and focus the named field. */
 const showReplaceRow = StateEffect.define<"find" | "replace">();
 
@@ -113,6 +116,32 @@ function regexpError(query: SearchQuery): string | null {
   return "Invalid regular expression";
 }
 
+/** Run a search command without losing the replacement. All of them open the
+ *  panel when the query is not valid, and openSearchPanel rebuilds the query from
+ *  the selection with an empty `replace`: a Replace all after that would delete
+ *  the matches. */
+function keepReplacement(command: Command): Command {
+  return (view) => {
+    const { replace } = getSearchQuery(view.state);
+    const handled = command(view);
+    const query = getSearchQuery(view.state);
+    if (replace && !query.replace) {
+      const { search: term, caseSensitive, literal, regexp, wholeWord } = query;
+      view.dispatch({
+        effects: setSearchQuery.of(
+          new SearchQuery({ search: term, replace, caseSensitive, literal, regexp, wholeWord })
+        ),
+      });
+    }
+    return handled;
+  };
+}
+
+const findNextMatch = keepReplacement(findNext);
+const findPreviousMatch = keepReplacement(findPrevious);
+const replaceNextMatch = keepReplacement(replaceNext);
+const replaceAllMatches = keepReplacement(replaceAll);
+
 type QueryOption = "caseSensitive" | "wholeWord" | "regexp";
 
 class FindWidget implements Panel {
@@ -126,6 +155,10 @@ class FindWidget implements Panel {
   private readonly replaceRow: HTMLElement;
   private readonly countEl: HTMLElement;
   private readonly errorEl: HTMLElement;
+  private readonly noticeEl: HTMLElement;
+  /** Follows the layout changes the widget does not make itself (the editor
+   *  column getting narrower stacks the controls). */
+  private readonly resizeObserver = new ResizeObserver(() => this.syncReserve());
   private readonly counter = new MatchCounter((result) => {
     this.matches = result;
     this.renderCount(this.view.state);
@@ -153,6 +186,8 @@ class FindWidget implements Panel {
     this.countEl.setAttribute("role", "status");
     this.errorEl = createDiv("quoll-find-error");
     this.errorEl.id = ERROR_ID;
+    this.noticeEl = createDiv("quoll-find-notice");
+    this.noticeEl.setAttribute("role", "status");
 
     this.replaceToggle = createButton(
       "Toggle replace",
@@ -167,18 +202,23 @@ class FindWidget implements Panel {
       createDiv(
         "quoll-find-field",
         this.findField,
-        this.options.caseSensitive,
-        this.options.wholeWord,
-        this.options.regexp,
+        createDiv(
+          "quoll-find-options",
+          this.options.caseSensitive,
+          this.options.wholeWord,
+          this.options.regexp
+        ),
         this.errorEl
       ),
       createDiv(
         "quoll-find-actions",
         this.countEl,
         createButton("Previous match", "Previous match (Shift+Enter)", createIcon("previous"), () =>
-          findPrevious(view)
+          findPreviousMatch(view)
         ),
-        createButton("Next match", "Next match (Enter)", createIcon("next"), () => findNext(view)),
+        createButton("Next match", "Next match (Enter)", createIcon("next"), () =>
+          findNextMatch(view)
+        ),
         createButton("Close", "Close (Escape)", createIcon("close"), () => closeSearchPanel(view))
       )
     );
@@ -188,13 +228,15 @@ class FindWidget implements Panel {
       createDiv(
         "quoll-find-actions",
         createButton("Replace next match", "Replace (Enter)", createIcon("replace"), () =>
-          replaceNext(view)
+          replaceNextMatch(view)
         ),
-        createButton("Replace all", "Replace all", createIcon("replaceAll"), () => replaceAll(view))
+        createButton("Replace all", "Replace all", createIcon("replaceAll"), () =>
+          replaceAllMatches(view)
+        )
       )
     );
 
-    this.dom = createDiv(WIDGET_CLASS, this.replaceToggle, findRow, this.replaceRow);
+    this.dom = createDiv(WIDGET_CLASS, this.replaceToggle, findRow, this.replaceRow, this.noticeEl);
     this.dom.setAttribute("role", "search");
     this.dom.setAttribute("aria-label", "Find and replace");
     this.dom.addEventListener("keydown", (e) => this.onKeydown(e));
@@ -209,6 +251,7 @@ class FindWidget implements Panel {
     this.findField.focus();
     this.findField.select();
     this.syncReserve();
+    this.resizeObserver.observe(this.dom);
   }
 
   update(update: ViewUpdate): void {
@@ -239,6 +282,9 @@ class FindWidget implements Panel {
     if (queryChanged) {
       this.renderQuery();
     }
+    if (queryChanged || update.docChanged || update.selectionSet) {
+      this.noticeEl.textContent = "";
+    }
     if (queryChanged || update.docChanged) {
       this.recount(update.state);
     } else if (update.selectionSet) {
@@ -248,6 +294,7 @@ class FindWidget implements Panel {
 
   destroy(): void {
     this.counter.cancel();
+    this.resizeObserver.disconnect();
     this.setReserve(0);
   }
 
@@ -301,14 +348,25 @@ class FindWidget implements Panel {
     }
     e.preventDefault();
     if (e.altKey) {
-      if (this.query.valid && selectMatches(this.view)) {
-        // The point of selecting every match is to edit them all.
-        this.view.focus();
-      }
+      this.selectAllMatches();
     } else if (e.target === this.replaceField) {
-      replaceNext(this.view);
+      replaceNextMatch(this.view);
     } else {
-      (e.shiftKey ? findPrevious : findNext)(this.view);
+      (e.shiftKey ? findPreviousMatch : findNextMatch)(this.view);
+    }
+  }
+
+  private selectAllMatches(): void {
+    if (!this.query.valid) {
+      return;
+    }
+    if (selectMatches(this.view)) {
+      // The point of selecting every match is to edit them all.
+      this.view.focus();
+    } else if (!this.query.getCursor(this.view.state).next().done) {
+      // There are matches, so it was the limit. Asked of the document, not of
+      // the count, which may still be running.
+      this.noticeEl.textContent = SELECT_LIMIT_NOTICE;
     }
   }
 
@@ -422,12 +480,29 @@ class FindWidget implements Panel {
   }
 }
 
+const seedAndOpen = keepReplacement(openSearchPanel);
+
+/** Open the widget on Find. From the document the selection becomes the search
+ *  term; from inside the widget the query the user is building stays as it is. */
+const openFind: Command = (view) => {
+  const active = view.root.activeElement;
+  const field = active
+    ?.closest(`.${WIDGET_CLASS}`)
+    ?.querySelector<HTMLInputElement>("[main-field]");
+  if (!field) {
+    return seedAndOpen(view);
+  }
+  field.focus();
+  field.select();
+  return true;
+};
+
 /** Open the widget with its replace row. As in VS Code, focus goes to Replace
  *  when the term is already there: from the selection, or typed in Find. */
 const openReplace: Command = (view) => {
-  const inFind = (view.root.activeElement as Element | null)?.hasAttribute("main-field") ?? false;
-  const seeded = inFind || !view.state.selection.main.empty;
-  openSearchPanel(view);
+  const inWidget = view.root.activeElement?.closest(`.${WIDGET_CLASS}`) != null;
+  const seeded = inWidget || !view.state.selection.main.empty;
+  openFind(view);
   if (!view.state.readOnly) {
     const hasTerm = seeded && getSearchQuery(view.state).search !== "";
     view.dispatch({ effects: showReplaceRow.of(hasTerm ? "replace" : "find") });
@@ -446,6 +521,14 @@ const openReplaceBinding: KeyBinding = {
   preventDefault: true,
 };
 
+/** searchKeymap with Quoll's open command, and with every command that can fall
+ *  back to opening the panel keeping the replacement. */
+const findKeymap: readonly KeyBinding[] = searchKeymap.map((binding) => ({
+  ...binding,
+  run: binding.run === openSearchPanel ? openFind : binding.run && keepReplacement(binding.run),
+  shift: binding.shift && keepReplacement(binding.shift),
+}));
+
 /** The floating box covers the top of the scroller without taking part in its
  *  layout, so scrolling a match into view has to be told about it. */
 const coveredByWidget = EditorView.coveredMargins.of((view) => {
@@ -456,7 +539,7 @@ const coveredByWidget = EditorView.coveredMargins.of((view) => {
 export function quollFindWidget(): Extension {
   return [
     search({ top: true, createPanel: (view) => new FindWidget(view) }),
-    Prec.high(keymap.of([openReplaceBinding, ...searchKeymap])),
+    Prec.high(keymap.of([openReplaceBinding, ...findKeymap])),
     coveredByWidget,
   ];
 }

@@ -1420,6 +1420,9 @@ const searchPanelThemeSpec = {
   ".cm-panels-top:not(:has(.cm-dialog))": {
     borderBottom: "none",
     backgroundColor: "transparent",
+    // Under the outline sidebar (styles.css, 6), which slides over the corner
+    // the widget reaches in a narrow window. CodeMirror's own value is 300.
+    zIndex: "5",
   },
   ".quoll-find-widget": {
     position: "absolute",
@@ -1468,9 +1471,9 @@ const searchPanelThemeSpec = {
     outlineColor: "var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground))",
   },
   ".quoll-find-input": {
-    flex: "1 1 0",
+    flex: "1 1 80px",
     minWidth: "0",
-    height: "100%",
+    height: "23px",
     boxSizing: "border-box",
     padding: "0 4px",
     border: "none",
@@ -1531,6 +1534,7 @@ const searchPanelThemeSpec = {
     height: "auto",
   },
   ".quoll-find-replace-toggle[aria-expanded=true] svg": { transform: "rotate(90deg)" },
+  ".quoll-find-options": { display: "flex", gap: "2px" },
   ".quoll-find-option": {
     width: "20px",
     height: "20px",
@@ -1564,16 +1568,60 @@ const searchPanelThemeSpec = {
     whiteSpace: "nowrap",
   },
   ".quoll-find-no-results .quoll-find-count": { color: "var(--vscode-errorForeground)" },
-  // Too narrow for everything: run over the outline button's corner, and keep
-  // the count for screen readers only (VS Code drops it at this size too).
+  // A live region, so it is always rendered and only its box comes and goes.
+  // Below the widget, where it hides no control in any layout.
+  ".quoll-find-notice": {
+    position: "absolute",
+    top: "100%",
+    left: "-1px",
+    right: "-1px",
+  },
+  ".quoll-find-notice:not(:empty)": {
+    padding: "4px 6px",
+    color: "var(--vscode-inputValidation-warningForeground, var(--vscode-editorWidget-foreground))",
+    backgroundColor:
+      "var(--vscode-inputValidation-warningBackground, var(--vscode-editorWidget-background))",
+    border:
+      "1px solid var(--vscode-inputValidation-warningBorder, var(--vscode-editorWidget-border, #888))",
+  },
+  // Narrow: the count gives up its reserved width to the Find field.
+  "@container (max-width: 459px)": {
+    ".quoll-find-count": {
+      minWidth: "0",
+      maxWidth: "69px",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+    },
+  },
+  // Too narrow to fit between the corner buttons: sit below them at full width,
+  // with the buttons under their field. Whatever still does not fit on a line
+  // wraps, so every control stays reachable down to a sliver of a column.
   "@container (max-width: 379px)": {
-    ".quoll-find-widget": { width: "calc(100% - 46px)" },
+    ".quoll-find-widget": {
+      top: "calc(100% + 38px)",
+      right: "4px",
+      width: "calc(100% - 8px)",
+      gridTemplateColumns: "18px minmax(0, 1fr)",
+    },
+    ".quoll-find-field": { height: "auto", flexWrap: "wrap" },
+    ".quoll-find-options": { flexWrap: "wrap", paddingBottom: "1px" },
+    // In the flow: dropped down, it would cover the buttons below the field.
+    ".quoll-find-error": {
+      position: "static",
+      flex: "1 0 100%",
+      boxSizing: "border-box",
+      maxHeight: "18vh",
+      overflowY: "auto",
+    },
+    ".quoll-find-actions": { gridColumn: "2", height: "auto", flexWrap: "wrap" },
+  },
+  // Beside a pinned outline: the count is left to screen readers (VS Code drops
+  // it in its narrow widget too).
+  "@container (max-width: 219px)": {
     ".quoll-find-count": {
       position: "absolute",
       width: "1px",
-      minWidth: "0",
       height: "1px",
-      overflow: "hidden",
       clipPath: "inset(50%)",
     },
   },

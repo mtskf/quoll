@@ -123,23 +123,104 @@ it("uncovers a selection that the opening widget would land on", async () => {
   expect(selectionTop(f)).toBeGreaterThanOrEqual(widgetBottom(f));
 });
 
-for (const width of [800, 400, 260]) {
-  it(`fits a ${width}px window without covering the corner button`, async () => {
+/** Every control is on screen, inside the widget and clear of the others. */
+function expectControlsReachable(f: Fixture) {
+  const box = get(f, ".quoll-find-widget").getBoundingClientRect();
+  const column = get(f, ".cm-editor").getBoundingClientRect();
+  expect(box.left).toBeGreaterThanOrEqual(column.left);
+  expect(box.right).toBeLessThanOrEqual(column.right);
+  expect(box.bottom).toBeLessThanOrEqual(column.bottom);
+  const controls = [
+    ...f.win.document.querySelectorAll(".quoll-find-widget button, .quoll-find-widget input"),
+  ].map((el) => ({ name: el.getAttribute("aria-label"), r: el.getBoundingClientRect() }));
+  expect(controls).toHaveLength(11);
+  for (const { name, r } of controls) {
+    expect(r.width, `${name} width`).toBeGreaterThan(0);
+    expect(r.left, `${name} left`).toBeGreaterThanOrEqual(box.left);
+    expect(r.right, `${name} right`).toBeLessThanOrEqual(box.right);
+    expect(r.top, `${name} top`).toBeGreaterThanOrEqual(box.top);
+    expect(r.bottom, `${name} bottom`).toBeLessThanOrEqual(box.bottom);
+  }
+  // Neither corner button may sit under (or over) the widget. An open outline
+  // hides its own.
+  for (const selector of [".quoll-switch-editor-toggle", ".quoll-outline-toggle"]) {
+    const corner = get(f, selector);
+    if (f.win.getComputedStyle(corner).visibility !== "hidden") {
+      controls.push({ name: selector, r: corner.getBoundingClientRect() });
+    }
+  }
+  const overlaps = controls.flatMap((a, i) =>
+    controls
+      .slice(i + 1)
+      .filter(
+        (b) =>
+          a.r.left < b.r.right - 0.5 &&
+          b.r.left < a.r.right - 0.5 &&
+          a.r.top < b.r.bottom - 0.5 &&
+          b.r.top < a.r.bottom - 0.5
+      )
+      .map((b) => `${a.name} / ${b.name}`)
+  );
+  expect(overlaps).toEqual([]);
+}
+const inputWidth = (f: Fixture) =>
+  get(f, '.quoll-find-widget [aria-label="Find"]').getBoundingClientRect().width;
+
+for (const width of [800, 400, 379, 300, 260]) {
+  it(`fits a ${width}px window without covering the corner buttons`, async () => {
     const f = await mount("alpha\n", width);
     press(f, f.view.contentDOM, chordReplace);
     await frames(f);
-    const box = get(f, ".quoll-find-widget").getBoundingClientRect();
-    const corner = get(f, ".quoll-switch-editor-toggle").getBoundingClientRect();
-    expect(box.left).toBeGreaterThanOrEqual(0);
-    expect(box.right).toBeLessThanOrEqual(corner.left);
-    for (const el of f.win.document.querySelectorAll(
-      ".quoll-find-widget button, .quoll-find-widget input"
-    )) {
-      const r = el.getBoundingClientRect();
-      expect(r.width).toBeGreaterThan(0);
-      expect(r.left).toBeGreaterThanOrEqual(box.left);
-      expect(r.right).toBeLessThanOrEqual(box.right);
-      expect(r.bottom).toBeLessThanOrEqual(box.bottom);
+    expectControlsReachable(f);
+    expect(inputWidth(f)).toBeGreaterThanOrEqual(70);
+  });
+}
+
+for (const [sidebar, column, minInput] of [
+  ["default", 139, 80],
+  // (Columns are 1px short of the arithmetic: the sidebar's border.)
+  // The resize handle's limit: 80% of the window.
+  ["320px", 79, 30],
+] as const) {
+  it(`stays usable beside a pinned outline (${sidebar} sidebar in 400px)`, async () => {
+    const f = await mount(LINES, 400);
+    const host = get(f, ".quoll-editor");
+    if (sidebar !== "default") {
+      host.style.setProperty("--quoll-outline-sidebar-width", sidebar);
     }
+    // Opened first, so the widget has to follow the column as it narrows.
+    press(f, f.view.contentDOM, chordReplace);
+    await frames(f);
+    get(f, ".quoll-outline-toggle").click();
+    // The outline slides over the widget, so its pin button can be clicked.
+    const pin = get(f, ".quoll-outline-pin");
+    const pinIsOnTop = () => {
+      const { left, top, width, height } = pin.getBoundingClientRect();
+      return pin.contains(f.win.document.elementFromPoint(left + width / 2, top + height / 2));
+    };
+    await expect.poll(pinIsOnTop).toBe(true);
+    pin.click();
+    await frames(f, 12);
+    expect(host.classList.contains("quoll-outline-pinned")).toBe(true);
+    expect(get(f, ".cm-editor").getBoundingClientRect().width).toBeCloseTo(column, 0);
+    expectControlsReachable(f);
+    expect(inputWidth(f)).toBeGreaterThanOrEqual(minInput);
+    // The space kept above the document follows the taller box.
+    expect(Number.parseFloat(f.view.scrollDOM.style.paddingTop)).toBeCloseTo(widgetBottom(f), 0);
+
+    // The buttons sit right under the field here, so the error must not drop
+    // over them.
+    const input = get(f, '[aria-label="Find"]') as HTMLInputElement;
+    get(f, '[aria-label="Use regular expression"]').click();
+    input.focus();
+    input.value = "(";
+    input.dispatchEvent(new f.win.Event("input", { bubbles: true }));
+    await frames(f);
+    expectControlsReachable(f);
+    const error = get(f, ".quoll-find-error").getBoundingClientRect();
+    expect(error.height).toBeGreaterThan(0);
+    expect(get(f, '[aria-label="Close"]').getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      error.bottom
+    );
   });
 }

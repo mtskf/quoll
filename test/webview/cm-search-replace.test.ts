@@ -339,11 +339,38 @@ describe("find widget", () => {
       }
     }
 
+    const notice = (ui: ReturnType<typeof widget>) =>
+      ui.dom.querySelector('.quoll-find-notice[role="status"]')?.textContent;
+
+    it("selects 1,000 matches without a notice", () => {
+      const { view, ui } = open("e ".repeat(1000), "e");
+      enter(ui.find, { altKey: true });
+      expect(view.state.selection.ranges).toHaveLength(1000);
+      expect(notice(ui)).toBe("");
+    });
+
+    it("says so when 1,001 matches are over the limit, until something changes", () => {
+      const { view, ui } = open("e ".repeat(1001), "e");
+      for (const change of [
+        () => type(ui.find, ui.find.value === "e" ? "E" : "e"),
+        () => view.dispatch({ changes: { from: 0, insert: "e" } }),
+        () => view.dispatch({ selection: { anchor: 3 } }),
+      ]) {
+        enter(ui.find, { altKey: true });
+        expect(view.state.selection.ranges).toHaveLength(1);
+        expect(notice(ui)).toBe("Too many matches to select (limit: 1,000)");
+        expect(view.root.activeElement).toBe(ui.find);
+        change();
+        expect(notice(ui)).toBe("");
+      }
+    });
+
     it("stays in the widget when nothing matches", () => {
       const { view, ui } = open("foo", "zzz");
       enter(ui.find, { altKey: true });
       expect(main(view)).toEqual([0, 0]);
       expect(view.root.activeElement).toBe(ui.find);
+      expect(notice(ui)).toBe("");
     });
   });
 
@@ -371,6 +398,65 @@ describe("find widget", () => {
       ui.find.focus();
       ctrlH(ui.find);
       expect(view.root.activeElement).toBe(ui.replace());
+    });
+
+    // CodeMirror's openSearchPanel rebuilds the query from the selection and
+    // forgets the replacement; a Replace all after that would delete matches.
+    const opened = () => {
+      const m = open("f1 f2 f3", "f\\d");
+      m.ui.button("Use regular expression").click();
+      m.ui.button("Toggle replace").click();
+      type(m.ui.replace(), "bar");
+      enter(m.ui.find);
+      expect(selected(m.view)).toEqual(["f1"]);
+      return m;
+    };
+    const ctrlF = (target: HTMLElement) => press(target, "f", { keyCode: 70, ctrlKey: true });
+
+    for (const [name, chord, field] of [
+      ["Ctrl+H", ctrlH, "Replace"],
+      ["Ctrl+F", ctrlF, "Find"],
+    ] as const) {
+      it(`${name} inside the widget keeps the whole query`, () => {
+        for (const from of ["Replace", "Next match"]) {
+          const { view, ui } = opened();
+          ui.button(from).focus();
+          chord(ui.button(from));
+          expect(getSearchQuery(view.state)).toMatchObject({
+            search: "f\\d",
+            replace: "bar",
+            regexp: true,
+          });
+          expect(ui.replaceRow.hidden).toBe(false);
+          expect(view.root.activeElement).toBe(ui.button(field));
+        }
+      });
+
+      it(`${name} from the document takes the selected term but keeps the replacement`, () => {
+        const { view, ui } = opened();
+        view.focus();
+        chord(view.contentDOM);
+        expect(ui.find.value).toBe("f1");
+        expect(ui.replace().value).toBe("bar");
+        ui.button("Replace all").click();
+        expect(view.state.sliceDoc()).toBe("bar f2 f3");
+      });
+    }
+
+    it("a command that falls back to opening the panel keeps the replacement", () => {
+      for (const run of [
+        (ui: ReturnType<typeof widget>) => enter(ui.replace()),
+        (ui: ReturnType<typeof widget>) => press(ui.replace(), "F3", { keyCode: 114 }),
+        (ui: ReturnType<typeof widget>) => ui.button("Replace all").click(),
+        (ui: ReturnType<typeof widget>) => ui.button("Next match").click(),
+      ]) {
+        const { view, ui } = opened();
+        type(ui.find, "(");
+        ui.replace().focus();
+        run(ui);
+        expect(getSearchQuery(view.state).replace).toBe("bar");
+        expect(view.state.sliceDoc()).toBe("f1 f2 f3");
+      }
     });
 
     it("opens Find alone while read-only", () => {
@@ -418,17 +504,39 @@ describe("find widget", () => {
       expect(ui.count()).toBe("11764 of 11764");
     });
 
-    it("drops a pending count when the query moves on or the widget closes", async () => {
+    it("a superseded count never overwrites the current query's", async () => {
+      // "zzz" has to scan everything; "foo" stops early at the cap. Left
+      // running, the older scan would finish last and publish "No results".
+      const { ui } = open("foo ".repeat(200_000));
+      type(ui.find, "zzz");
+      type(ui.find, "foo");
+      await vi.waitFor(() => expect(ui.count()).toBe("? of 19999+"));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(ui.count()).toBe("? of 19999+");
+    });
+
+    it("closing the widget drops a pending count", async () => {
       const { ui } = open("foo ".repeat(50_000));
       type(ui.find, "foo");
-      type(ui.find, "zzz");
-      await vi.waitFor(() => expect(ui.count()).toBe("No results"));
-      type(ui.find, "foo");
       ui.button("Close").click();
-      const last = ui.count();
-      await new Promise((r) => setTimeout(r, 100));
-      expect(ui.count()).toBe(last);
+      await new Promise((r) => setTimeout(r, 150));
+      expect(ui.count()).toBe("No results");
     });
+
+    // The count must promise exactly what Replace all then does, zero-width
+    // matches included.
+    for (const doc of ["", "\n", "a\n\nb", "a\n\n"]) {
+      for (const pattern of ["^$", "^", "$", "x*", "[^b]*"]) {
+        it(`counts what Replace all replaces: /${pattern}/ in ${JSON.stringify(doc)}`, () => {
+          const { view, ui } = open(doc, pattern);
+          ui.button("Use regular expression").click();
+          type(ui.replace(), "#");
+          const counted = Number(/ of (\d+)$/.exec(ui.count() ?? "")?.[1] ?? 0);
+          ui.button("Replace all").click();
+          expect(counted).toBe(view.state.sliceDoc().split("#").length - 1);
+        });
+      }
+    }
 
     it("stops at the cap and says so", async () => {
       const { view, ui } = open("e ".repeat(30_000), "e");

@@ -99,7 +99,7 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 | Toggle the outline panel | `Cmd+Option+O` | `Ctrl+Alt+O` | no |
 | Find / next match | `Cmd+F` / `Cmd+G` or `F3` | `Ctrl+F` / `Ctrl+G` or `F3` | no |
 | Find and replace | `Cmd+Option+F` | `Ctrl+H` | no |
-| Select all matches (from the Find or Replace field) | `Option+Enter` | `Alt+Enter` | no |
+| Select all matches, up to 1,000 (from the Find or Replace field) | `Option+Enter` | `Alt+Enter` | no |
 | Open the link at the caret | `Cmd+Enter` | `Ctrl+Enter` | no |
 | Apply the lint fix at the caret | `Cmd+.` | `Ctrl+.` | no |
 | Fold / unfold, collapse / expand the block at the caret | `Cmd+Option+[` / `Cmd+Option+]` | `Ctrl+Shift+[` / `Ctrl+Shift+]` | no |

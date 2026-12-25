@@ -86,7 +86,8 @@ function* scanMatches(state: EditorState, query: SearchQuery): Generator<void, M
   const froms: number[] = [];
   const tos: number[] = [];
   let pos = 0;
-  while (pos < length) {
+  // At least one pass: a zero-width regexp matches even an empty document.
+  do {
     const end = Math.min(length, pos + windowSize);
     const cursor = query.getCursor(state, pos, Math.min(length, end + overlap));
     pos = end;
@@ -100,7 +101,7 @@ function* scanMatches(state: EditorState, query: SearchQuery): Generator<void, M
       pos = Math.max(end, to);
     }
     yield;
-  }
+  } while (pos < length);
   return createResult(froms, tos, false);
 }
 
