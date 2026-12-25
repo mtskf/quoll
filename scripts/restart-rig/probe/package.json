@@ -1,0 +1,9 @@
+{
+  "name": "restart-rig-probe",
+  "publisher": "quoll-dev",
+  "version": "0.0.1",
+  "private": true,
+  "engines": { "vscode": "^1.94.0" },
+  "main": "./main.cjs",
+  "activationEvents": ["*"]
+}
