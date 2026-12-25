@@ -396,6 +396,12 @@ export type EditSync = {
    *  timeout. Teardown calls this: a waiter that outlived the view would act on
    *  a destroyed editor. */
   cancelSettleWaits: () => void;
+  /** Every distinct text the host's document may lack, oldest first: the newest
+   *  held bytes when the view does not show them, then the view's own text unless
+   *  the verdict of `awaitSettled` is "settled" now. When in doubt it is named.
+   *  Older held bytes are left out where the view continues them. Read-only; for a
+   *  page that is about to go away. Throws only if `getDoc` does. */
+  unsavedTexts: () => string[];
   /** Is the VIEW showing the newest bytes this webview still holds un-acked, on
    *  a lineage that still leads? TWO conditions, deliberately answered by ONE
    *  call so a caller cannot check half of it:
@@ -1379,6 +1385,26 @@ export function createEditSync(opts: EditSyncOptions): EditSync {
         settleWaiters.push(finish);
       }),
     cancelSettleWaits: () => resolveSettleWaiters("cancelled"),
+    unsavedTexts: () => {
+      if (!seeded) {
+        return [];
+      }
+      const shown = opts.getDoc();
+      const texts = settleVerdict() === "settled" ? [] : [shown];
+      const held = (buffered ?? inFlight)?.content;
+      // A live debounce on a writable doc is a keystroke typed on top of what is
+      // held (a reseed clears the timer first), so the view continues it.
+      const continued = timer !== null && canWrite;
+      if (
+        held !== undefined &&
+        !continued &&
+        !sameTextIgnoringEol(held, shown) &&
+        !sameTextIgnoringEol(held, hostContent)
+      ) {
+        texts.unshift(held);
+      }
+      return texts;
+    },
     // Ground the fold on the very holder whose survival it predicts: replay
     // drops `buffered` iff supersedesIdentity({from: buffered, to: recorded}),
     // so reading that stamp against the incoming pair makes display and replay
