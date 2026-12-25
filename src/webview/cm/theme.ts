@@ -1421,6 +1421,16 @@ const findVisuallyHidden = {
   clipPath: "inset(50%)",
 };
 
+const findMatchHighlightFill =
+  "var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33))";
+const opaque = (color: string) => `rgb(from ${color} r g b / 1)`;
+// Black or white, whichever reads better on `color`. The two have equal contrast
+// (4.58:1) at relative luminance 0.179, so the better one never has less.
+const inkLevel = (white: number) => `clamp(0, (0.179 - y) * 10000, ${white})`;
+const inkOn = (color: string) =>
+  `color(from ${color} xyz-d65 ${inkLevel(0.9505)} ${inkLevel(1)} ${inkLevel(1.089)})`;
+const OTHER_MATCH = ".cm-searchMatch:not(.cm-searchMatch-selected)";
+
 const searchPanelThemeSpec = {
   // The widget floats: with only the widget in it, the panel strip has no height,
   // border or fill of its own. (Go to line, a .cm-dialog, still gets a full strip.)
@@ -1654,11 +1664,56 @@ const searchPanelThemeSpec = {
       outline: "none",
     },
   },
+  // Every match gets the theme's tint plus an edge, and the current one a solid
+  // fill plus a thicker edge: some themes give both almost the same faint tint
+  // (Dark 2026), and most set no border. `outline` because it moves no text and
+  // paints over neighbouring fills. CodeMirror's match mark is the outermost
+  // element, so a match over bold, link or code text still has one edge.
   ".cm-searchMatch": {
-    backgroundColor: "var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33))",
+    backgroundColor: findMatchHighlightFill,
+    borderRadius: "2px",
+    outline: `1px solid var(--vscode-editor-findMatchHighlightBorder, ${opaque(findMatchHighlightFill)})`,
+    outlineOffset: "-1px",
   },
   ".cm-searchMatch-selected": {
-    backgroundColor: "var(--vscode-editor-findMatchBackground, rgba(234, 92, 0, 0.66))",
+    "--quoll-find-match-fill": opaque(
+      "var(--vscode-editor-findMatchBackground, rgba(234, 92, 0, 0.66))"
+    ),
+    backgroundColor: "var(--quoll-find-match-fill)",
+    outline: `2px solid var(--vscode-editor-findMatchBorder, ${inkOn("var(--vscode-editor-background, #fff)")})`,
+    outlineOffset: "0",
+  },
+  // The text inside a match has backgrounds of its own (inline code,
+  // ==highlight==) that would hide the match's.
+  ".cm-searchMatch *": {
+    backgroundColor: "transparent",
+    boxShadow: "none",
+  },
+  // The solid fill can be any colour, so neither syntax colours nor dimmed marks
+  // are safe on it.
+  ".cm-searchMatch-selected, .cm-searchMatch-selected :not(.quoll-secondary-selection)": {
+    color: `var(--vscode-editor-findMatchForeground, ${inkOn("var(--quoll-find-match-fill)")})`,
+    opacity: "1",
+  },
+  // Only when the theme sets it: a var() fallback could not say "keep the syntax
+  // colour".
+  "@container style(--vscode-editor-findMatchHighlightForeground)": {
+    [`${OTHER_MATCH}, ${OTHER_MATCH} *`]: {
+      color: "var(--vscode-editor-findMatchHighlightForeground)",
+    },
+  },
+  // The current match is exactly a selected range, so its fill already shows the
+  // selection. Drawn on top, the selection would tint the fill and hide the edge.
+  ".cm-searchMatch-selected::selection, .cm-searchMatch-selected *::selection": {
+    backgroundColor: "transparent",
+  },
+  // Same for the selections Quoll draws when every match is selected. Forced
+  // colours keep them: the fill is gone there.
+  "@media (forced-colors: none)": {
+    ".cm-searchMatch.cm-searchMatch-selected .quoll-secondary-selection": {
+      backgroundImage: "none",
+      color: "inherit",
+    },
   },
   // highlightSelectionMatches() injects a hardcoded baseTheme with
   // `.cm-selectionMatch { backgroundColor: "#99ff7780" }` (fixed green).
