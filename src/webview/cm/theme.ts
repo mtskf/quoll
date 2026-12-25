@@ -1445,12 +1445,8 @@ const OTHER_MATCH = ".cm-searchMatch:not(.cm-searchMatch-selected)";
 // contenteditable=false does not tell controls from text: a rendered entity has it,
 // and so has the whole content of a read-only document. Chained `:not()`s, because
 // style-mod splits a selector at every comma.
-const MATCH_TEXT = [
-  ":not(.quoll-secondary-selection)",
-  ":not(.quoll-copy-button-wrap *)",
-  ":not(.quoll-language-picker-label)",
-  ":not(.quoll-language-picker-label *)",
-].join("");
+const MATCH_TEXT =
+  ":not(.quoll-secondary-selection):not(.quoll-copy-button-wrap *):not(.quoll-language-picker-label):not(.quoll-language-picker-label *)";
 
 const searchPanelThemeSpec = {
   // The widget floats: with only the widget in it, the panel strip has no height,
