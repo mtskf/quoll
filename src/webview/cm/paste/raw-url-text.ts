@@ -98,13 +98,17 @@ export function staysBare(token: string, prev: string, next: string): boolean {
   );
 }
 
+/** Stands for a `<` before whitespace (`< URL>`). Tokens hold no space, so no mark in one
+ *  is mistaken for it. */
+const SPACED_ANGLE = " ";
+
 // Closing marks and the openers each can close. `"`, `'` and backticks close themselves,
 // and are not here. `“` and `‘` close in some languages (`„…“`); with nothing to close,
 // they open.
 const OPENER_OF: Readonly<Record<string, string>> = {
   "]": "[",
   ")": "(",
-  ">": "<",
+  ">": `${SPACED_ANGLE}<`,
   "}": "{",
   "”": "“„",
   "“": "„",
@@ -129,6 +133,7 @@ const MARKS = new RegExp(
   `\`+|["'${[...Object.keys(OPENER_OF), ...OPENERS].join("").replace(/[[\]]/g, "\\$&")}]`,
   "g"
 );
+const STARTS_AS_URL = /^(?:https?:\/\/|www\.)/i;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const BACKTICKS = /`+/y;
 const WORD_GOES_ON = /[\p{Script=Latin}\d%]/u; // `%`: percent-encoded
@@ -147,6 +152,12 @@ export function nothingOpened(): Opened {
     opened[opener] = 0;
   }
   return opened;
+}
+
+/** Forget a `<` before whitespace. It opens only for a URL that is the very next word: before
+ *  anything else it can be a less-than sign (`1 < 2`). */
+export function dropSpacedAngle(opened: Opened): void {
+  opened[SPACED_ANGLE] = 0;
 }
 
 /** The open mark that `mark` closes, if any. */
@@ -303,6 +314,7 @@ export function splitRawUrls(
   next = ""
 ): readonly TextPart[] {
   if (staysBare(token, prev, next)) {
+    dropSpacedAngle(opened);
     return [{ kind: "bare", text: token }];
   }
   const parts: TextPart[] = [];
@@ -310,6 +322,9 @@ export function splitRawUrls(
   const after = next.trim();
   let textFrom = 0; // start of the text not in `parts` yet
   let from = 0; // end of the last URL
+  if (!STARTS_AS_URL.test(token)) {
+    dropSpacedAngle(opened);
+  }
   RAW_URL_HEAD.lastIndex = 0;
   for (let match = RAW_URL_HEAD.exec(token); match; match = RAW_URL_HEAD.exec(token)) {
     const head = trimHead(match[0]);
@@ -336,6 +351,7 @@ export function splitRawUrls(
     textFrom = from;
   }
   trackOpened(token, from, token.length, opened, before, after);
+  opened[SPACED_ANGLE] = after === "" && token.endsWith("<") ? 1 : 0;
   if (textFrom < token.length) {
     parts.push({ kind: "text", text: token.slice(textFrom) });
   }

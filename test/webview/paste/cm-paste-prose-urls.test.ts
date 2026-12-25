@@ -33,6 +33,22 @@ function commonmarkTargets(md: string): string[] {
   return targets;
 }
 
+/** Expect the link targets of `text` in prose, a caption and a table cell. */
+function expectTargets(text: string, targets: readonly string[]): void {
+  const source = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  for (const html of [
+    `<p><b>See</b> ${source} y</p>`,
+    `<table><caption>${source}</caption><tr><td>a</td></tr></table>`,
+    `<table><tr><td>${source}</td></tr></table>`,
+  ]) {
+    const md = convert(html);
+    expect(linkTargets(md), html).toEqual(targets);
+    if (html.startsWith("<p>")) {
+      assertStyleParity(html, md, "CommonMark");
+    }
+  }
+}
+
 describe("raw URLs in rich prose", () => {
   it.each([
     ["outside emphasis", `<b>x</b> see ${SRC} now`],
@@ -377,6 +393,58 @@ describe("raw URLs in rich prose", () => {
         assertStyleParity(html, md, "CommonMark");
       }
     }
+  });
+
+  it.each([
+    ["at the start", "< https://e.test/a_b>を", ["https://e.test/a_b"]],
+    ["after a word", "参照 < https://e.test/a_b>を", ["https://e.test/a_b"]],
+    ["before a www. address", "< www.e.test/a_b>を", ["http://www.e.test/a_b"]],
+    ["before a URL that closes with a space", "< https://e.test/a_b > c", ["https://e.test/a_b"]],
+    [
+      "before two URLs",
+      "< https://a.test、https://e.test/a_b>を",
+      ["https://a.test", "https://e.test/a_b"],
+    ],
+    [
+      "inside other angle brackets",
+      "<see < https://e.test/a_b> https://e.test/c_d>を",
+      ["https://e.test/a_b", "https://e.test/c_d"],
+    ],
+    // Not a comparison: nothing compares with a URL, and a URL has no raw `>`.
+    ["after an operand", "a < https://e.test/a_b>c", ["https://e.test/a_b"]],
+  ])("reads a `<` and a space as an opening bracket %s", (_name, text, targets) => {
+    expectTargets(text, targets);
+  });
+
+  it.each([
+    ["a number", "1 < 2 https://e.test/a_b>c", ["https://e.test/a_b>c"]],
+    ["a number in the same word", "1 < 2、https://e.test/a_b>c", ["https://e.test/a_b>c"]],
+    // The same shape as the comparison above, so it is read the same way.
+    ["a label", "< 詳細: https://e.test/a_b>を", ["https://e.test/a_b>を"]],
+    [
+      "another URL",
+      "< https://a.test/a_b https://e.test/a_b>c",
+      ["https://a.test/a_b", "https://e.test/a_b>c"],
+    ],
+    [
+      "a simple URL",
+      "< https://a.test/a https://e.test/a_b>c",
+      ["https://a.test/a", "https://e.test/a_b>c"],
+    ],
+  ])("does not keep a `<` and a space open past %s", (_name, text, targets) => {
+    expectTargets(text, targets);
+  });
+
+  it.each([
+    ["the style changes", "<b>&lt;</b> https://e.test/a_b&gt;を", "https://e.test/a_b"],
+    ["a line breaks", "<b>x</b> &lt;<br>https://e.test/a_b&gt;を", "https://e.test/a_b"],
+    ["code follows", "&lt; <code>x</code> https://e.test/a_b&gt;c", "https://e.test/a_b>c"],
+    ["code touches the URL", "&lt; <code>x</code>https://e.test/a_b&gt;c", "https://e.test/a_b>c"],
+  ])("reads a `<` and a space in prose where %s", (_name, body, target) => {
+    const html = `<p>${body} <i>x</i></p>`;
+    const md = convert(html);
+    expect(linkTargets(md)).toEqual([target]);
+    assertStyleParity(html, md, "CommonMark");
   });
 
   it.each([
