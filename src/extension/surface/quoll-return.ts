@@ -162,11 +162,12 @@ const REAL_RETURN_DEPS: ReturnDeps = {
 };
 
 /** Bring the Quoll tab in `textTab`'s group forward, then close `textTab`. A text
- *  tab that is not in front (opened in the background, or left by the user) is
- *  only closed: the view stays where it is. Never saves, and leaves both tabs open
- *  when the file has unsaved changes or a step fails. Never throws: like the
- *  restore, it was not asked for by a command, so a failure is only logged. Marks
- *  the file (`isReturningToQuoll`) until it settles or is cancelled. */
+ *  tab that is not in front of the active group (opened in the background, or left
+ *  by the user) is only closed: the user stays where they are. Never saves, and
+ *  leaves both tabs open when the file has unsaved changes or a step fails. Never
+ *  throws: like the restore, it was not asked for by a command, so a failure is
+ *  only logged. Marks the file (`isReturningToQuoll`) until it settles or is
+ *  cancelled. */
 export async function returnToQuollTab(
   uri: Uri,
   textTab: Tab,
@@ -192,20 +193,22 @@ export async function returnToQuollTab(
     if (live === undefined || doc.isDirty) {
       return;
     }
-    const wasInFront = live.isActive;
+    // Otherwise only close: the user is elsewhere, and `vscode.openWith` would
+    // activate this group even with `preserveFocus`. The close does not.
+    const bringForward = live.isActive && isActiveGroup();
     const wasPreview = live.isPreview;
-    if (wasInFront) {
+    if (bringForward) {
       // The API does not say where the focus is. A single click leaves it in its
       // list (Explorer, search results) and opens a preview tab, or a pinned one
       // when previews are off. Take the focus only when it must be in the editor.
-      const inEditor = !wasPreview && deps.previewsEnabled() && isActiveGroup();
+      const inEditor = !wasPreview && deps.previewsEnabled();
       await deps.revealQuoll(uri, quollViewType, column, !inEditor);
       live = liveTextTab();
       if (live === undefined || doc.isDirty) {
         return;
       }
     }
-    const pinnedMeanwhile = wasInFront && wasPreview && !live.isPreview;
+    const pinnedMeanwhile = bringForward && wasPreview && !live.isPreview;
     if (!(await deps.closeTextTab(live))) {
       console.error("[quoll] closing the extra text tab was cancelled", { uri: uriKey });
       return;

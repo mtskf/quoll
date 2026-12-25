@@ -518,6 +518,8 @@ describe("opening a file that already has a Quoll tab", () => {
   });
 
   describe("focus", () => {
+    // `vscode.openWith` activates its group even with `preserveFocus`, so there is
+    // no reveal: the close alone leads back to the Quoll tab (logged from 1.151.1).
     it("stays in another editor group the user has moved to", async () => {
       showTab(2, {});
       openText(1, { pinned: true });
@@ -525,7 +527,7 @@ describe("opening a file that already has a Quoll tab", () => {
       activateGroup(2);
       roundTrip();
       await flush();
-      expect(calls).toEqual([`reveal ${A} ${QUOLL} @1 keep focus`, "close text"]);
+      expect(calls).toEqual(["close text"]);
       expectOnlyQuoll();
     });
 
