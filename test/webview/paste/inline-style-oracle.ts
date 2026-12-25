@@ -114,6 +114,16 @@ function decodeEntity(raw: string): string {
   return String.fromCodePoint(m[1] !== undefined ? Number.parseInt(m[1], 16) : Number(m[2]));
 }
 
+/** What an `InlineCode` node renders: its body, less the one space of padding. */
+function inlineCodeContent(md: string, node: SyntaxNode): string {
+  const from = node.firstChild?.to ?? node.from;
+  const to = node.lastChild?.from ?? node.to;
+  const content = md.slice(from, to).replace(/\n/g, " ");
+  return content.startsWith(" ") && content.endsWith(" ") && /[^ ]/.test(content)
+    ? content.slice(1, -1)
+    : content;
+}
+
 /** The Markdown's styled chars as Lezer reads them, from the first paragraph or
  *  ATX heading: StrongEmphasis → BOLD, Emphasis → ITALIC, link label chars keep
  *  the surrounding style; syntax marks are skipped, an Escape is its escaped char
@@ -141,13 +151,7 @@ export function markdownStyledChars(md: string): StyledChar[] {
       } else if (child.name === "Entity") {
         pushChars(out, decodeEntity(md.slice(child.from, child.to)), style);
       } else if (child.name === "InlineCode") {
-        const first = child.firstChild;
-        const last = child.lastChild;
-        let content = md.slice(first?.to ?? child.from, last?.from ?? child.to).replace(/\n/g, " ");
-        if (content.startsWith(" ") && content.endsWith(" ") && /[^ ]/.test(content)) {
-          content = content.slice(1, -1);
-        }
-        pushChars(out, content, style);
+        pushChars(out, inlineCodeContent(md, child), style);
       } else if (child.name === "StrongEmphasis") {
         walk(child, (style | BOLD) as StyleMask);
       } else if (child.name === "Emphasis") {
@@ -191,6 +195,35 @@ export function commonmarkStyledChars(md: string): StyledChar[] {
     walk(block, 0);
   }
   return normalise(out);
+}
+
+/** The content of every `<code>` in the source, in order. */
+export function htmlCodeSpans(html: string): string[] {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return Array.from(doc.querySelectorAll("code"), (el) => el.textContent ?? "");
+}
+
+/** The content of every code span in `md`, in order, as each parser reads it. */
+export function codeSpansByParser(md: string): Record<"Lezer" | "CommonMark", string[]> {
+  const lezer: string[] = [];
+  gfmParser.parse(md).iterate({
+    enter: ({ name, node }) => {
+      if (name === "InlineCode") {
+        lezer.push(inlineCodeContent(md, node));
+      }
+    },
+  });
+  const commonmark: string[] = [];
+  const visit = (node: ReturnType<Parser["parse"]>): void => {
+    if (node.type === "code") {
+      commonmark.push(node.literal ?? "");
+    }
+    for (let child = node.firstChild; child !== null; child = child.next) {
+      visit(child);
+    }
+  };
+  visit(new Parser().parse(md));
+  return { Lezer: lezer, CommonMark: commonmark };
 }
 
 /** Start index of the maximal run of chars carrying `s` that contains `i`. */

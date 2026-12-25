@@ -80,8 +80,8 @@ import { createClipboardPaste } from "./cm/paste/index.js";
 import { quollSecondarySelections } from "./cm/secondary-selections.js";
 import {
   computeReseedChange,
+  createDocumentSerializer,
   quollDocumentEol,
-  serializeDocument,
   splitToCmText,
 } from "./cm/seed.js";
 import { quollSwitchEditor, setSwitchLock, switchLock } from "./cm/switch-editor.js";
@@ -249,8 +249,9 @@ export type EditorHandle = {
   setLintGutter(enabled: boolean): void;
   /** Toggle the opt-in advisory PROSE lint rules (passive-voice / filler-words /
    *  long-sentence). Reconfigures the prose-lint Compartment so the proseLintEnabled
-   *  facet flips; the debounced lint compute re-runs within one debounce window,
-   *  adding/clearing the prose underlines. Driven by the host's editor-config push. */
+   *  facet flips; the lint re-runs after its debounce and adds/clears the prose
+   *  underlines when the run finishes, which on a large document can be several
+   *  hundred ms later. Driven by the host's editor-config push. */
   setProseLint(enabled: boolean): void;
   /** Toggle the native (Electron) spellchecker on the contenteditable surface.
    *  Reconfigures a Compartment holding `EditorView.contentAttributes` so the
@@ -414,6 +415,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
   // no-op instead of a churn-inducing reconfigure — same posture as the gutter.
   let spellcheckEnabled = true;
 
+  // The serializer keeps its last result, so repeated reads of an unchanged
+  // document cost nothing.
+  const serialize = createDocumentSerializer();
   // The live document as the HOST's bytes: the CM interior is LF, and the
   // document's own EOL is applied on the way out (cm/seed.ts) — what
   // state.sliceDoc() used to do implicitly through the lineSeparator facet.
@@ -425,7 +429,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
   // the OLD EOL (docEolComp is reconfigured inside that dispatch); never hoist
   // the facet read out of this closure.
   const serializeForHost = (): string =>
-    serializeDocument(view.state.doc, view.state.facet(quollDocumentEol));
+    serialize(view.state.doc, view.state.facet(quollDocumentEol));
 
   // edit-sync owns single-flight + debounce + buffer/replay. canPost is
   // the shared save-policy gate (canPostEdit, state.ts) — the SAME

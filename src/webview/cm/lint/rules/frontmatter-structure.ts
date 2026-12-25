@@ -1,3 +1,4 @@
+import { type Steps, UNITS_PER_STEP } from "../steps.js";
 import type { FrontmatterLintContext, FrontmatterLintRule, LintDiagnostic } from "../types.js";
 
 // Line-content classifiers (fences are already stripped upstream, so these only
@@ -42,13 +43,17 @@ const TOP_LEVEL_KEY = /^(.+?):(?=[ \t]|$)/;
 // the lines between the fences, each with an absolute `from`, so the rule imports
 // nothing from `src/markdown/` and emits already-absolute offsets. severity
 // "warning": a structural defect is more than cosmetic. Advisory only — no `fix`.
-export const frontmatterStructure: FrontmatterLintRule = (
+export const frontmatterStructure: FrontmatterLintRule = function* (
   ctx: FrontmatterLintContext
-): LintDiagnostic[] => {
+): Steps<LintDiagnostic[]> {
   const diagnostics: LintDiagnostic[] = [];
   const seenKeys = new Set<string>();
+  let scanned = 0;
 
   for (const { content, from } of ctx.contentLines) {
+    if (++scanned % UNITS_PER_STEP === 0) {
+      yield;
+    }
     if (BLANK.test(content) || COMMENT.test(content) || INDENTED.test(content)) {
       continue;
     }

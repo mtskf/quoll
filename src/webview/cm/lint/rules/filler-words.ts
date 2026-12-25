@@ -1,4 +1,5 @@
 import { collectProseParagraphs } from "../prose-scan.js";
+import type { Steps } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
 // A curated intensifier / hedge list — words that usually add nothing and read
@@ -38,9 +39,10 @@ function fillerRegex(): RegExp {
   return new RegExp(`\\b(?:${FILLERS.join("|")})\\b`, "gi");
 }
 
-export const fillerWords: LintRule = (ctx: LintContext): LintDiagnostic[] => {
+export const fillerWords: LintRule = function* (ctx: LintContext): Steps<LintDiagnostic[]> {
   const diagnostics: LintDiagnostic[] = [];
-  for (const para of collectProseParagraphs(ctx.tree, ctx.text)) {
+  for (const para of yield* collectProseParagraphs(ctx.tree, ctx.text)) {
+    yield;
     const re = fillerRegex();
     let m: RegExpExecArray | null = re.exec(para.text);
     while (m !== null) {

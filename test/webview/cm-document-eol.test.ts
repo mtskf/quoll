@@ -10,8 +10,13 @@
 // splitter (/\r\n?|\n/) with a literal split, which is the whole defect this
 // seam exists to avoid — see src/webview/cm/seed.ts's quollDocumentEol.
 import { EditorState } from "@codemirror/state";
-import { describe, expect, it } from "vitest";
-import { quollDocumentEol, serializeDocument, splitToCmText } from "../../src/webview/cm/seed.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createDocumentSerializer,
+  quollDocumentEol,
+  serializeDocument,
+  splitToCmText,
+} from "../../src/webview/cm/seed.js";
 
 describe("document EOL seam", () => {
   it("serializes with the EOL it is given, not with editor state", () => {
@@ -40,5 +45,42 @@ describe("document EOL seam", () => {
     const state = EditorState.create({ doc: splitToCmText("a") });
     expect(state.facet(quollDocumentEol)).toBe("\n");
     expect(serializeDocument(state.doc, state.facet(quollDocumentEol))).toBe("a");
+  });
+});
+
+describe("createDocumentSerializer", () => {
+  it("renders the same document and EOL once", () => {
+    const serialize = createDocumentSerializer();
+    const doc = splitToCmText("a\nb");
+    const render = vi.spyOn(doc, "sliceString");
+    expect(serialize(doc, "\r\n")).toBe("a\r\nb");
+    expect(serialize(doc, "\r\n")).toBe("a\r\nb");
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders again when only the EOL changes", () => {
+    const serialize = createDocumentSerializer();
+    const doc = splitToCmText("a\nb");
+    expect(serialize(doc, "\n")).toBe("a\nb");
+    expect(serialize(doc, "\r\n")).toBe("a\r\nb");
+    expect(serialize(doc, "\n")).toBe("a\nb");
+  });
+
+  it("renders again when only the document changes, even at the same length", () => {
+    const serialize = createDocumentSerializer();
+    const doc = splitToCmText("a\nb");
+    const edited = doc.replace(0, 1, splitToCmText("x"));
+    expect(serialize(doc, "\n")).toBe("a\nb");
+    expect(serialize(edited, "\n")).toBe("x\nb");
+    expect(serialize(doc, "\n")).toBe("a\nb");
+  });
+
+  it("keeps an empty document's result", () => {
+    const serialize = createDocumentSerializer();
+    const doc = splitToCmText("");
+    const render = vi.spyOn(doc, "sliceString");
+    expect(serialize(doc, "\n")).toBe("");
+    expect(serialize(doc, "\n")).toBe("");
+    expect(render).toHaveBeenCalledTimes(1);
   });
 });
