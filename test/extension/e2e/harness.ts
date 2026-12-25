@@ -94,6 +94,19 @@ export async function discardUntitledTabs(): Promise<void> {
   }
 }
 
+/** Show `uri` in a text tab that stays open beside a Quoll tab in the same group,
+ *  the way Quoll's own switch and reveal open it. A plain `showTextDocument` there
+ *  is taken for the user opening the file again and goes back to the Quoll tab. */
+export async function showTextBesideQuoll(
+  uri: vscode.Uri,
+  options: vscode.TextDocumentShowOptions
+): Promise<vscode.TextEditor> {
+  const harness = await getHarness();
+  return await harness.openOwnText(uri.toString(), () =>
+    vscode.window.showTextDocument(uri, options)
+  );
+}
+
 export function fixtureUri(filename: string): vscode.Uri {
   return vscode.Uri.file(path.join(FIXTURES_DIR, filename));
 }

@@ -1,4 +1,5 @@
 import * as assert from "node:assert";
+import * as vscode from "vscode";
 import { PROTOCOL_VERSION } from "./constants";
 import {
   cleanupBetweenTests,
@@ -100,5 +101,23 @@ describe("open-code-reference", function () {
     await tick(50);
 
     assert.strictEqual(opened, 0, "expected a missing target to never be opened");
+  });
+
+  // Another open of a file that has a Quoll tab goes back to that tab. This one
+  // is Quoll's own and asks for the text editor, so it must stay.
+  it("keeps the text tab when the file also has a Quoll tab", async () => {
+    const harness = await seed();
+    const panel = harness.activePanel;
+    assert.ok(panel);
+    panel.simulateInbound({
+      protocol: PROTOCOL_VERSION,
+      type: "open-code-reference",
+      path: "code-ref-source.md",
+      line: 1,
+    });
+    await tick(1000); // give any (erroneous) return time to fire
+
+    const editor = vscode.window.activeTextEditor;
+    assert.strictEqual(editor?.document.uri.toString(), panel.document.uri.toString());
   });
 });

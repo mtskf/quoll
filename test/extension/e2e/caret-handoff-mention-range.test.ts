@@ -24,6 +24,7 @@ import {
   getHarness,
   isDocumentEvent,
   makeTempDir,
+  showTextBesideQuoll,
   tick,
   VIEW_TYPE,
 } from "./harness";
@@ -190,8 +191,7 @@ describe("caret-handoff does not clobber the ⌘⌥K mention range", function ()
 
     // Now an ORDINARY Quoll→text switch: the tracked caret must still land (the
     // latch did not strand from the prior reveal).
-    const doc = await vscode.workspace.openTextDocument(uri);
-    const editor = await vscode.window.showTextDocument(doc, { preview: false });
+    const editor = await showTextBesideQuoll(uri, { preview: false });
     await tick(200);
 
     assert.strictEqual(

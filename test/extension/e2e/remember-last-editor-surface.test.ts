@@ -196,4 +196,60 @@ describe("remember last editor surface (session-only)", function () {
     assert.ok(tabs.some(textTab(uri)), "left in text");
     assert.ok(!tabs.some(customTab(uri)), "no spurious Quoll reopen");
   });
+
+  // Opening a file again while its Quoll tab is still open (an Explorer click).
+  const tabKinds = (uri: vscode.Uri): string[] =>
+    allTabs()
+      .filter((t) => customTab(uri)(t) || textTab(uri)(t))
+      .map((t) => `${customTab(uri)(t) ? "quoll" : "text"}@${t.group.viewColumn}`);
+
+  it("reopening a file with an open Quoll tab goes back to that tab", async () => {
+    const uri = tempMd("reopen-open-tab.md");
+    await openInQuoll(uri);
+    const panel = (await getHarness()).activePanel;
+    await openInText(uri);
+    await waitFor(() => !allTabs().some(textTab(uri)));
+    assert.deepStrictEqual(tabKinds(uri), ["quoll@1"]);
+    assert.ok(allTabs().find(customTab(uri))?.isActive, "the Quoll tab shows");
+    assert.strictEqual((await getHarness()).activePanel, panel, "the same panel, not a new one");
+  });
+
+  it("a line requested while the Quoll tab is open is carried to Quoll", async () => {
+    const uri = tempMd("reopen-at-line.md");
+    await openInQuoll(uri);
+    const harness = await getHarness();
+    harness.clearEvents();
+    const at = new vscode.Position(2, 3);
+    await vscode.window.showTextDocument(uri, { selection: new vscode.Range(at, at) });
+    const evt = await harness.waitForEvent((e) => e.message.type === "caret-apply", 8000);
+    assert.deepStrictEqual(
+      { line: evt.message.line, character: evt.message.character },
+      { line: 2, character: 3 }
+    );
+    await waitFor(() => !allTabs().some(textTab(uri)));
+    assert.deepStrictEqual(tabKinds(uri), ["quoll@1"]);
+  });
+
+  it("a text tab opened in another group stays beside the Quoll tab", async () => {
+    const uri = tempMd("reopen-to-side.md");
+    await openInQuoll(uri);
+    await vscode.window.showTextDocument(uri, { viewColumn: vscode.ViewColumn.Two });
+    await tick(600); // give any (erroneous) return time to fire
+    assert.deepStrictEqual(tabKinds(uri), ["quoll@1", "text@2"]);
+  });
+
+  it("a file with unsaved changes keeps both tabs and its changes", async () => {
+    const uri = tempMd("reopen-dirty.md");
+    await openInQuoll(uri);
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(uri, new vscode.Position(0, 0), "EDIT ");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    await tick(200);
+    await openInText(uri);
+    await tick(600); // give any (erroneous) return time to fire
+    assert.deepStrictEqual(tabKinds(uri), ["quoll@1", "text@1"]);
+    const doc = await vscode.workspace.openTextDocument(uri);
+    assert.ok(doc.isDirty && doc.getText().startsWith("EDIT "), "unsaved edit untouched");
+    await doc.save(); // so the cleanup's close raises no save prompt
+  });
 });

@@ -8,6 +8,7 @@ import {
   getHarness,
   isEditorConfigEvent,
   makeTempDir,
+  showTextBesideQuoll,
   tick,
   VIEW_TYPE,
 } from "./harness";
@@ -228,15 +229,13 @@ describe("two-panel-config-caret", function () {
 
     // Switch to docA's default text editor → onDidChangeActiveTextEditor fires
     // for BOTH panels but is uri-filtered, so only panel A applies ITS caret.
-    const docA = await vscode.workspace.openTextDocument(a.uri);
-    const editorA = await vscode.window.showTextDocument(docA, { preview: false });
+    const editorA = await showTextBesideQuoll(a.uri, { preview: false });
     await tick(200);
     assert.strictEqual(editorA.selection.active.line, 1, "docA caret line is panel A's, not B's");
     assert.strictEqual(editorA.selection.active.character, 1, "docA caret character is panel A's");
 
     // Switch to docB's default text editor → panel B applies its own caret.
-    const docB = await vscode.workspace.openTextDocument(b.uri);
-    const editorB = await vscode.window.showTextDocument(docB, { preview: false });
+    const editorB = await showTextBesideQuoll(b.uri, { preview: false });
     await tick(200);
     assert.strictEqual(editorB.selection.active.line, 3, "docB caret line is panel B's, not A's");
     assert.strictEqual(editorB.selection.active.character, 2, "docB caret character is panel B's");

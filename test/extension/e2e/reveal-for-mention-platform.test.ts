@@ -22,6 +22,7 @@ import {
   getHarness,
   isDocumentEvent,
   openFixtureWithQuoll,
+  showTextBesideQuoll,
   tick,
   VIEW_TYPE,
 } from "./harness";
@@ -63,7 +64,7 @@ describe("reveal-for-mention platform contract", function () {
     // (i) The reveal, exactly as revealForMention issues it: same group
     // (Active), focus taken (preserveFocus:false), lightweight preview tab.
     const doc = await vscode.workspace.openTextDocument(uri);
-    await vscode.window.showTextDocument(doc, {
+    await showTextBesideQuoll(uri, {
       viewColumn: vscode.ViewColumn.Active,
       preserveFocus: false,
       preview: true,

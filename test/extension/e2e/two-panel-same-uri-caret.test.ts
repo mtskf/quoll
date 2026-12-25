@@ -7,6 +7,7 @@ import {
   getHarness,
   openTempQuoll,
   pollUntil,
+  showTextBesideQuoll,
   tick,
   VIEW_TYPE,
 } from "./harness";
@@ -78,8 +79,7 @@ describe("two-panel-same-uri-caret", function () {
     await tick(50);
 
     // A → its group's text editor for the same uri.
-    const doc = await vscode.workspace.openTextDocument(a.uri);
-    const editor = await vscode.window.showTextDocument(doc, {
+    const editor = await showTextBesideQuoll(a.uri, {
       viewColumn: columnA,
       preview: false,
     });
