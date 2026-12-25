@@ -1513,11 +1513,9 @@ const searchPanelThemeSpec = {
   ".quoll-find-field:focus-within [aria-invalid] ~ .quoll-find-error": { display: "block" },
   // With the replace row open that would cover it. The error is then placed
   // against the widget instead of the field: below it, where the notice goes.
-  // (The narrow layout below keeps the error in the flow.)
-  "@container not (max-width: 379px)": {
-    ".quoll-find-replace-toggle[aria-expanded=true] ~ .quoll-find-row .quoll-find-field": {
-      position: "static",
-    },
+  // (No effect in the narrow layout below, where the error itself is static.)
+  ".quoll-find-replace-toggle[aria-expanded=true] ~ .quoll-find-row .quoll-find-field": {
+    position: "static",
   },
   ".quoll-find-button": {
     flex: "none",
