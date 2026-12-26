@@ -82,10 +82,11 @@ import { resolveRealContainment } from "../links/real-containment.js";
 import { toLintDiagnostics } from "../lint/lint-diagnostics.js";
 import { LintMirror } from "../lint/lint-mirror.js";
 import type { StatusBarSlots } from "../status-bar.js";
+import type { DeadTabs } from "../surface/dead-tabs.js";
 import { openKeptText } from "../surface/kept-text.js";
 import { openUntitled } from "../surface/open-untitled.js";
 import { DEFAULT_TEXT_EDITOR_VIEW_TYPE, openWith } from "../surface/open-with.js";
-import { openOwnText } from "../surface/own-text-opens.js";
+import { isOwnTextOpen, openOwnText } from "../surface/own-text-opens.js";
 import { isReturningToQuoll } from "../surface/quoll-return.js";
 import {
   codeReferenceFileExistsWithinRoot,
@@ -170,11 +171,12 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
   public static register(
     context: ExtensionContext,
     harness?: TestHarness,
-    place?: string
+    place?: string,
+    deadTabs?: DeadTabs
   ): Disposable {
     return window.registerCustomEditorProvider(
       QuollEditorPanel.viewType,
-      new QuollEditorPanel(context, harness, place),
+      new QuollEditorPanel(context, harness, place, deadTabs),
       {
         // NOT honoured for a CustomTextEditorProvider on VS Code 1.94: Split
         // Editor still opens a second panel on the same document, so per-URI
@@ -212,7 +214,8 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
     private readonly context: ExtensionContext,
     private readonly harness?: TestHarness,
     // Where text kept by a page may be handed over; see `keptTextPlace`.
-    private readonly place?: string
+    private readonly place?: string,
+    private readonly deadTabs?: DeadTabs
   ) {
     const collection = languages.createDiagnosticCollection("quoll");
     context.subscriptions.push(collection);
@@ -266,6 +269,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
     // construction below succeeds) and apply it once at `ready`, after the seed
     // Document. null when this panel was not opened via a switch.
     const switchCaret = takeSwitchCaret(document.uri.toString());
+    const openedPage = this.deadTabs?.pageOpened(document.uri, webviewPanel);
 
     try {
       // Test seam: buildWebviewHtmlOverride (when set) lets the E2E suite
@@ -277,7 +281,8 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
             webviewPanel.webview,
             extensionUri,
             document,
-            this.place
+            this.place,
+            openedPage?.takeFocus
           );
     } catch (err) {
       // getWebviewContent / buildWebviewHtml throws on bad cspSource / nonce /
@@ -288,6 +293,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // showError keeps parity with every other showError call site below —
       // each one logs the failure AND observes the toast rejection rather
       // than dropping it silently.
+      openedPage?.closed();
       console.error("[quoll] failed to build webview HTML", err);
       showError("Quoll: failed to initialise the editor. See the extension host log for details.");
       return;
@@ -691,7 +697,8 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
               (tab.input instanceof TabInputText && tab.input.uri.toString() === uriString) ||
               (tab.input instanceof TabInputTextDiff && tab.input.modified.toString() === uriString)
           );
-          if (!closedThisDoc) {
+          // A text tab that Quoll itself opened and closes: nobody discarded anything.
+          if (!closedThisDoc || isOwnTextOpen(uriString)) {
             return;
           }
           onClose();
@@ -894,6 +901,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
               showSafely(window.showWarningMessage(message), "showWarningMessage"),
             showError,
           }).then((ok) => post(buildKeptTextDoneMessage(raw.id, ok)));
+          return;
+        case "can-store":
+          openedPage?.setCanStore(raw.value);
           return;
         case "edit":
           // Snapshot the live VS Code inputs the core needs to decide the
@@ -1180,6 +1190,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // would never apply its caret. Cannot throw; caretWiring.dispose()
       // repeats it as a no-op.
       caretWiring.releaseHandoffClaim();
+      openedPage?.closed();
       clearTimeout(startupTimer);
       startupTimer = undefined;
       // Release any save waiting on the webview: `post` self-suppresses once
@@ -1235,7 +1246,8 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
     webview: Webview,
     extensionUri: Uri,
     document: TextDocument,
-    place: string | undefined
+    place: string | undefined,
+    takeFocus = false
   ): string {
     const nonce = getNonce();
     const assetUris = buildWebviewAssetUris(webview, extensionUri);
@@ -1245,6 +1257,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       resourceBaseUri: buildResourceBaseUri(webview, document),
       place,
       name: workspace.asRelativePath(document.uri).slice(-MAX_NAME_LENGTH),
+      takeFocus,
       ...assetUris,
     });
   }

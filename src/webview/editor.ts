@@ -235,6 +235,8 @@ export type EditorHandle = {
   /** Teardown: cancel any pending flush, destroy the EditorView, remove
    *  the mount node. */
   dispose(): void;
+  /** Take the keyboard focus. */
+  focus(): void;
   /** Every text the host may lack; see `EditSync.unsavedTexts`. */
   unsavedTexts(): string[];
   /** Host replied to an image-write request. On success (relativePath non-null)
@@ -1672,6 +1674,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       flushCaretReport();
       viewState.flush();
     },
+    focus: () => view.focus(),
     unsavedTexts: () => sync.unsavedTexts(),
     dispose() {
       disposed = true;

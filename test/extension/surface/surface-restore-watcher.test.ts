@@ -26,6 +26,7 @@ import {
 import { fireTabChange, resetStubTabListeners } from "../vscode-stub.js";
 
 const quollVt = "quoll.editMarkdown";
+const noneDead = () => false;
 const mdUri = { toString: () => "file:///a.md", path: "/a.md" } as never;
 const txtUri = { toString: () => "file:///a.txt", path: "/a.txt" } as never;
 
@@ -385,7 +386,7 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
         return docReady;
       },
     });
-    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", deps);
+    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", noneDead, deps);
     try {
       fireTextOpen();
       expect(calls).toEqual(["openDoc"]);
@@ -404,7 +405,7 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
     noteSurface(uriKey, "quoll");
     const oneRestore = ["openDoc", "openInQuoll", "closeSourceTab"];
     const { deps, calls } = makeRestoreDeps(fakeDoc(false));
-    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", deps);
+    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", noneDead, deps);
     try {
       fireTextOpen();
       await flushTasks();
@@ -426,7 +427,7 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
         throw new Error("boom");
       },
     });
-    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", deps);
+    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", noneDead, deps);
     try {
       fireTextOpen();
       await flushTasks();
@@ -446,7 +447,7 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
     // closing) both keep a count-only suite green.
     noteSurface(uriKey, "quoll");
     const { deps, args } = makeRestoreDeps(fakeDoc(false));
-    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", deps);
+    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", noneDead, deps);
     try {
       const openedTab = fireTextOpen();
       await flushTasks();
@@ -472,7 +473,7 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
       tabs: [{ input: new TabInputCustom(restoreUri, "quoll.editMarkdown") }],
     });
     const { deps, calls } = makeRestoreDeps(fakeDoc(false));
-    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", deps);
+    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", noneDead, deps);
     try {
       fireTextOpen();
       await flushTasks();
@@ -494,7 +495,7 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
     noteSurface(uriKey, "quoll");
     noteSurface("file:///b.md", "quoll");
     const { deps, calls } = makeRestoreDeps(fakeDoc(false));
-    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", deps);
+    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", noneDead, deps);
     try {
       fireTabs({
         opened: [
@@ -514,7 +515,7 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
   it("does not restore a Quoll tab open (restore is asymmetric, upgrade-only)", async () => {
     noteSurface(uriKey, "text");
     const { deps, calls } = makeRestoreDeps(fakeDoc(false));
-    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", deps);
+    const sub = registerSurfaceRestoreWatcher("quoll.editMarkdown", noneDead, deps);
     try {
       fireTabs({
         opened: [{ input: new TabInputCustom(restoreUri, "quoll.editMarkdown") }],
@@ -529,7 +530,7 @@ describe("registerSurfaceRestoreWatcher in-flight guard", () => {
   it("stops reacting after dispose (no stale listener)", async () => {
     noteSurface(uriKey, "quoll");
     const { deps, calls } = makeRestoreDeps(fakeDoc(false));
-    registerSurfaceRestoreWatcher("quoll.editMarkdown", deps).dispose();
+    registerSurfaceRestoreWatcher("quoll.editMarkdown", noneDead, deps).dispose();
     fireTextOpen();
     await flushTasks();
     expect(calls).toEqual([]);
@@ -549,7 +550,7 @@ describe("registerSurfaceRestoreWatcher on a closed Quoll tab", () => {
     stubTabGroups.length = 0;
     const restore = makeRestoreDeps(fakeDoc(false));
     calls = restore.calls;
-    sub = registerSurfaceRestoreWatcher(quollVt, restore.deps);
+    sub = registerSurfaceRestoreWatcher(quollVt, noneDead, restore.deps);
   });
 
   afterEach(() => {

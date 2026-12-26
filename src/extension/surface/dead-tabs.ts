@@ -1,0 +1,360 @@
+// Reopening the tabs that lost their extension host. After Restart Extensions, or a
+// crash of the host, Quoll's pages stay on screen, but VS Code never connects them to
+// the next host. That host finds them in a record the last one kept, and replaces
+// each such dead tab as soon as closing it cannot cost anything.
+//
+// Terms:
+//   - Dead page: a page of an earlier host of this window, from the record.
+//   - Dead tab: a Quoll tab that shows one; see `isDead`. The Tabs API does not say
+//     which page a tab shows, so split copies of a file look the same.
+//   - Bridge: the file as text in the same group while its Quoll tab is replaced.
+//     It keeps the tab's position, and the group itself.
+
+import {
+  type Disposable,
+  env,
+  type Memento,
+  type Tab,
+  type TabGroup,
+  TabInputCustom,
+  TabInputText,
+  Uri,
+  type WebviewPanel,
+  window,
+  workspace,
+} from "vscode";
+import { plainName } from "./kept-text.js";
+import { DEFAULT_TEXT_EDITOR_VIEW_TYPE, openWithOptions } from "./open-with.js";
+import { openOwnText } from "./own-text-opens.js";
+
+const RECORD_KEY = "quoll.panels";
+const PAGE_START_TIMEOUT_MS = 5000;
+
+/** A page as the record holds it. */
+interface PageRecord {
+  /** The file, as `Uri.toString()`. */
+  readonly uri: string;
+  /** Whether the page can keep text that no host confirms (kept-text.ts). */
+  readonly canStore: boolean;
+}
+
+/** A page of this host. */
+interface LivePage {
+  readonly uri: string;
+  readonly panel: Pick<WebviewPanel, "active" | "viewColumn">;
+  /** Undefined until the page has started and said so. */
+  canStore: boolean | undefined;
+}
+
+/** What the panel of a page reports here. */
+export interface OpenedPage {
+  /** This page replaces a dead one that may have had the keyboard focus. */
+  readonly takeFocus: boolean;
+  setCanStore(canStore: boolean): void;
+  closed(): void;
+}
+
+export interface DeadTabs {
+  /** VS Code asks for a page: it gets one of this host. */
+  pageOpened(uri: Uri, panel: LivePage["panel"]): OpenedPage;
+  isDead(tab: Tab): boolean;
+  /** Start replacing. Call it once the custom editor provider is registered. */
+  watch(): Disposable;
+}
+
+/** The pages that the last host of this window left. In another session, so after
+ *  Reload Window too, VS Code restores the tabs itself and none is dead. */
+function deadPagesIn(record: unknown): PageRecord[] {
+  const { session, pages } = (record ?? {}) as { session?: unknown; pages?: unknown };
+  if (session !== env.sessionId || !Array.isArray(pages)) {
+    return [];
+  }
+  return pages
+    .filter((page) => typeof page?.uri === "string")
+    .map(({ uri, canStore }) => ({ uri, canStore: canStore === true }));
+}
+
+/** For files whose dead pages ended without being replaced. */
+function endedMessage(uris: readonly string[]): string {
+  const names = uris.map((uri) => plainName(workspace.asRelativePath(Uri.parse(uri))));
+  const list = new Intl.ListFormat("en-GB").format(names);
+  const files = uris.length === 1 ? "the file" : "the files";
+  return (
+    `Text typed in ${list} after Quoll restarted may not be in ${files}. If Quoll kept a copy, ` +
+    "it tries to open it in an untitled tab. If none appears, open a Markdown file in Quoll in this workspace."
+  );
+}
+
+const textFile = ({ input }: Tab): string | undefined =>
+  input instanceof TabInputText ? input.uri.toString() : undefined;
+
+const groupAt = (column: TabGroup["viewColumn"]): TabGroup | undefined =>
+  window.tabGroups.all.find((group) => group.viewColumn === column);
+
+const activeColumn = (): TabGroup["viewColumn"] => window.tabGroups.activeTabGroup.viewColumn;
+
+/** Make the group at `column` the active one without moving the focus: open again
+ *  what is already open there. Settings, a terminal and a diff offer no way back. */
+async function giveBackActiveGroup(column: TabGroup["viewColumn"]): Promise<void> {
+  const tab = groupAt(column)?.activeTab;
+  const input = tab?.input;
+  const options = { viewColumn: column, preserveFocus: true, preview: tab?.isPreview };
+  if (input instanceof TabInputText) {
+    await openWithOptions(input.uri, DEFAULT_TEXT_EDITOR_VIEW_TYPE, options);
+  } else if (input instanceof TabInputCustom) {
+    await openWithOptions(input.uri, input.viewType, options);
+  }
+}
+
+export function createDeadTabs(
+  quollViewType: string,
+  state: Pick<Memento, "get" | "update">,
+  showWarning: (message: string) => void
+): DeadTabs {
+  let dead: readonly PageRecord[] = deadPagesIn(state.get(RECORD_KEY));
+  const live = new Set<LivePage>();
+  /** Files from the event of a new Quoll tab until it has a page, or a Quoll tab of
+   *  the file closes: VS Code opens the new tab first when it moves one. */
+  const opening = new Set<string>();
+  /** The replacement under way, once it opens its new page. */
+  let replacement:
+    | { readonly uri: string; readonly mayTakeFocus: boolean; readonly pageStarted: () => void }
+    | undefined;
+
+  const save = async (): Promise<void> => {
+    const pages = [...dead, ...live].map(({ uri, canStore }) => ({
+      uri,
+      canStore: canStore === true,
+    }));
+    try {
+      await state.update(RECORD_KEY, { session: env.sessionId, pages });
+    } catch (err) {
+      console.error("[quoll] could not record the open pages", err);
+    }
+  };
+
+  const quollFile = ({ input }: Tab): string | undefined =>
+    input instanceof TabInputCustom && input.viewType === quollViewType
+      ? input.uri.toString()
+      : undefined;
+  const deadPagesOf = (uri: string): PageRecord[] => dead.filter((page) => page.uri === uri);
+
+  /** Take `count` dead pages of a file off the record. Those that can store go
+   *  first: a page that cannot must keep its tab from being replaced. */
+  const drop = (uri: string, count: number): void => {
+    const pages = deadPagesOf(uri).sort((a, b) => Number(b.canStore) - Number(a.canStore));
+    const dropped = new Set(pages.slice(0, count));
+    dead = dead.filter((page) => !dropped.has(page));
+    void save();
+  };
+
+  const isDead = (tab: Tab): boolean => {
+    const uri = quollFile(tab);
+    return (
+      uri !== undefined &&
+      deadPagesOf(uri).length > 0 &&
+      !opening.has(uri) &&
+      ![...live].some(
+        (page) =>
+          page.uri === uri &&
+          (page.panel.viewColumn === undefined || page.panel.viewColumn === tab.group.viewColumn)
+      )
+    );
+  };
+
+  /** Replace the dead `tab` of `uri`, unless that could cost text. A step that fails
+   *  leaves what is open: the file keeps a tab, and the next trigger tries again. */
+  async function replace(tab: Tab, uri: Uri): Promise<void> {
+    const key = uri.toString();
+    const column = tab.group.viewColumn;
+    const { isPreview } = tab;
+    const document = await workspace.openTextDocument(uri);
+    // Closing would ask to save, or would end text that is only on the screen.
+    if (document.isDirty || deadPagesOf(key).some((page) => !page.canStore)) {
+      return;
+    }
+    // Looked up again after every wait: tab objects do not survive a tab change.
+    const tabHere = (matches: (tab: Tab) => boolean): Tab | undefined =>
+      groupAt(column)?.tabs.find(matches);
+    const textTab = (): Tab | undefined => tabHere((t) => textFile(t) === key);
+    const hadTextTab = textTab() !== undefined;
+    const closeBridge = async (): Promise<void> => {
+      const bridge = hadTextTab ? undefined : textTab();
+      if (bridge !== undefined && !document.isDirty) {
+        await window.tabGroups.close(bridge, true);
+      }
+    };
+
+    let noted = activeColumn();
+    let pageStarted = (): void => {};
+    const started = new Promise<void>((resolve) => {
+      pageStarted = resolve;
+    });
+    const replaced = await openOwnText(key, async () => {
+      if (!hadTextTab) {
+        await openWithOptions(uri, DEFAULT_TEXT_EDITOR_VIEW_TYPE, {
+          viewColumn: column,
+          preserveFocus: true,
+          preview: false,
+        });
+      }
+      const deadTab = tabHere((t) => quollFile(t) === key && isDead(t));
+      if (deadTab === undefined || document.isDirty || textTab() === undefined) {
+        await closeBridge();
+        return false;
+      }
+      if (!(await window.tabGroups.close(deadTab, true))) {
+        return false;
+      }
+      // The bridge made this group the active one, so another one is the user's.
+      if (activeColumn() !== column) {
+        noted = activeColumn();
+      }
+      replacement = { uri: key, mayTakeFocus: noted === column, pageStarted };
+      try {
+        await openWithOptions(uri, quollViewType, {
+          viewColumn: column,
+          preserveFocus: true,
+          preview: isPreview,
+        });
+      } finally {
+        replacement = undefined;
+      }
+      if (tabHere((t) => quollFile(t) === key) === undefined) {
+        return false;
+      }
+      await closeBridge();
+      return true;
+    });
+    // Opening a tab makes its group the active one, even with `preserveFocus`.
+    if (noted !== column && activeColumn() === column) {
+      await giveBackActiveGroup(noted);
+    }
+    if (replaced) {
+      await Promise.race([
+        started,
+        new Promise((resolve) => setTimeout(resolve, PAGE_START_TIMEOUT_MS)),
+      ]);
+      drop(key, 1);
+    }
+  }
+
+  /** Dead pages without a dead tab: they ended, but not by a replacement. Say so,
+   *  unless a page is here that brings all the text they can have left. */
+  function reportEnded(): void {
+    const tabs = window.tabGroups.all.flatMap((group) => group.tabs);
+    const isStarting = (uri: string | undefined): boolean =>
+      uri !== undefined &&
+      (opening.has(uri) || [...live].some((p) => p.uri === uri && p.canStore === undefined));
+    // Such a page may be the one that brings the text, or the new name of the file.
+    if (
+      window.tabGroups.all.some(({ activeTab }) => activeTab && isStarting(quollFile(activeTab)))
+    ) {
+      return;
+    }
+    const canDeliver = [...live].some((page) => page.canStore);
+    const ended: string[] = [];
+    for (const uri of new Set(dead.map((page) => page.uri))) {
+      const pages = deadPagesOf(uri);
+      const left = tabs.filter((tab) => quollFile(tab) === uri && isDead(tab)).length;
+      if (isStarting(uri) || pages.length <= left) {
+        continue;
+      }
+      drop(uri, pages.length - left);
+      if (!canDeliver || pages.some((page) => !page.canStore)) {
+        ended.push(uri);
+      }
+    }
+    if (ended.length > 0) {
+      showWarning(endedMessage(ended));
+    }
+  }
+
+  let running = false;
+  let again = false;
+  /** Look at the tab in front of each group. One look at a time; a trigger that
+   *  comes meanwhile causes one more. */
+  async function check(): Promise<void> {
+    again = true;
+    if (running) {
+      return;
+    }
+    running = true;
+    try {
+      while (again && dead.length > 0) {
+        again = false;
+        for (const column of window.tabGroups.all.map((group) => group.viewColumn)) {
+          const tab = groupAt(column)?.activeTab;
+          if (tab?.input instanceof TabInputCustom && isDead(tab)) {
+            try {
+              await replace(tab, tab.input.uri);
+            } catch (err) {
+              console.error("[quoll] could not reopen a tab", { uri: quollFile(tab), err });
+            }
+          }
+        }
+        reportEnded();
+      }
+    } finally {
+      running = false;
+    }
+  }
+
+  return {
+    isDead,
+    pageOpened(uri, panel) {
+      const key = uri.toString();
+      const replacing = replacement?.uri === key ? replacement : undefined;
+      const page: LivePage = { uri: key, panel, canStore: undefined };
+      opening.delete(key);
+      live.add(page);
+      void save();
+      void check();
+      return {
+        takeFocus: replacing?.mayTakeFocus === true && panel.active,
+        setCanStore(canStore) {
+          page.canStore = canStore;
+          replacing?.pageStarted();
+          void save();
+          void check();
+        },
+        closed() {
+          live.delete(page);
+          replacing?.pageStarted();
+          void save();
+        },
+      };
+    },
+    watch() {
+      const subscriptions = [
+        window.tabGroups.onDidChangeTabs(({ opened, closed }) => {
+          for (const uri of opened.map(quollFile)) {
+            if (uri !== undefined) {
+              opening.add(uri);
+            }
+          }
+          for (const uri of closed.map(quollFile)) {
+            if (uri !== undefined) {
+              opening.delete(uri);
+            }
+          }
+          void check();
+        }),
+        // A save's tab event can come while the document still reads as changed.
+        workspace.onDidChangeTextDocument(({ document }) => {
+          if (!document.isDirty) {
+            void check();
+          }
+        }),
+      ];
+      void check();
+      return {
+        dispose() {
+          for (const subscription of subscriptions) {
+            subscription.dispose();
+          }
+        },
+      };
+    },
+  };
+}

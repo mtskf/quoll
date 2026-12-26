@@ -78,6 +78,15 @@ const isQuollTab = (tab: Tab, uriKey: string, quollViewType: string): boolean =>
   tab.input.viewType === quollViewType &&
   tab.input.uri.toString() === uriKey;
 
+const tabsAt = (column: TabGroup["viewColumn"]): readonly Tab[] =>
+  window.tabGroups.all.find((g) => g.viewColumn === column)?.tabs ?? [];
+
+const quollTabAt = (
+  uriKey: string,
+  column: TabGroup["viewColumn"],
+  quollViewType: string
+): Tab | undefined => tabsAt(column).find((t) => isQuollTab(t, uriKey, quollViewType));
+
 /** The live text tab of `uriKey` in the group at `column`, if a Quoll tab for
  *  the file is open in that same group. */
 function textTabBesideQuoll(
@@ -85,19 +94,22 @@ function textTabBesideQuoll(
   column: TabGroup["viewColumn"],
   quollViewType: string
 ): Tab | undefined {
-  const tabs = window.tabGroups.all.find((g) => g.viewColumn === column)?.tabs ?? [];
-  return tabs.some((t) => isQuollTab(t, uriKey, quollViewType))
-    ? tabs.find((t) => isTextTab(t, uriKey))
-    : undefined;
+  return quollTabAt(uriKey, column, quollViewType) === undefined
+    ? undefined
+    : tabsAt(column).find((t) => isTextTab(t, uriKey));
 }
 
-/** True iff the just-opened text tab should give way to a Quoll tab: one is open
- *  in the same group and the file has no unsaved changes. */
-export function shouldReturnToQuoll(textTab: Tab, uriKey: string, quollViewType: string): boolean {
-  return (
-    !textTab.isDirty &&
-    textTabBesideQuoll(uriKey, textTab.group.viewColumn, quollViewType) !== undefined
-  );
+/** True iff the just-opened text tab should give way to a Quoll tab: one is open in
+ *  the same group, is not dead, and the file has no unsaved changes. A file whose dead
+ *  tab may not be replaced could otherwise not be opened at all. */
+export function shouldReturnToQuoll(
+  textTab: Tab,
+  uriKey: string,
+  quollViewType: string,
+  isDeadTab: (tab: Tab) => boolean
+): boolean {
+  const quollTab = quollTabAt(uriKey, textTab.group.viewColumn, quollViewType);
+  return !textTab.isDirty && quollTab !== undefined && !isDeadTab(quollTab);
 }
 
 /** Settle once the text editor for `uriKey` shows in `column` (VS Code applies a

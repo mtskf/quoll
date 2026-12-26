@@ -2,6 +2,7 @@ import { commands, type ExtensionContext, ExtensionMode, env, window } from "vsc
 import { registerFormatCommands } from "./commands/format-commands.js";
 import { registerPastePlainCommand } from "./commands/paste-plain-command.js";
 import { QuollEditorPanel } from "./session/quoll-editor-panel.js";
+import { createDeadTabs } from "./surface/dead-tabs.js";
 import { keptTextPlace } from "./surface/kept-text.js";
 import { registerMarkdownTextTabContext } from "./surface/markdown-text-tab.js";
 import { openOwnText } from "./surface/own-text-opens.js";
@@ -34,7 +35,11 @@ export async function activate(context: ExtensionContext) {
   }
 
   const place = await keptTextPlace(env.remoteName, context.workspaceState);
-  context.subscriptions.push(QuollEditorPanel.register(context, harness, place));
+  // Reads what the last host recorded, so before the provider: its pages write there.
+  const deadTabs = createDeadTabs(QuollEditorPanel.viewType, context.workspaceState, (message) =>
+    showSafely(window.showWarningMessage(message), "showWarningMessage")
+  );
+  context.subscriptions.push(QuollEditorPanel.register(context, harness, place, deadTabs));
   context.subscriptions.push(registerToggleEditor());
   context.subscriptions.push(registerMarkdownTextTabContext());
   // Title-bar "Reopen in Text Editor" (file-code icon) — the Quoll→text half of
@@ -46,7 +51,10 @@ export async function activate(context: ExtensionContext) {
   );
   registerFormatCommands(context.subscriptions);
   context.subscriptions.push(registerPastePlainCommand());
-  context.subscriptions.push(registerSurfaceRestoreWatcher(QuollEditorPanel.viewType));
+  context.subscriptions.push(
+    registerSurfaceRestoreWatcher(QuollEditorPanel.viewType, deadTabs.isDead)
+  );
+  context.subscriptions.push(deadTabs.watch());
   context.subscriptions.push(
     commands.registerCommand("quoll.editWith", async () => {
       const editor = window.activeTextEditor;

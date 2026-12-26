@@ -59,7 +59,7 @@ const sameTexts = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((text, i) => text === b[i]);
 
 /** Storage access can throw, even the mere read of `window.localStorage`. */
-function attempt<T>(what: string, run: () => T): T | undefined {
+export function attempt<T>(what: string, run: () => T): T | undefined {
   try {
     return run();
   } catch (err) {

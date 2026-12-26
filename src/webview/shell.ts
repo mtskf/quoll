@@ -2,6 +2,7 @@
 
 import { perfNow, perfRecord, perfReport } from "../shared/perf.js";
 import {
+  buildCanStoreMessage,
   buildKeptTextMessage,
   buildSaveFlushDoneMessage,
   PROTOCOL_VERSION,
@@ -9,6 +10,7 @@ import {
 } from "../shared/protocol.js";
 import { renderBanners } from "./banners.js";
 import { type EditorHandle, mountEditor } from "./editor.js";
+import { noteFocusAtEnd, takeFocusNote } from "./focus-note.js";
 import { getHost, subscribeToHost } from "./host.js";
 import { createTextKeeper, type TextKeeper } from "./kept-text.js";
 import { safePostMessage } from "./safe-post-message.js";
@@ -31,6 +33,8 @@ export type ShellOptions = {
    *  the messages about it; see kept-text.ts. Without a place none is kept. */
   place?: string;
   name?: string;
+  /** This page may take over the keyboard focus of the page it replaces. */
+  takeFocus?: boolean;
 };
 
 /** Register the post-init teardown listeners and return their remover.
@@ -79,7 +83,7 @@ export function attachTeardownListeners(handlers: {
 }
 
 export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
-  const { nonce, resourceBaseUri = "", place, name = "" } = opts;
+  const { nonce, resourceBaseUri = "", place, name = "", takeFocus = false } = opts;
   // Skeleton DOM. The banner host sits above the editor mount; both live
   // inside one <main> so the existing styles.css selectors match.
   const main = document.createElement("main");
@@ -643,6 +647,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
         editor.noteDocumentApplied();
         if (isFirst) {
           keeper?.take(true);
+          if (takeFocusNote(name) && takeFocus) {
+            editor.focus();
+          }
         }
         return;
       }
@@ -729,6 +736,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     throw postErr;
   }
 
+  const tellCanStore = (canStore: boolean): void => {
+    safePostMessage(getHost(), buildCanStoreMessage(canStore), "can-store");
+  };
   keeper = createTextKeeper({
     place,
     name,
@@ -737,8 +747,14 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
       ...(discardedDraft === null ? [] : [discardedDraft]),
     ],
     send: (id, kept) => safePostMessage(getHost(), buildKeptTextMessage(id, kept), "kept-text"),
-    onCanStore: (canStore) => dispatch({ type: "can-store", canStore }),
+    onCanStore: (canStore) => {
+      dispatch({ type: "can-store", canStore });
+      tellCanStore(canStore);
+    },
   });
+  if (state.canStore) {
+    tellCanStore(true);
+  }
 
   // Register teardown listeners now that init succeeded (see the const
   // declarations above for the rationale + the no-leak-on-init-failure note).
@@ -757,7 +773,10 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   const removeTeardownListeners = attachTeardownListeners({
     onPageHide,
     flushPending,
-    keepText: () => keeper?.keepAtEnd(),
+    keepText: () => {
+      keeper?.keepAtEnd();
+      noteFocusAtEnd(name);
+    },
     onVisibilityChange,
   });
 
