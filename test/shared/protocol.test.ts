@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildAliveMessage,
+  buildCanStoreMessage,
   buildFormatCommandMessage,
   buildFormatDocumentMessage,
   buildKeptTextDoneMessage,
@@ -1591,6 +1592,18 @@ describe("view-state-save (webview→host)", () => {
 
   it("is not accepted by the host→webview validator", () => {
     expect(isHostToWebview(save())).toBe(false);
+  });
+});
+
+describe("can-store message", () => {
+  it("goes from the page to the host, with a boolean", () => {
+    const m = buildCanStoreMessage(false);
+    expect(m).toEqual({ protocol: PROTOCOL_VERSION, type: "can-store", value: false });
+    expect(isWebviewToHost(m)).toBe(true);
+    expect(isHostToWebview(m)).toBe(false);
+    for (const value of [undefined, null, 1, "true"]) {
+      expect(isWebviewToHost({ ...m, value })).toBe(false);
+    }
   });
 });
 

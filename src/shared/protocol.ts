@@ -657,6 +657,15 @@ export function buildKeptTextMessage(id: string, kept: KeptText): KeptTextMessag
   return { protocol: PROTOCOL_VERSION, type: "kept-text", id, name, texts, complete };
 }
 
+/** Webview→host, right after `ready` and at each change: can the page keep text that
+ *  no host confirms? Should this host die, the next one closes the page's tab only if
+ *  it can. A pure side channel. */
+export type CanStoreMessage = Envelope & { type: "can-store"; value: boolean };
+
+export function buildCanStoreMessage(value: boolean): CanStoreMessage {
+  return { protocol: PROTOCOL_VERSION, type: "can-store", value };
+}
+
 /** Webview→host request to hand the current selection to Claude Code as an
  *  `@<file>#L<start>-<end>` reference. The host owns `document.uri`, so the
  *  webview sends only the selection geometry — never a path. `startLine` /
@@ -808,6 +817,7 @@ export type WebviewToHost =
   | ListDirectoryMessage
   | SaveFlushDoneMessage
   | KeptTextMessage
+  | CanStoreMessage
   | ContextHandoffMessage
   | CodexContextHandoffMessage
   | SwitchToTextMessage
@@ -1150,6 +1160,8 @@ export function isWebviewToHost(value: unknown): value is WebviewToHost {
         isKeptTexts(v.texts) &&
         typeof v.complete === "boolean"
       );
+    case "can-store":
+      return typeof v.value === "boolean";
     case "context-handoff":
       return (
         typeof v.hasSelection === "boolean" &&
