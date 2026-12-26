@@ -94,6 +94,8 @@ describe("kept-text", function () {
     });
     const documents = () => harness.events.filter(isDocumentEvent).length;
     const before = documents();
+    // Neither does the page's word on whether it can store release the lock.
+    panel.simulateInbound({ protocol: PROTOCOL_VERSION, type: "can-store", value: false });
     panel.simulateInbound(keptText("three", ["# kept\n"]));
     assert.strictEqual((await answerTo(harness, "three")).message.ok, true);
     assert.deepStrictEqual(opened, ["# kept\n"]);
