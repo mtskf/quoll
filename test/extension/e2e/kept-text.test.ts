@@ -133,6 +133,7 @@ describe("kept-text", function () {
         await pollUntil(() => applies === 1, "the page's Edit");
         const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
         assert.ok(tab);
+        harness.clearEvents(); // from here on only this page's copy can be taken
         await vscode.window.tabGroups.close(tab);
         if (first === "rescue") {
           gate.resolve(false);
@@ -140,6 +141,7 @@ describe("kept-text", function () {
           await pollUntil(handedOver, "the page's copy to be taken");
         } else {
           await pollUntil(handedOver, "the page's copy to be taken");
+          assert.strictEqual(untitledTextTabs().length, 1, "the page's copy has a tab");
           gate.resolve(false);
         }
         await tick(1000);
