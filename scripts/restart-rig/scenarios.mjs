@@ -37,7 +37,8 @@ function desk(rig) {
   const dialog = () => rig.page.locator(".monaco-dialog-box").count();
   const textInFront = () => rig.page.locator(".part.editor .monaco-editor").first().isVisible();
 
-  /** Every Quoll page in the window. `old` pages were there when the host died. */
+  /** Every Quoll page in the window. `old` pages were there when the host died, `hung`
+   *  ones when it hung. */
   async function quollPages() {
     const pages = [];
     for (const frame of rig.page.frames()) {
@@ -47,6 +48,7 @@ function desk(rig) {
           return content && globalThis.__quollRig
             ? {
                 old: globalThis.__quollRig.old,
+                hung: globalThis.__quollRig.hung,
                 text: [...content.querySelectorAll(".cm-line")]
                   .map((l) => l.textContent)
                   .join("\n"),
@@ -158,8 +160,16 @@ function desk(rig) {
     }
     return pid;
   }
+  async function markPages(mark) {
+    for (const { frame } of await quollPages()) {
+      await frame.evaluate((name) => {
+        globalThis.__quollRig[name] = true;
+      }, mark);
+    }
+  }
   /** Run `meanwhile` while the living host hangs. */
   async function hangHost(meanwhile) {
+    await markPages("hung");
     const pid = hostPid();
     process.kill(pid, "SIGSTOP");
     try {
@@ -175,12 +185,7 @@ function desk(rig) {
   let stoppedAt = 0;
   async function stopHost(how = stop) {
     writeFileSync(holdHost, "");
-    const pages = await quollPages();
-    for (const { frame } of pages) {
-      await frame.evaluate(() => {
-        globalThis.__quollRig.old = true;
-      });
-    }
+    await markPages("old");
     const pid = hostPid();
     if (how === "crash") {
       process.kill(pid, "SIGKILL");
@@ -762,9 +767,15 @@ export const scenarios = {
       d.check("both pages pause, also the hidden one", pause, await paused());
       await d.type("REFUSED");
     });
-    const goOn = async () => (await d.quollPages()).length === 2 && (await paused()) === 0;
+    // The same two pages, one of them still hidden, in one look: a page that is gone, or
+    // was replaced, has not gone on.
+    const goOn = async () => {
+      const pages = (await d.quollPages()).filter((page) => page.hung);
+      const hidden = pages.filter((page) => !page.visible);
+      return pages.length === 2 && hidden.length === 1 && !pages.some(d.isPaused);
+    };
     const both = d.poll("the pages to go on", goOn, 10_000);
-    d.check("both go on once the host does", await both.catch(() => false), await paused());
+    d.check("both go on once the host does", await both.catch(() => false), await d.view());
     await d.keys("AGAIN");
     await d.save();
     const text = d.disk("a.md");
