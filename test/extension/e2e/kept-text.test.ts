@@ -8,6 +8,8 @@ import {
   getHarness,
   isDocumentEvent,
   openTempQuoll,
+  pollUntil,
+  tick,
   untitledTextTabs,
 } from "./harness";
 import type { RecordedEventShape, TestHarnessShape, WebviewToHostShape } from "./types";
@@ -100,6 +102,56 @@ describe("kept-text", function () {
     gate.resolve(false);
     await harness.waitForEvent((e) => isDocumentEvent(e) && e.message.settledEditId === 1, 8000);
   });
+
+  // The page itself edits here: only then does it keep the text that the host's own
+  // rescue opens too. Format Document is an edit that needs no focus.
+  for (const first of ["rescue", "page"] as const) {
+    it(`a write refused after the close gives one tab, the ${first} first`, async () => {
+      const harness = await getHarness();
+      const other = await openTempQuoll(harness, "# b\n", "kept-text-other", null);
+      const { panel, uri } = await openTempQuoll(
+        harness,
+        "* a\n* b\n",
+        "kept-text-twice",
+        other.panel
+      );
+      await harness.waitForEvent((e) => isDocumentEvent(e) && e.uri === uri.toString(), 8000);
+      const gate = deferred<boolean>();
+      let applies = 0;
+      harness.applyEditOverride = () => {
+        applies++;
+        return gate.promise;
+      };
+      harness.openUntitledOverride = null; // the real path
+      const handedOver = () =>
+        harness.events.some((e) => e.message.type === "kept-text-done" && e.message.ok === true);
+      try {
+        await panel.webviewPanel.webview.postMessage({
+          protocol: PROTOCOL_VERSION,
+          type: "format-document",
+        });
+        await pollUntil(() => applies === 1, "the page's Edit");
+        const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+        assert.ok(tab);
+        await vscode.window.tabGroups.close(tab);
+        if (first === "rescue") {
+          gate.resolve(false);
+          await pollUntil(() => untitledTextTabs().length === 1, "the rescued draft");
+          await pollUntil(handedOver, "the page's copy to be taken");
+        } else {
+          await pollUntil(handedOver, "the page's copy to be taken");
+          gate.resolve(false);
+        }
+        await tick(1000);
+        const uris = untitledTextTabs().map((t) => (t.input as vscode.TabInputText).uri.toString());
+        assert.strictEqual(uris.length, 1);
+        const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uris[0]);
+        assert.strictEqual(doc?.getText(), "- a\n- b\n");
+      } finally {
+        await discardUntitledTabs();
+      }
+    });
+  }
 
   it("tells every page that the host is there, a hidden one too", async () => {
     const harness = await getHarness();

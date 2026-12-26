@@ -1,12 +1,24 @@
 import { commands, TabInputText, type Uri, window, workspace } from "vscode";
+import { sameTextIgnoringEol } from "../../shared/text-equality.js";
 
 const TAB_TIMEOUT_MS = 2000;
 
-/** Open `content` as a new untitled Markdown document, in a tab behind whatever
- *  is in front. From then on VS Code backs it up and asks before it is lost.
- *  Rejects when no tab shows it. */
+/** Open `content` as an untitled Markdown document, in a tab behind whatever is in
+ *  front. From then on VS Code backs it up and asks before it is lost. Rejects
+ *  when no tab shows it.
+ *
+ *  The same text can arrive twice: from the host's rescue of a failed write and
+ *  from the page that kept it, or again after a failed try. An unsaved untitled
+ *  document that holds it already is enough. */
 export async function openUntitled(content: string): Promise<void> {
-  const { uri } = await workspace.openTextDocument({ language: "markdown", content });
+  const known = workspace.textDocuments.find(
+    // Not dirty: it was just discarded, and its text goes with it.
+    (doc) => doc.isUntitled && doc.isDirty && sameTextIgnoringEol(doc.getText(), content)
+  );
+  const { uri } = known ?? (await workspace.openTextDocument({ language: "markdown", content }));
+  if (hasTab(uri)) {
+    return;
+  }
   // `background` is missing in the public typings: a deliberate exception to our
   // rule for stable APIs, kept in this one call. Bringing the old tab back after
   // a normal open loses keys typed meanwhile. VS Code's own Git extension uses
@@ -19,15 +31,16 @@ export async function openUntitled(content: string): Promise<void> {
   await tabShown(uri);
 }
 
+const hasTab = (uri: Uri): boolean =>
+  window.tabGroups.all.some((group) =>
+    group.tabs.some(
+      ({ input }) => input instanceof TabInputText && input.uri.toString() === uri.toString()
+    )
+  );
+
 /** The command returns nothing and can end without a tab, so the tab decides. */
 function tabShown(uri: Uri): Promise<void> {
-  const shown = () =>
-    window.tabGroups.all.some((group) =>
-      group.tabs.some(
-        ({ input }) => input instanceof TabInputText && input.uri.toString() === uri.toString()
-      )
-    );
-  if (shown()) {
+  if (hasTab(uri)) {
     return Promise.resolve();
   }
   return new Promise((resolve, reject) => {
@@ -41,7 +54,7 @@ function tabShown(uri: Uri): Promise<void> {
       TAB_TIMEOUT_MS
     );
     const subscription = window.tabGroups.onDidChangeTabs(() => {
-      if (shown()) {
+      if (hasTab(uri)) {
         finish(resolve);
       }
     });

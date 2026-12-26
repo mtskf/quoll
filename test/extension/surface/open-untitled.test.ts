@@ -13,7 +13,10 @@ describe("openUntitled", () => {
   let command: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     vi.useFakeTimers();
-    Object.assign(workspace, { openTextDocument: vi.fn(async () => ({ uri })) });
+    Object.assign(workspace, {
+      openTextDocument: vi.fn(async () => ({ uri })),
+      textDocuments: [],
+    });
     command = vi.spyOn(commands, "executeCommand").mockResolvedValue(undefined);
   });
   afterEach(() => {
@@ -48,6 +51,44 @@ describe("openUntitled", () => {
   it("does not wait when the tab came before the command ended", async () => {
     showTab();
     await openUntitled("a");
+  });
+
+  describe("a text that an unsaved untitled document already holds", () => {
+    const known = (over: object = {}) => ({
+      uri,
+      isUntitled: true,
+      isDirty: true,
+      getText: () => "a\r\nb",
+      ...over,
+    });
+    const open = (...documents: object[]) => Object.assign(workspace, { textDocuments: documents });
+
+    it("opens nothing when that document has a tab", async () => {
+      open(known());
+      showTab();
+      await openUntitled("a\nb");
+      expect(workspace.openTextDocument).not.toHaveBeenCalled();
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it("shows that document when it has no tab", async () => {
+      open(known());
+      command.mockImplementation(async () => showTab());
+      await openUntitled("a\nb");
+      expect(workspace.openTextDocument).not.toHaveBeenCalled();
+      expect(command).toHaveBeenCalledWith("vscode.open", uri, expect.anything());
+    });
+
+    it.each([
+      ["another text", { getText: () => "a\nb " }],
+      ["a file", { isUntitled: false }],
+      ["a document that was just discarded", { isDirty: false }],
+    ])("does not count %s", async (_what, over) => {
+      open(known(over));
+      showTab();
+      await openUntitled("a\nb");
+      expect(workspace.openTextDocument).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("fails when no tab shows within two seconds", async () => {
