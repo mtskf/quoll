@@ -1304,7 +1304,8 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
           // Restore ONLY the main range, clamped to new doc bounds.
           // Multi-cursor users mid-accept-race are vanishingly rare in a
           // markdown editor — KISS over collapse-prevention. Without
-          // this, CM's default change-mapping lands mid-doc cursors at 0.
+          // this, CM's default change-mapping moves a cursor inside the
+          // replaced span to the start of that span.
           ...(prevMain !== undefined
             ? {
                 selection: {
