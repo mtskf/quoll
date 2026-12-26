@@ -225,6 +225,22 @@ describe("a failed write", () => {
     expect(entries()).toEqual([]);
   });
 
+  it("leaves a note after the older entry was removed, without sessionStorage too", async () => {
+    vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    const a = page();
+    a.type("one");
+    await seconds(3);
+    a.type();
+    await seconds(1);
+    expect(keptKeys(local)).toEqual([]);
+    refuse("text");
+    a.type("two");
+    await seconds(3);
+    expect(entries()).toMatchObject([{ texts: [] }]);
+  });
+
   it("counts too much text as a failed write", async () => {
     const a = page();
     a.type("a".repeat(MAX_KEPT_LENGTH), "b");

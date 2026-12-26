@@ -68,16 +68,19 @@ function attempt<T>(what: string, run: () => T): T | undefined {
   }
 }
 
+const LOCAL = (): Storage => window.localStorage;
+const SESSION = (): Storage => window.sessionStorage;
 /** The loss note lies in `sessionStorage` when `localStorage` refused it too. */
-const STORAGES = [() => window.localStorage, () => window.sessionStorage];
+const STORAGES = [LOCAL, SESSION];
 
-const removeEntry = (key: string): boolean =>
-  STORAGES.map((storage) =>
+/** Returns the storages that let it be removed; one may be out of reach. */
+const removeEntry = (key: string): Array<() => Storage> =>
+  STORAGES.filter((storage) =>
     attempt("remove kept text", () => {
       storage().removeItem(key);
       return true;
     })
-  ).every(Boolean);
+  );
 
 function entryKeys(): string[] {
   return STORAGES.flatMap(
@@ -162,12 +165,12 @@ export function createTextKeeper(opts: TextKeeperOptions): TextKeeper {
   // What this page's entry holds. From memory, never read back from the storage:
   // a storage that fails would make an older text look absent, and the loss note
   // would take its place.
-  let stored: Stored | null = null;
+  let stored: (Stored & { storage: () => Storage }) | null = null;
   const store = (storage: () => Storage, kept: Stored): boolean =>
     attempt("store unconfirmed text", () => {
       const entry: KeptEntry = { place, name, ...kept };
       storage().setItem(ownKey, JSON.stringify(entry));
-      stored = kept;
+      stored = { ...kept, storage };
       return true;
     }) ?? false;
 
@@ -177,22 +180,22 @@ export function createTextKeeper(opts: TextKeeperOptions): TextKeeper {
       return;
     }
     const fits = texts.reduce((length, text) => length + text.length, 0) <= MAX_KEPT_LENGTH;
-    const ok = fits && store(() => window.localStorage, { texts, complete: atEnd });
+    const ok = fits && store(LOCAL, { texts, complete: atEnd });
     setCanStore(ok);
     if (ok || stored !== null) {
       return;
     }
     // `sessionStorage` only at the end: written earlier, the note could stand
     // beside a text stored later, and be delivered in its place.
-    if (!store(() => window.localStorage, LOSS_NOTE) && atEnd) {
-      store(() => window.sessionStorage, LOSS_NOTE);
+    if (!store(LOCAL, LOSS_NOTE) && atEnd) {
+      store(SESSION, LOSS_NOTE);
     }
   };
 
   const unconfirmed = (): string[] =>
     [...new Set(opts.unconfirmedTexts())].filter((text) => text !== "");
   const forget = (): void => {
-    if (stored !== null && removeEntry(ownKey)) {
+    if (stored !== null && removeEntry(ownKey).includes(stored.storage)) {
       stored = null;
     }
   };
