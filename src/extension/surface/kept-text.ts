@@ -50,22 +50,25 @@ export async function openKeptText(kept: KeptText, deps: OpenKeptTextDeps): Prom
     deps.showWarning(`Text typed in ${name} could not be kept.`);
     return true;
   }
-  let opened = 0;
-  for (const text of kept.texts) {
-    try {
-      await deps.openUntitled(text);
-      opened++;
-    } catch (err) {
-      // Never the text: VS Code stores this log.
-      console.error("[quoll] could not open kept text", err, { length: text.length });
-    }
-  }
-  if (opened < kept.texts.length) {
+  // All at once: VS Code may never answer for one text, and the others must not wait.
+  const opened = await Promise.all(
+    kept.texts.map(async (text) => {
+      try {
+        await deps.openUntitled(text);
+        return true;
+      } catch (err) {
+        // Never the text: VS Code stores this log.
+        console.error("[quoll] could not open kept text", err, { length: text.length });
+        return false;
+      }
+    })
+  );
+  if (opened.includes(false)) {
     deps.showError(draftNotOpenedMessage(name));
     return false;
   }
   const where =
-    opened === 1
+    kept.texts.length === 1
       ? "It is in an untitled tab, named after its first line."
       : "They are in untitled tabs, named after their first lines.";
   const missing = kept.complete ? "" : ` The last typing in ${name} may be missing.`;

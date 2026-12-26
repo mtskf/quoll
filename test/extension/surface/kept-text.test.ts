@@ -94,6 +94,41 @@ describe("openKeptText", () => {
     log.mockRestore();
   });
 
+  it("opens a text while the one before it is still being opened, then tells once", async () => {
+    const ended: string[] = [];
+    let release = (): void => {};
+    const deps = setup(async (content) => {
+      if (content === "a") {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      ended.push(content);
+    });
+    const done = openKeptText({ ...kept, texts: ["a", "b"] }, deps);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(deps.openUntitled.mock.calls).toEqual([["a"], ["b"]]);
+    expect(ended).toEqual(["b"]);
+    expect(deps.showWarning).not.toHaveBeenCalled();
+    release();
+    expect(await done).toBe(true);
+    expect(deps.showWarning).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the other texts when one throws at once, but does not confirm", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const deps = setup((content) => {
+      if (content === "a") {
+        throw new Error("no editor");
+      }
+      return Promise.resolve();
+    });
+    expect(await openKeptText({ ...kept, texts: ["a", "b"] }, deps)).toBe(false);
+    expect(deps.openUntitled.mock.calls).toEqual([["a"], ["b"]]);
+    expect(deps.showError).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
   it("turns link brackets and line breaks of the name into spaces", async () => {
     const deps = setup();
     await openKeptText({ name: "[a](command:b)\r\n\u2028c.md", texts: [], complete: true }, deps);
