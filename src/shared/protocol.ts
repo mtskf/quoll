@@ -457,7 +457,8 @@ export function buildSwitchAbortedMessage(): SwitchAbortedMessage {
 }
 
 /** Host → webview, to every page each few seconds: the host is there. The page
- *  answers by looking for text that a dead page left (`kept-text`). */
+ *  answers by looking for text that a dead page left (`kept-text`), and pauses when
+ *  no message comes for a while (host-pulse.ts). */
 export type AliveMessage = Envelope & { type: "alive" };
 
 export function buildAliveMessage(): AliveMessage {
