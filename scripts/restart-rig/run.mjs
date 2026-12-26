@@ -71,7 +71,8 @@ function freePort() {
 /** The pid of the app that has keyboard focus. */
 function frontPid() {
   const run = (...args) => spawnSync("lsappinfo", args, { encoding: "utf8" }).stdout;
-  return Number(/(\d+)\s*$/.exec(run("info", "-only", "pid", run("front").trim()).trim())?.[1]);
+  const info = run("info", "-only", "pid", run("front").trim());
+  return Number(/\bpid"?\s*=\s*(\d+)/.exec(info)?.[1]); // `"pid"=1` or `pid = 1 !signalled`
 }
 
 /** Wait for a truthy value. Running out of time is the rig's failure, not Quoll's. */
@@ -110,7 +111,7 @@ async function runScenario(name, { settings, run }, { app, version, stop }) {
   mkdirSync(workspace);
   installExtensions(join(scratch, "e"));
   for (const file of ["a", "b"]) {
-    writeFileSync(join(workspace, `${file}.md`), `# ${file}\n\nbody text\n`);
+    writeFileSync(join(workspace, `${file}.md`), `# ${file}\n\ntext of ${file}\n`);
   }
   writeFileSync(join(userData, "User/settings.json"), JSON.stringify({ ...SETTINGS, ...settings }));
 
@@ -258,6 +259,9 @@ async function main() {
       `Unknown: ${unknown.join(", ") || `--stop=${values.stop}`}. ` +
         `Scenarios: ${Object.keys(scenarios).join(", ")}`
     );
+  }
+  if (!frontPid()) {
+    throw new Error("cannot tell which app has keyboard focus, so nothing would guard it");
   }
   const app = resolve(values.app);
   const manifest = join(app, "Contents/Resources/app/package.json");

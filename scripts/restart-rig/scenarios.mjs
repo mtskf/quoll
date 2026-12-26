@@ -55,9 +55,8 @@ function desk(rig) {
     const page = await pageInFront();
     return page && !page.old ? page : null;
   };
-  /** A living page shows this file. Without the caret on it, a heading hides its "#". */
-  const shows = async (file) =>
-    (await livePage())?.text.replace(/^# /, "").startsWith(`${file[0]}\n`);
+  /** A living page shows this file. */
+  const shows = async (file) => (await livePage())?.text.includes(`text of ${file[0]}`);
 
   async function command(name) {
     await rig.page.keyboard.press("F1");
@@ -143,30 +142,26 @@ function desk(rig) {
     await poll("the next extension host", () => hosts().length > before);
     await sleep(3000);
   }
-  /** Type what no host will ever see. The page may already be replaced when we look. */
+  /** Type what no host will ever see, into the page of the dead host. */
   async function typeLate() {
     await rig.page.keyboard.type("LATE ");
     const front = await pageInFront();
-    if (front?.old && !front.text.includes("LATE")) {
+    if (!front?.old || !front.text.includes("LATE")) {
       throw new Error("the page of the dead host did not take the late text");
     }
+    rig.log("typed LATE");
   }
-  /** Unsaved changes that the old host knew, then text that no host ever saw. */
-  async function dirtyDeadTab() {
-    await openInQuoll("a.md");
-    await type("KNOWN ");
-    await killHost();
-    await type("");
-    await typeLate();
+  /** What is open, for a failed check. */
+  async function view() {
+    const front = await pageInFront();
+    const page = front ? `the page of the ${front.old ? "dead" : "living"} host` : "no Quoll page";
+    const text = front?.text.slice(0, 40).split("\n").join(" ") ?? "";
+    return `${(await tabs()).join(", ")}; in front: ${page}, "${text}"`;
   }
-  /** Quoll reopened the tab: a page of a living host is in front. */
-  async function checkReopened(timeout = 15_000) {
-    const page = await poll("a page", livePage, timeout).catch(() => null);
-    const front = page ?? (await pageInFront());
-    const seen = `${(await tabs()).join(", ")}; in front: ${
-      front ? `the page of the ${front.old ? "dead" : "living"} host` : "no Quoll page"
-    }`;
-    return rig.check("the dead tab is reopened", page !== null, seen);
+  /** Quoll reopened the file: a page of a living host shows it in front. */
+  async function checkReopened(file, timeout = 15_000) {
+    const reopened = await poll("a page", () => shows(file), timeout).catch(() => false);
+    return rig.check(`the dead tab of ${file} is reopened`, reopened, await view());
   }
   /** One untitled tab brings `text`, and one message says so. Leaves that tab in front. */
   async function checkHandedOver(text, timeout) {
@@ -213,7 +208,7 @@ function desk(rig) {
     stopHost,
     killHost,
     typeLate,
-    dirtyDeadTab,
+    view,
     checkReopened,
     checkHandedOver,
     openedWith,
@@ -232,15 +227,42 @@ function desk(rig) {
 const scenario = (run, settings) => ({ settings, run: (rig) => run(desk(rig)) });
 
 /** Unsaved changes hold a dead tab back until `makeClean`; then it is reopened. */
-const dirty = (makeClean, settings) =>
+const dirty = (makeClean, { keepsChanges = true, settings } = {}) =>
   scenario(async (d) => {
-    await d.dirtyDeadTab();
+    const checkHeldBack = async () => {
+      if (d.disk("a.md").includes("KNOWN")) {
+        throw new Error("a.md was saved before the scenario got that far");
+      }
+      const held = (await d.tabs()).join() === "a.md*" && (await d.pageInFront())?.old;
+      return d.check("the unsaved tab stays as it is", held, await d.view());
+    };
+    await d.openInQuoll("a.md");
+    await d.type("KNOWN ");
+    d.log("typed KNOWN");
+    if (!(await d.tabs()).includes("a.md*")) {
+      throw new Error("a.md has no unsaved changes to begin with");
+    }
+    await d.killHost();
     d.check("no save prompt appears", (await d.dialog()) === 0);
+    if (!(await checkHeldBack())) {
+      return;
+    }
+    await d.type("");
+    await d.typeLate();
+    if (!(await checkHeldBack())) {
+      return;
+    }
     await makeClean(d);
     await d.poll("a.md to be saved or reverted", async () => !(await d.tabs()).includes("a.md*"));
-    if (await d.checkReopened()) {
+    if (await d.checkReopened("a.md")) {
       await d.checkHandedOver("LATE", 3000);
+      const files = (await d.tabs()).filter((tab) => !tab.startsWith("Untitled-"));
+      d.check("a.md is open once, without changes", files.join() === "a.md", files);
     }
+    const text = d.disk("a.md");
+    const known = keepsChanges ? "holds" : "does not hold";
+    d.check(`the file ${known} the known text`, text.includes("KNOWN") === keepsChanges, text);
+    d.check("the file does not hold the late text", !text.includes("LATE"), text);
   }, settings);
 
 /** `localStorage` refuses the late text, or everything, while the page of a dead host closes. */
@@ -255,15 +277,21 @@ const lateWriteRefused = (what) =>
     await d.stopHost();
     await d.typeLate();
     // Reopened by Quoll, or closed by hand: either way the next page brings the news.
-    if (!(await d.poll("a page", d.livePage, 10_000).catch(() => null))) {
+    if (!(await d.poll("a page", () => d.shows("a.md"), 10_000).catch(() => false))) {
       await d.closeTab();
       await d.openInQuoll("b.md");
     }
     const news = async () =>
       (await d.toasts()).filter((t) => t.includes("Text typed in a.md could not be kept."));
     await d.poll("the message", async () => (await news()).length > 0, 10_000).catch(() => {});
-    d.check("one message reports the loss", (await news()).length === 1, await d.toasts());
     const next = await d.poll("a live page", d.livePage);
+    const refused = await next.frame.evaluate(() => sessionStorage.getItem("rig.refused"));
+    d.log("refused write:", refused);
+    // The other way round it is Quoll's failure: it never tried to keep the text.
+    if ((await news()).length > 0 && !refused) {
+      throw new Error("a loss is reported, but no write of the late text was refused");
+    }
+    d.check("one message reports the loss", (await news()).length === 1, await d.toasts());
     const left = await next.frame.evaluate(() =>
       [localStorage, sessionStorage].flatMap((store) =>
         Object.keys(store).filter((key) => key.startsWith("quoll.kept."))
@@ -303,7 +331,7 @@ export const scenarios = {
     await d.openInQuoll("a.md");
     await d.type("");
     await d.killHost();
-    if (!(await d.checkReopened())) {
+    if (!(await d.checkReopened("a.md"))) {
       return;
     }
     await d.sleep(1200);
@@ -323,10 +351,10 @@ export const scenarios = {
     await d.type("");
     await d.stopHost();
     await d.typeLate();
-    for (const end = Date.now() + 15_000; Date.now() < end && !(await d.livePage()); ) {
+    for (const end = Date.now() + 15_000; Date.now() < end && !(await d.shows("a.md")); ) {
       await d.page.keyboard.type("q");
     }
-    if (!(await d.checkReopened(1000))) {
+    if (!(await d.checkReopened("a.md", 1000))) {
       return;
     }
     await d
@@ -335,17 +363,20 @@ export const scenarios = {
     // Keys pressed while the tab is being replaced are lost, which is a known limit.
     await d.sleep(1200);
     await d.keys("AGAIN");
-    const text = (await d.livePage())?.text;
-    d.check("the focus stays in Quoll", text?.includes("AGAIN"), await d.tabs());
+    const focused = (await d.shows("a.md")) && (await d.livePage())?.text.includes("AGAIN");
+    d.check("the focus stays in a.md", focused, await d.view());
     await d.checkHandedOver("LATE", 1);
+    const files = (await d.tabs()).filter((tab) => !tab.startsWith("Untitled-"));
+    d.check("both files are open once", files.sort().join() === "a.md*,b.md", files);
+    await d.showTab("b.md");
+    await d.checkReopened("b.md");
   }),
 
   dirtySave: dirty((d) => d.save()),
   dirtyAutoSave: dirty(() => {}, {
-    "files.autoSave": "afterDelay",
-    "files.autoSaveDelay": 12_000,
+    settings: { "files.autoSave": "afterDelay", "files.autoSaveDelay": 12_000 },
   }),
-  dirtyRevert: dirty((d) => d.command("File: Revert File")),
+  dirtyRevert: dirty((d) => d.command("File: Revert File"), { keepsChanges: false }),
 
   lateTextRefused: lateWriteRefused("text"),
   lateStoreRefused: lateWriteRefused("all"),
@@ -359,12 +390,12 @@ export const scenarios = {
   dontSave: scenario(async (d) => {
     await d.openInQuoll("a.md");
     await d.type("GONE ");
+    const openedWith = d.openedWith();
     await d.closeTab();
     await d.pressInDialog(/Don.t Save/);
-    await d.sleep(1200);
+    await checkQuiet(d, { tabs: [], openedWith });
     await d.openInQuoll("a.md");
     const { text } = await d.pageInFront();
     d.check("the discarded text is not back", !text.includes("GONE"), text);
-    await checkQuiet(d, { tabs: ["a.md"], openedWith: d.openedWith() });
   }),
 };

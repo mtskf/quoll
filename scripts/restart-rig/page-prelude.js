@@ -12,6 +12,10 @@
   Storage.prototype.setItem = function (key, value) {
     const refused = rig.refuse === "all" || (rig.refuse === "text" && value.includes("LATE"));
     if (this === localStorage && refused) {
+      if (rig.old && value.includes("LATE")) {
+        // For the scenario, which can only ask the next page: this one is closing.
+        setItem.call(sessionStorage, "rig.refused", key);
+      }
       throw new DOMException("refused by the restart rig", "QuotaExceededError");
     }
     return setItem.call(this, key, value);
