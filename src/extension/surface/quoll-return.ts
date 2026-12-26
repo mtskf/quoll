@@ -38,7 +38,7 @@ import {
   window,
   workspace,
 } from "vscode";
-import { revealWith } from "./open-with.js";
+import { openWithOptions } from "./open-with.js";
 
 /** The running return of each file, by `Uri.toString()`. */
 const returning = new Map<string, AbortController>();
@@ -153,7 +153,8 @@ export interface ReturnDeps {
 const REAL_RETURN_DEPS: ReturnDeps = {
   mainThreadRoundTrip: () => commands.executeCommand("vscode.getEditorLayout"),
   openDoc: (uri) => workspace.openTextDocument(uri),
-  revealQuoll: revealWith,
+  revealQuoll: (uri, quollViewType, viewColumn, preserveFocus) =>
+    openWithOptions(uri, quollViewType, { viewColumn, preserveFocus }),
   // No `preserveFocus`: the tab is normally behind the Quoll tab by now. If the
   // second click of a double click has just activated it again, the focus belongs
   // in the editor.
