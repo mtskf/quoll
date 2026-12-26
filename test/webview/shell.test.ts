@@ -3343,6 +3343,8 @@ describe("shell — text that no host confirmed", () => {
 
 describe("shell — the focus of a page that is replaced", () => {
   const seed = () => deliver(buildDocument({ docVersion: 1, content: "abc" }));
+  const noViewState = () =>
+    deliver({ protocol: PROTOCOL_VERSION, type: "view-state-restore", state: null });
   const editorHasFocus = () => document.activeElement === mountedView().contentDOM;
   const note = () => session.getItem("quoll.focus");
   const endPage = (hasFocus: boolean) => {
@@ -3363,7 +3365,7 @@ describe("shell — the focus of a page that is replaced", () => {
   });
 
   it.each([
-    ["with its note, once the document is there", "notes/a.md", true, true, null],
+    ["with its note", "notes/a.md", true, true, null],
     ["not without `takeFocus`, but uses the note up", "notes/a.md", false, false, null],
     ["not with the note of another file", "b.md", true, false, "b.md"],
     ["not without a note", null, true, false, null],
@@ -3372,10 +3374,23 @@ describe("shell — the focus of a page that is replaced", () => {
       session.setItem("quoll.focus", left);
     }
     await mount({ takeFocus });
-    expect(editorHasFocus()).toBe(false);
     seed();
+    noViewState();
     expect(editorHasFocus()).toBe(takes);
     expect(note()).toBe(remains);
+  });
+
+  // A key that comes before the stored caret would go to the top of the file.
+  it.each([
+    ["the document first", [seed, noViewState]],
+    ["the view state first", [noViewState, seed]],
+  ])("takes it with the document and the view state: %s", async (_label, [first, second]) => {
+    session.setItem("quoll.focus", "notes/a.md");
+    await mount({ takeFocus: true });
+    first();
+    expect(editorHasFocus()).toBe(false);
+    second();
+    expect(editorHasFocus()).toBe(true);
   });
 
   it("a storage that throws costs the focus only", async () => {
@@ -3385,6 +3400,7 @@ describe("shell — the focus of a page that is replaced", () => {
     });
     await mount({ takeFocus: true });
     seed();
+    noViewState();
     expect(viewText()).toBe("abc");
     expect(editorHasFocus()).toBe(false);
   });

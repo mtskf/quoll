@@ -122,6 +122,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   let keeper: TextKeeper | null = null;
   const mountStart = QUOLL_PERF ? perfNow() : 0;
   let mountReported = false;
+  let viewStateReceived = false;
   let sessionReported = false;
   let shellDisposed = false;
 
@@ -423,6 +424,14 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   // assigned before the first message can arrive (subscribe is wired
   // synchronously after the editor mounts).
 
+  // Not before both the first Document and the stored caret: a key in between would go
+  // to the top of the file, and the caret would then not be restored.
+  function takeOverFocus(): void {
+    if (state.ready && viewStateReceived && takeFocusNote(name) && takeFocus) {
+      editor?.focus();
+    }
+  }
+
   // Single source of truth for the <html> theme classes. Both HC kinds
   // (`hc-dark` / `hc-light`) collapse to ONE `.hc-theme` class — the CSS escape
   // hatch neutralises the palette to host `--vscode-*` tokens, which already
@@ -647,9 +656,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
         editor.noteDocumentApplied();
         if (isFirst) {
           keeper?.take(true);
-          if (takeFocusNote(name) && takeFocus) {
-            editor.focus();
-          }
+          takeOverFocus();
         }
         return;
       }
@@ -671,6 +678,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
         // it until the first Document has been applied, so arriving before the
         // seed (reload under the host write lock) is fine.
         editor?.applyViewState(message.state);
+        viewStateReceived = true;
+        takeOverFocus();
         return;
       default: {
         // Exhaustiveness guard — when a new HostToWebview variant is added
