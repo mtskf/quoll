@@ -285,6 +285,7 @@ export function createPasteOperationCoordinator(options: {
         }
         release(id);
         clearMetadataSafely(view, id);
+        options.onFailure();
         return;
       }
       try {

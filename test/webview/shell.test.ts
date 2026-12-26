@@ -10,6 +10,7 @@ import {
 } from "../../src/extension/session/host-session-core.js";
 import * as fmtIndex from "../../src/markdown/format/index.js";
 import {
+  buildAliveMessage,
   type HostToWebview,
   MAX_CONTENT_LENGTH,
   PROTOCOL_VERSION,
@@ -1331,8 +1332,8 @@ describe("shell — own-lineage Documents never rewind un-acked bytes", () => {
   }
 
   async function start(seed: string) {
-    await mount();
     vi.useFakeTimers();
+    await mount();
     const host = realHost(seed);
     host.ready();
     host.pump();
@@ -1471,7 +1472,7 @@ describe("shell — own-lineage Documents never rewind un-acked bytes", () => {
 
     const copyButtons = (): HTMLButtonElement[] =>
       Array.from(
-        (container as HTMLElement).querySelectorAll<HTMLButtonElement>(".quoll-resync-notice-copy")
+        (container as HTMLElement).querySelectorAll<HTMLButtonElement>(".quoll-copy-draft")
       );
     const copyButton = (): HTMLButtonElement => {
       const [button] = copyButtons();
@@ -1514,7 +1515,7 @@ describe("shell — own-lineage Documents never rewind un-acked bytes", () => {
     it("copies exactly the replaced draft and then reads Copied", async () => {
       await startWithReplacedDraft();
       const notice = (container as HTMLElement).querySelector(".quoll-notice-discard");
-      expect(notice?.querySelectorAll(".quoll-resync-notice-copy").length).toBe(1);
+      expect(notice?.querySelectorAll(".quoll-copy-draft").length).toBe(1);
       const button = copyButton();
       expect(button.textContent).toBe("Copy draft");
       // The dismiss control stays the last thing in the notice.
@@ -1708,6 +1709,29 @@ describe("shell — own-lineage Documents never rewind un-acked bytes", () => {
       expect(host.disk()).toBe("sxyz");
       expect(viewText()).toBe("sxyz");
       expect(neverShrank()).toBe(true);
+      expect(noticeCount()).toBe(0);
+    });
+
+    it("a host that was silent until the page paused gets each Edit once, and no more after it", async () => {
+      const host = await start("s");
+      typeAtEnd("x");
+      vi.advanceTimersByTime(300); // E1 "sx", which the host does not read yet
+      typeAtEnd("y");
+      vi.advanceTimersByTime(15_000);
+      typeAtEnd("z");
+      expect(viewText()).toBe("sxy"); // paused
+      deliver(buildAliveMessage());
+      host.quiesce();
+      vi.advanceTimersByTime(300);
+      window.dispatchEvent(new Event("blur"));
+      host.quiesce();
+      expect(editMessages().map((m) => m.content)).toEqual(["sx", "sxy"]);
+      expect(host.disk()).toBe("sxy");
+      expect(viewText()).toBe("sxy");
+      typeAtEnd("z");
+      vi.advanceTimersByTime(300);
+      host.quiesce();
+      expect(host.disk()).toBe("sxyz");
       expect(noticeCount()).toBe(0);
     });
 
@@ -3403,5 +3427,140 @@ describe("shell — the focus of a page that is replaced", () => {
     noViewState();
     expect(viewText()).toBe("abc");
     expect(editorHasFocus()).toBe(false);
+  });
+});
+
+describe("shell — a host that falls silent", () => {
+  const banners = () =>
+    [...(container?.querySelectorAll(".quoll-banner") ?? [])].map((b) =>
+      b.textContent?.slice(0, 16)
+    );
+  const PAUSE = "Quoll lost its c";
+  const copyButton = () => container?.querySelector<HTMLButtonElement>(".quoll-banner button");
+  const pause = async (m: { advanceTimers(ms: number): Promise<void> }) => {
+    await m.advanceTimers(15_000);
+    expect(banners()).toContain(PAUSE);
+  };
+
+  beforeEach(() => vi.useFakeTimers());
+
+  it("pauses the page after 15 ticks; any message ends the pause", async () => {
+    const m = await mount();
+    deliver(buildDocument({ content: "abc" }));
+    const messages: HostToWebview[] = [
+      buildAliveMessage(),
+      { protocol: PROTOCOL_VERSION, type: "theme", themeKind: "dark" },
+      buildDocument({ content: "abc", docVersion: 0 }), // stale: dropped, but heard
+    ];
+    for (const message of messages) {
+      await m.advanceTimers(14_000);
+      expect(banners()).toEqual([]);
+      await m.advanceTimers(1000);
+      expect(banners()).toEqual([PAUSE]);
+      typeAtEnd("X");
+      expect(viewText()).toBe("abc");
+      deliver(message);
+      expect(banners()).toEqual([]);
+    }
+    typeAtEnd("X");
+    expect(viewText()).toBe("abcX");
+  });
+
+  it("stays unpaused as long as `alive` comes", async () => {
+    const m = await mount();
+    deliver(buildDocument({ content: "abc" }));
+    for (let i = 0; i < 12; i++) {
+      await m.advanceTimers(5000);
+      deliver(buildAliveMessage());
+      expect(banners()).toEqual([]);
+    }
+  });
+
+  it("copies the whole text that is shown, also what was typed last", async () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const m = await mount();
+      deliver(buildDocument({ content: "a\r\nb", eol: "\r\n" }));
+      await m.advanceTimers(14_900);
+      typeAtEnd("X");
+      await m.advanceTimers(100);
+      copyButton()?.click();
+      expect(writeText).toHaveBeenCalledWith("a\r\nbX");
+      await m.advanceTimers(0);
+      expect(copyButton()?.textContent).toBe("Copied");
+      // The Edit goes out meanwhile: the banner stays the same element.
+      const button = copyButton();
+      await m.advanceTimers(300);
+      expect(editMessages()).toHaveLength(1);
+      expect(copyButton()).toBe(button);
+    } finally {
+      if (clipboard) {
+        Object.defineProperty(navigator, "clipboard", clipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    }
+  });
+
+  it("without any message from the start there is no draft to copy", async () => {
+    const m = await mount();
+    await pause(m);
+    expect(copyButton()).toBeNull();
+    deliver(buildDocument({ content: "abc" }));
+    expect(banners()).toEqual([]);
+    expect(viewText()).toBe("abc");
+  });
+
+  it("the storage banner and a failed send stand beside it, and outlive it", async () => {
+    const m = await mount();
+    deliver(buildDocument({ content: "abc" }));
+    local.refuses = () => true;
+    postMessage.mockImplementation((message: unknown) => {
+      if ((message as { type?: string }).type === "edit") {
+        throw new Error("transport failed");
+      }
+    });
+    await m.advanceTimers(13_000);
+    typeAtEnd("X");
+    await m.advanceTimers(2000);
+    expect(banners()).toEqual([PAUSE, "Cannot send edit"]);
+    await m.advanceTimers(1000);
+    expect(banners()).toEqual([PAUSE, "Quoll cannot kee", "Cannot send edit"]);
+    local.refuses = () => false;
+    await m.advanceTimers(3000);
+    expect(banners()).toEqual([PAUSE, "Cannot send edit"]);
+    deliver(buildAliveMessage());
+    expect(banners()).toEqual(["Cannot send edit"]);
+  });
+
+  it("keeps the text of a paused page at pagehide", async () => {
+    const m = await mount();
+    deliver(buildDocument({ content: "abc" }));
+    await m.advanceTimers(14_900);
+    typeAtEnd("X");
+    await m.advanceTimers(100);
+    window.dispatchEvent(new Event("pagehide"));
+    const [entry] = [...local.items].filter(([key]) => key.startsWith("quoll.kept."));
+    expect(JSON.parse(entry?.[1] ?? "null")).toMatchObject({ texts: ["abcX"], complete: true });
+  });
+
+  it("a paste that was waiting for its image is said to be incomplete, not dropped in silence", async () => {
+    const m = await mount();
+    deliver(buildDocument({ content: "abc" }));
+    firePasteAt(mountedView().contentDOM, { text: "caption", files: IMAGE_FILE });
+    await m.advanceTimers(31_000);
+    expect(banners()).toEqual([PAUSE]);
+    expect(viewText()).toBe("abc");
+    expect(noticeCount(".quoll-notice-paste-failed")).toBe(1);
+  });
+
+  it("a page that failed to start has no clock", async () => {
+    postMessage.mockImplementation(() => {
+      throw new Error("no host");
+    });
+    await expect(mount()).rejects.toThrow("no host");
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

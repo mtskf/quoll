@@ -57,6 +57,7 @@ import {
   runFormatDocument,
 } from "./cm/format/format-document-command.js";
 import { frontmatterBlockField, frontmatterRevealKeymap } from "./cm/frontmatter/index.js";
+import { hostLock, setHostLock } from "./cm/host-lock.js";
 import { hostDocumentReseed } from "./cm/host-reseed.js";
 import { imageBlockField, quollResourceBaseUri } from "./cm/image/index.js";
 import { runFormatCommand as runInlineFormat } from "./cm/inline/inline-formatting-commands.js";
@@ -228,7 +229,7 @@ export type EditorHandle = {
    *  Single-flight-safe (delegates to edit-sync's flush → trySend). */
   flushPending(): void;
   /** Switch to the text editor once every edit has settled on the host; a no-op
-   *  while a switch is already in flight. Never rejects. */
+   *  while a switch is already in flight or the host is lost. Never rejects. */
   requestSwitch(): Promise<void>;
   /** Release a posted switch that the host could not complete. */
   abortSwitch(): void;
@@ -237,6 +238,8 @@ export type EditorHandle = {
   dispose(): void;
   /** Take the keyboard focus. */
   focus(): void;
+  /** The whole text the view shows, with the document's line endings. */
+  currentText(): string;
   /** Every text the host may lack; see `EditSync.unsavedTexts`. */
   unsavedTexts(): string[];
   /** Host replied to an image-write request. On success (relativePath non-null)
@@ -587,7 +590,8 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
   }
 
   async function requestSwitch(): Promise<void> {
-    if (switchInFlight || disposed) {
+    // A lost host switches nothing, and the pause banner already says why.
+    if (switchInFlight || disposed || opts.getState().hostLost) {
       return;
     }
     switchInFlight = true;
@@ -692,7 +696,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     dispatchTransactions(trs, v) {
       // History dispatches with filter:false, so guard the batch at the view boundary.
       if (
-        v.state.field(switchLock) &&
+        (v.state.field(switchLock) || v.state.field(hostLock)) &&
         trs.some((tr) => tr.docChanged && !tr.annotation(hostDocumentReseed))
       ) {
         return;
@@ -1084,6 +1088,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // built-in text editor and re-applies the caret. Present in read-only
         // mode too (navigation).
         switchLock,
+        hostLock,
         quollSwitchEditor(requestSwitch),
         // Floating-toolbar scroll-hide: one shared scroll-direction observer on
         // view.scrollDOM stamps `.quoll-chrome-hidden` on the .quoll-editor host
@@ -1667,6 +1672,10 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
     requestSwitch,
     abortSwitch,
     onReducerCommit(editInFlight) {
+      const { hostLost } = opts.getState();
+      if (view.state.field(hostLock) !== hostLost) {
+        view.dispatch({ effects: setHostLock.of(hostLost) });
+      }
       sync.onReducerCommit(editInFlight);
     },
     flushPending() {
@@ -1675,6 +1684,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       viewState.flush();
     },
     focus: () => view.focus(),
+    currentText: serializeForHost,
     unsavedTexts: () => sync.unsavedTexts(),
     dispose() {
       disposed = true;
