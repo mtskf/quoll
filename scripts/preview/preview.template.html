@@ -129,6 +129,10 @@
                 },
                 "*"
               );
+              // As the real host does. Without it the page would pause after 15 seconds.
+              setInterval(function () {
+                window.postMessage({ protocol: {{PROTOCOL_VERSION}}, type: "alive" }, "*");
+              }, 5000);
               // Two frames: let CodeMirror mount + measure before probing.
               requestAnimationFrame(function () {
                 requestAnimationFrame(function () {

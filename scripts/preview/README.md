@@ -94,7 +94,8 @@ The page stubs the VS Code webview runtime just enough to boot the real bundle:
    `protocol` is `serve.mjs`'s `PREVIEW_PROTOCOL_VERSION`, pinned equal to
    `src/shared/protocol.ts`'s `PROTOCOL_VERSION` by
    `test/build/preview-server-theme.test.ts` — a stale value makes the shell
-   drop the seed and the preview shows an empty editor.
+   drop the seed and the preview shows an empty editor. From then on the shim posts
+   `alive` every 5 seconds, as the host does; without it the page would pause.
 3. The preview plays the HOST, so `eol` is what `TextDocument.eol` would be: the
    config's `eol` (`"lf"` / `"crlf"`, an unknown value is a 500), or — absent —
    read off the doc's bytes. The content is canonicalised to that EOL the way the
