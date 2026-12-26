@@ -1504,6 +1504,30 @@ describe("editor — caret preserved across accept-and-reseed (q)", () => {
     expect(view.state.selection.main.anchor).toBe(0);
   });
 
+  it("caret inside the replaced span keeps its offset", () => {
+    const { handle, view } = mount();
+    handle.applyDocument({
+      content: "hello world",
+      eol: "\n",
+      canWrite: true,
+      docVersion: 1,
+      ...PAIR,
+    });
+    // Between "wo" and "rld" — strictly inside the "world" → "earth" change.
+    view.dispatch({ selection: { anchor: 8 } });
+    handle.applyDocument({
+      content: "hello earth",
+      eol: "\n",
+      canWrite: true,
+      docVersion: 2,
+      ...PAIR,
+    });
+    expect(view.state.sliceDoc()).toBe("hello earth");
+    // CM's default mapping would collapse it to 6, the start of the change.
+    expect(view.state.selection.main.head).toBe(8);
+    expect(view.state.selection.main.anchor).toBe(8);
+  });
+
   it("range selection is preserved when both endpoints fit in the new doc", () => {
     const { handle, view } = mount();
     handle.applyDocument({

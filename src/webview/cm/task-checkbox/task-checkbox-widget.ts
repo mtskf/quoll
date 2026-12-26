@@ -147,7 +147,7 @@ export class CheckboxWidget extends QuollWidget {
           // nowhere (Codex round-3 #23 / EH round-3 minor). This runs
           // UNCONDITIONALLY, not just on a successful toggle: Space/Enter
           // has already preventDefault'd, so on any of toggleTaskCheckbox's
-          // false-returning guard paths (stale-from, readOnly, dead-view
+          // false-returning guard paths (stale-from, readOnly, dispatch
           // catch) focus would otherwise be stranded on the span. The
           // mousedown handler intentionally does NOT do this (mouse users
           // expect their pointer to drive the next action).

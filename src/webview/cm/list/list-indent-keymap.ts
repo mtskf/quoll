@@ -32,7 +32,7 @@ import { type Command, type EditorView, keymap } from "@codemirror/view";
 import { type ListEditPlan, planIndentItem, planOutdentItem } from "./list-transform.js";
 
 /** Dispatch the shift as ONE transaction; ALWAYS returns true (a `noop` plan =
- *  intentional no-op; a dead-view throw still means "we owned this Tab" — never
+ *  intentional no-op; a dispatch throw still means "we owned this Tab" — never
  *  fall through to CM's default Tab / escape focus). Annotates
  *  `isolateHistory.of("full")` so a single undo reverts the whole marker-adopt /
  *  renumber transform (matching `continueListOnEnter`), and forwards the

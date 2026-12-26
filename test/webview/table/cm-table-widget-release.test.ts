@@ -10,7 +10,7 @@
 // where the modifier-click `open-external` path lives and stays.
 //
 // Four things disarm the seam, and each has a row below: the release itself,
-// a native drag-and-drop, the widget's destruction, and the NEXT press
+// a native drag-and-drop, the widget's destruction, and the NEXT PRIMARY press
 // anywhere. That last one is the load-bearing guard — see its row.
 // The click-seam contract is cm-table-widget-drag.test.ts.
 import { describe, expect, it, vi } from "vitest";
@@ -199,6 +199,26 @@ describe("TableBlockWidget release outside the widget", () => {
     expect(dispatched, "the right-button release is ignored").toEqual([]);
     press(document.body, "mouseup", 30, 400);
     expect(dispatched, "and the real release still lands the range").toEqual([
+      { selection: { anchor: SRC.indexOf("alpha") + 2, head: BELOW } },
+    ]);
+  });
+
+  // The press half of the row above. Only a PRIMARY press proves the armed
+  // release was lost; a right press can land while the left button is still
+  // held, and disarming on it would silently drop the range being drawn.
+  it("a non-primary press does not cancel the gesture", () => {
+    const dispatched: unknown[] = [];
+    const { mount } = stubViewWithCaret(
+      dispatched,
+      [{ text: "alpha", offset: 2 }],
+      [],
+      () => BELOW
+    );
+    const dom = mount(makeWidget(SRC));
+    press(dom.querySelectorAll("td")[0] as HTMLElement, "mousedown", 30, 30);
+    press(document.body, "mousedown", 200, 200, { button: 2 });
+    press(document.body, "mouseup", 30, 400);
+    expect(dispatched, "the left release still lands the range").toEqual([
       { selection: { anchor: SRC.indexOf("alpha") + 2, head: BELOW } },
     ]);
   });
