@@ -14,7 +14,7 @@ All notable changes to Quoll are documented here.
 ### Changed
 
 - Find matches are easier to see, and the current match stands out clearly from the others.
-- Opening a file that Quoll already shows, for example from the Explorer, now returns to the open Quoll tab instead of adding a second, plain-text tab. Use `Cmd+Option+E` / `Ctrl+Alt+E` to switch to the text editor; **Open With → Text Editor** in the same group also returns to Quoll.
+- When a file without unsaved changes is already open in Quoll, opening it again in the same editor group, for example from the Explorer, now returns to its Quoll tab instead of adding a second, plain-text tab. **Open With → Text Editor** does the same there, so use `Cmd+Option+E` / `Ctrl+Alt+E` to switch to the text editor.
 
 ### Fixed
 
