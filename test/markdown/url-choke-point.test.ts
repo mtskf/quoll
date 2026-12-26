@@ -177,11 +177,14 @@ const CHOKE_POINTS: readonly ChokePoint[] = [
   {
     // External URLs use the string form. The default-editor adapter receives
     // a Uri after handleOpenLink checks containment and file availability.
+    // open-untitled.ts opens only an untitled document: one it has just created, or
+    // one that VS Code lists as open.
     name: '"vscode.open" command',
     pattern: /["'`]vscode\.open["'`]/,
     allow: new Set([
       "src/extension/links/open-external-url.ts",
       "src/extension/links/default-editor.ts",
+      "src/extension/surface/open-untitled.ts",
     ]),
   },
   {

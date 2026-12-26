@@ -6,7 +6,7 @@
 // window for it, which throws then.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** What a user does and sees, on top of what the runner hands over. */
@@ -165,16 +165,23 @@ function desk(rig) {
     const reopened = await poll("a page", () => shows(file), timeout).catch(() => false);
     return rig.check(`the dead tab of ${file} is reopened`, reopened, await view());
   }
+  /** An untitled tab opens within `timeout`. A check of its own: one that comes late
+   *  would satisfy every later look. */
+  async function checkUntitledWithin(timeout) {
+    const some = async () => (await untitled()).length > 0;
+    const opened = await poll("an untitled tab", some, timeout).catch(() => false);
+    rig.check("an untitled tab opens in time", opened, await tabs());
+  }
   /** One untitled tab brings `text`, and one message says so. Leaves that tab in front. */
-  async function checkHandedOver(text, timeout) {
-    await poll("an untitled tab", async () => (await untitled()).length > 0, timeout).catch(
-      () => {}
-    );
+  async function checkHandedOver(text) {
     const found = await untitled();
-    if (!rig.check("one untitled tab opens in time", found.length === 1, await tabs())) {
+    if (!rig.check("one untitled tab is open", found.length === 1, await tabs())) {
       return;
     }
-    const messages = (await toasts()).filter((toast) => toast.includes("so it kept a copy"));
+    // The message follows the tab, and takes a moment to be drawn.
+    const news = async () => (await toasts()).filter((t) => t.includes("so it kept a copy"));
+    await poll("the message", async () => (await news()).length > 0, 2000).catch(() => {});
+    const messages = await news();
     const named = messages.length === 1 && messages[0].includes("typed in a.md");
     rig.check("one message names the file", named, await toasts());
     await showTab(found[0].replace("*", ""));
@@ -212,6 +219,7 @@ function desk(rig) {
     typeLate,
     view,
     checkReopened,
+    checkUntitledWithin,
     checkHandedOver,
     openedWith,
     disk: (file) => readFileSync(join(workspace, file), "utf8"),
@@ -257,7 +265,8 @@ const dirty = (makeClean, { keepsChanges = true, settings } = {}) =>
     await makeClean(d);
     await d.poll("a.md to be saved or reverted", async () => !(await d.tabs()).includes("a.md*"));
     if (await d.checkReopened("a.md")) {
-      await d.checkHandedOver("LATE", 3000);
+      await d.checkUntitledWithin(3000);
+      await d.checkHandedOver("LATE");
       const files = (await d.tabs()).filter((tab) => !tab.startsWith("Untitled-"));
       d.check("a.md is open once, without changes", files.join() === "a.md", files);
     }
@@ -299,6 +308,33 @@ const lateWriteRefused = (what) =>
       )
     );
     d.check("nothing is left in either store", left.length === 0, left);
+  });
+
+/** The user closes a dead tab with late text while other Quoll pages are open: a hidden
+ *  dead one, and a living one for each of `living`. Unsaved changes keep the tab from
+ *  being reopened before. `next` is the fate of the first try to open the late text. */
+const closedByHand = (living, next, finish) =>
+  scenario(async (d) => {
+    await d.openInQuoll("b.md");
+    await d.openInQuoll("a.md");
+    await d.type("KNOWN ");
+    await d.killHost();
+    await d.type("");
+    await d.typeLate();
+    for (const file of living) {
+      await d.openInQuoll(file);
+    }
+    const nextUntitled = join(d.logDir, "next-untitled");
+    if (next) {
+      writeFileSync(nextUntitled, next);
+    }
+    await d.showTab("a.md");
+    if (!(await d.pageInFront())?.old) {
+      throw new Error("the tab of a.md is not dead any more");
+    }
+    await d.closeTab();
+    await d.pressInDialog(/Don.t Save/);
+    await finish(d, () => d.poll("the first try", () => !existsSync(nextUntitled)));
   });
 
 /** Nothing died: these tabs, these `openWith` calls since the start, and no message. */
@@ -354,21 +390,24 @@ export const scenarios = {
     await d.type("");
     await d.stopHost();
     await d.typeLate();
+    // The time limit counts from the swap: from the last look that saw the dead page.
+    let swap = Date.now();
     for (const end = Date.now() + 15_000; Date.now() < end && !(await d.shows("a.md")); ) {
       await d.page.keyboard.type("q");
+      if ((await d.pageInFront())?.old) {
+        swap = Date.now();
+      }
     }
     if (!(await d.checkReopened("a.md", 1000))) {
       return;
     }
-    await d
-      .poll("an untitled tab", async () => (await d.untitled()).length > 0, 3000)
-      .catch(() => {});
+    await d.checkUntitledWithin(swap + 3000 - Date.now());
     // Keys pressed while the tab is being replaced are lost, which is a known limit.
     await d.sleep(1200);
     await d.keys("AGAIN");
     const focused = (await d.shows("a.md")) && (await d.livePage())?.text.includes("AGAIN");
     d.check("the focus stays in a.md", focused, await d.view());
-    await d.checkHandedOver("LATE", 1);
+    await d.checkHandedOver("LATE");
     const files = (await d.tabs()).filter((tab) => !tab.startsWith("Untitled-"));
     d.check("both files are open once", files.sort().join() === "a.md*,b.md", files);
     await d.showTab("b.md");
@@ -383,6 +422,34 @@ export const scenarios = {
 
   lateTextRefused: lateWriteRefused("text"),
   lateStoreRefused: lateWriteRefused("all"),
+
+  closedByHand: closedByHand(["c.md"], null, async (d) => {
+    await d.checkUntitledWithin(10_000);
+    await d.checkHandedOver("LATE");
+  }),
+  receiverDies: closedByHand(["c.md"], "hangs", async (d, firstTry) => {
+    await firstTry();
+    await d.killHost();
+    // Its lock holds the text until the page of the dead receiver is gone.
+    await d.showTab("c.md");
+    await d.closeTab();
+    await d.openInQuoll("d.md");
+    await d.checkUntitledWithin(10_000);
+    await d.checkHandedOver("LATE");
+  }),
+  openingFails: closedByHand(["c.md", "d.md"], "fails", async (d, firstTry) => {
+    await firstTry();
+    const errors = async () =>
+      (await d.toasts()).filter((t) => t.includes("could not reopen the unsaved draft for a.md"));
+    await d.poll("the error", async () => (await errors()).length > 0, 5000).catch(() => {});
+    d.check(
+      "one error reports the failed opening",
+      (await errors()).length === 1,
+      await d.toasts()
+    );
+    await d.checkUntitledWithin(10_000);
+    await d.checkHandedOver("LATE");
+  }),
 
   reloadWindow: healthy(async (d) => {
     const before = d.hosts().length;

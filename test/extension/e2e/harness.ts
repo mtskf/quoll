@@ -56,15 +56,14 @@ export async function getHarness(): Promise<TestHarnessShape> {
 
 // A failed write settling after close can reopen an unsaved draft as a DIRTY
 // untitled document. Left on, that side effect would leak into
-// every suite: the untitled tab steals the active editor from the next test, a
-// plain close of it raises a save prompt the headless host cannot answer, and
+// every suite: a plain close of the untitled tab raises a save prompt the headless host cannot answer, and
 // `cleanupBetweenTests`' own close can start one after a test failed half-way —
 // so no per-test "wait, then discard" could cover it. Routing the open through
 // a no-op keeps the rescue out of every suite that is not about it. Installed
 // by every `getHarness()` call, so a suite that wants the real path (or a
-// recorder) must set `openRescuedDraftOverride` AFTER its last `getHarness()`.
+// recorder) must set `openUntitledOverride` AFTER its last `getHarness()`.
 export function suppressRescuedDrafts(harness: TestHarnessShape): void {
-  harness.openRescuedDraftOverride = () => Promise.resolve();
+  harness.openUntitledOverride = () => Promise.resolve();
 }
 
 export const untitledTextTabs = (): vscode.Tab[] =>

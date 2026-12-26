@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildAliveMessage,
   buildFormatCommandMessage,
   buildFormatDocumentMessage,
+  buildKeptTextDoneMessage,
+  buildKeptTextMessage,
   buildPastePlainMessage,
   buildSaveFlushDoneMessage,
   buildSaveFlushMessage,
@@ -18,6 +21,7 @@ import {
   MAX_DIRECTORY_ENTRIES,
   MAX_HREF_LENGTH,
   MAX_IMAGE_DATA_LENGTH,
+  MAX_KEPT_LENGTH,
   MAX_LINE_NUMBER,
   MAX_LINT_CODE_LENGTH,
   MAX_LINT_COORDINATE,
@@ -1587,5 +1591,59 @@ describe("view-state-save (webview→host)", () => {
 
   it("is not accepted by the host→webview validator", () => {
     expect(isHostToWebview(save())).toBe(false);
+  });
+});
+
+describe("kept-text messages", () => {
+  const kept = (over: Record<string, unknown> = {}) => ({
+    ...buildKeptTextMessage("id-1", { name: "notes/a.md", texts: ["one", "two"], complete: true }),
+    ...over,
+  });
+
+  it("builds and accepts each message in its own direction only", () => {
+    expect(kept()).toEqual({
+      protocol: PROTOCOL_VERSION,
+      type: "kept-text",
+      id: "id-1",
+      name: "notes/a.md",
+      texts: ["one", "two"],
+      complete: true,
+    });
+    expect(isWebviewToHost(kept())).toBe(true);
+    expect(isHostToWebview(kept())).toBe(false);
+    for (const m of [buildAliveMessage(), buildKeptTextDoneMessage("id-1", false)]) {
+      expect(isHostToWebview(m)).toBe(true);
+      expect(isWebviewToHost(m)).toBe(false);
+    }
+  });
+
+  it("accepts no text (the loss note) and up to three", () => {
+    expect(isWebviewToHost(kept({ texts: [] }))).toBe(true);
+    expect(isWebviewToHost(kept({ texts: ["a", "b", "c"] }))).toBe(true);
+  });
+
+  it("rejects an empty, a double, a fourth, a missing and a non-string text", () => {
+    // biome-ignore lint/suspicious/noSparseArray: a hole is what a forged payload can carry.
+    for (const texts of [["a", ""], ["a", "a"], ["a", "b", "c", "d"], [, "a"], [1], "a", null]) {
+      expect(isWebviewToHost(kept({ texts }))).toBe(false);
+    }
+  });
+
+  it("bounds the texts together, the id and the name", () => {
+    const half = stringOfLength(MAX_KEPT_LENGTH / 2);
+    expect(isWebviewToHost(kept({ texts: [half, `b${half.slice(1)}`] }))).toBe(true);
+    expect(isWebviewToHost(kept({ texts: [half, `b${half}`] }))).toBe(false);
+    expect(isWebviewToHost(kept({ id: stringOfLength(MAX_REQUEST_ID_LENGTH + 1) }))).toBe(false);
+    expect(isWebviewToHost(kept({ name: stringOfLength(MAX_HREF_LENGTH) }))).toBe(true);
+    expect(isWebviewToHost(kept({ name: stringOfLength(MAX_HREF_LENGTH + 1) }))).toBe(false);
+  });
+
+  it("rejects a wrong id, name or complete, and a malformed answer", () => {
+    for (const over of [{ id: 1 }, { name: undefined }, { complete: "yes" }]) {
+      expect(isWebviewToHost(kept(over))).toBe(false);
+    }
+    const done = buildKeptTextDoneMessage("id-1", true);
+    expect(isHostToWebview({ ...done, ok: 1 })).toBe(false);
+    expect(isHostToWebview({ ...done, id: undefined })).toBe(false);
   });
 });

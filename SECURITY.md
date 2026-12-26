@@ -48,6 +48,17 @@ code-reference boundaries enforce their own policies, including permitted local
 resources and references; CSP remains default-deny. Advisory lint does not block
 writes.
 
+If typed text stays unconfirmed by VS Code for about three seconds, which
+includes three seconds of steady typing, or a Quoll editor closes with such
+text, Quoll writes the whole document text and the file's path, unencrypted, to
+webview local storage in VS Code's data folder on this computer. All Quoll
+editors of the same webview origin can read it, also in other windows. It is
+removed when VS Code confirms the text, or when a Quoll editor has handed it to
+VS Code, which opens it as an untitled document; if neither happens, it stays
+for ever. Deleted text can remain on the disk: in our tests it was readable
+after two restarts. Text from a remote window is handed only to the same remote
+workspace.
+
 This policy covers the **published** Quoll extension (VS Code Marketplace / Open
 VSX) at the latest release.
 

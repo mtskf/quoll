@@ -178,6 +178,9 @@ export type EditorOptions = {
    *  asks for a retry. Pass-through — the rule lives on
    *  `EditSyncOptions.onReadonlyHold` (cm/edit-sync.ts). */
   onReadonlyHold?: () => boolean;
+  /** Fired at each local change, before it is handed to edit-sync: from now on
+   *  the view may hold text that the host lacks (`EditorHandle.unsavedTexts`). */
+  onLocalChange?: () => void;
   /** Fired when the host refused an Edit and nothing newer is held: the bytes
    *  stay on screen, un-saved. The shell wires it to a user-visible notice.
    *  Pass-through — the rule lives on `EditSyncOptions.onEditRefused`. */
@@ -232,6 +235,8 @@ export type EditorHandle = {
   /** Teardown: cancel any pending flush, destroy the EditorView, remove
    *  the mount node. */
   dispose(): void;
+  /** Every text the host may lack; see `EditSync.unsavedTexts`. */
+  unsavedTexts(): string[];
   /** Host replied to an image-write request. On success (relativePath non-null)
    *  and a still-pending requestId on a writable doc, insert `![](relativePath)`
    *  as a standalone block at the mapped anchor through the normal edit pipeline. */
@@ -624,6 +629,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
   // becomes a send failure: the banner says nothing is being saved, and the
   // next keystroke's local-edit-attempt below is the retry.
   function noteLocalChange(): void {
+    opts.onLocalChange?.();
     try {
       // Send-failure recovery: when the prior Edit could not be sent,
       // the next user keystroke is their retry intent. Two ops in
@@ -1666,6 +1672,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       flushCaretReport();
       viewState.flush();
     },
+    unsavedTexts: () => sync.unsavedTexts(),
     dispose() {
       disposed = true;
       window.removeEventListener("focus", refocusIfStranded);

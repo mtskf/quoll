@@ -14,6 +14,10 @@ export interface UnsavedDraft {
   readonly reason: string;
 }
 
+/** Also said when text that a page kept got no tab (`openKeptText`). */
+export const draftNotOpenedMessage = (name: string): string =>
+  `Quoll could not reopen the unsaved draft for ${name}.`;
+
 const report = (...args: unknown[]): void => {
   try {
     console.error(...args);
@@ -42,7 +46,7 @@ export function rescueUnsavedDraft(
   };
   notify(
     deps.showWarning,
-    `Quoll could not save an edit to ${fsPath}. Opening the unsaved draft in a new untitled document. Reason: ${draft.reason}`
+    `Quoll could not save an edit to ${fsPath}. Opening the unsaved draft in an untitled document. Reason: ${draft.reason}`
   );
   const failed = (cause: unknown): void => {
     // Metadata only: the draft is the user's document and the forwarded console
@@ -52,9 +56,9 @@ export function rescueUnsavedDraft(
       reason: draft.reason,
       contentLength: draft.content.length,
     });
-    // `openUntitled` chains create + show; a failed show can leave the untitled
+    // `openUntitled` chains create + open; a failed open can leave the untitled
     // document alive, so never claim the draft is lost.
-    notify(deps.showError, `Quoll could not reopen the unsaved draft for ${fsPath}.`);
+    notify(deps.showError, draftNotOpenedMessage(fsPath));
   };
   try {
     void Promise.resolve(deps.openUntitled(draft.content)).then(undefined, failed);

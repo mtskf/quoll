@@ -3641,3 +3641,86 @@ describe("cm edit-sync — successful-send receipt barrier", () => {
     expect(box.outcome).toBe("settled");
   });
 });
+
+describe("cm edit-sync — unsavedTexts", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** A sync with a real debounce, seeded with "hello" as Document v1. */
+  const seeded = () => {
+    let doc = "hello";
+    const sync = createRealEditSync({ getDoc: () => doc, post: () => true });
+    const receive = (d: HostDocument) => {
+      doc = d.content;
+      sync.onReducerCommit(sync.onHostSnapshot(d));
+    };
+    receive(hostDoc(1, "hello", 0));
+    const type = (next: string) => {
+      doc = next;
+      sync.onLocalChange();
+    };
+    return { sync, receive, type, setDoc: (next: string) => (doc = next) };
+  };
+
+  it("is empty before the first Document and once the host holds the text", () => {
+    expect(createRealEditSync({ getDoc: () => "x", post: () => true }).unsavedTexts()).toEqual([]);
+    const s = seeded();
+    expect(s.sync.unsavedTexts()).toEqual([]);
+    s.type("a");
+    vi.advanceTimersByTime(300);
+    s.receive(hostDoc(2, "a", 1));
+    expect(s.sync.unsavedTexts()).toEqual([]);
+  });
+
+  it("names a keystroke still in the debounce, and a posted Edit with no answer", () => {
+    const s = seeded();
+    s.type("a");
+    expect(s.sync.unsavedTexts()).toEqual(["a"]);
+    vi.advanceTimersByTime(300);
+    expect(s.sync.unsavedTexts()).toEqual(["a"]);
+  });
+
+  it("names only the newest text when the view continues what is held", () => {
+    const s = seeded();
+    s.type("a");
+    vi.advanceTimersByTime(300); // in flight
+    s.type("ab");
+    expect(s.sync.unsavedTexts()).toEqual(["ab"]);
+    vi.advanceTimersByTime(300); // buffered behind it
+    expect(s.sync.unsavedTexts()).toEqual(["ab"]);
+    s.type("abc");
+    expect(s.sync.unsavedTexts()).toEqual(["abc"]);
+  });
+
+  it("names the text the user went back to before the Edit was answered", () => {
+    // The host may have applied "a"; "hello" is then what the document lacks.
+    const s = seeded();
+    s.type("a");
+    vi.advanceTimersByTime(300);
+    s.type("hello");
+    expect(s.sync.unsavedTexts()).toEqual(["hello"]);
+  });
+
+  it("names held text that a readonly Document took off the screen", () => {
+    const s = seeded();
+    s.type("a");
+    vi.advanceTimersByTime(300);
+    s.type("ab");
+    vi.advanceTimersByTime(300);
+    s.receive({ ...hostDoc(2, "hello", 1), canWrite: false });
+    expect(s.sync.unsavedTexts()).toEqual(["ab"]);
+  });
+
+  it("names a view that differs from the last Document with nothing on its way", () => {
+    const s = seeded();
+    s.setDoc("typed, but never scheduled");
+    expect(s.sync.unsavedTexts()).toEqual(["typed, but never scheduled"]);
+  });
+
+  it("ignores a difference in line endings only", () => {
+    const s = seeded();
+    s.receive(hostDoc(2, "a\r\nb", 0));
+    s.setDoc("a\nb");
+    expect(s.sync.unsavedTexts()).toEqual([]);
+  });
+});

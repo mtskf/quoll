@@ -25,6 +25,8 @@ import { pendingPasteOperations } from "../../src/webview/cm/paste/paste-operati
 import { attachTeardownListeners, mountShell } from "../../src/webview/shell.js";
 import { HEAVY_FIXTURE_TIMEOUT_MS } from "../shared/heavy-fixture-timeout.js";
 import { firePasteAt, IMAGE_FILE } from "./helpers/clipboard-double.js";
+import { createFakeLocks, installFakeLocks } from "./helpers/fake-locks.js";
+import { MemoryStorage } from "./helpers/memory-storage.js";
 
 // shell.ts integration tests (post C3 React-free shell). Replaces the
 // React-era app.test.ts + persistence.test.ts. The shell mounts as a
@@ -56,6 +58,10 @@ vi.mock("../../src/webview/host.js", () => ({
 
 let container: HTMLElement | null = null;
 let handle: { dispose(): void } | null = null;
+// Fresh per test: text that one test's page keeps must not reach the next one.
+let local: MemoryStorage;
+let session: MemoryStorage;
+let removeLocks: () => void;
 
 beforeEach(() => {
   subscribers.length = 0;
@@ -76,6 +82,11 @@ beforeEach(() => {
     const tagged = m as { type?: string };
     sequence.push(`post:${tagged.type ?? "unknown"}`);
   });
+  local = new MemoryStorage();
+  session = new MemoryStorage();
+  vi.spyOn(window, "localStorage", "get").mockImplementation(() => local);
+  vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => session);
+  removeLocks = installFakeLocks(createFakeLocks());
   container = document.createElement("div");
   document.body.appendChild(container);
 });
@@ -95,6 +106,7 @@ afterEach(() => {
   // pattern.
   vi.useRealTimers();
   vi.restoreAllMocks();
+  removeLocks();
   document.documentElement.classList.remove("dark-theme", "light-theme", "hc-theme");
 });
 
@@ -107,9 +119,14 @@ afterEach(() => {
 // after (so a body already mid-advance stops on resume) — and so a stale body
 // stops before its next step can touch another test.
 async function mount(
-  opts: { resourceBaseUri?: string } = {}
+  opts: { resourceBaseUri?: string; place?: string } = {}
 ): Promise<{ advanceTimers(ms: number): Promise<void> }> {
-  const own = mountShell(container as HTMLElement, { nonce: "test-nonce", ...opts });
+  const own = mountShell(container as HTMLElement, {
+    nonce: "test-nonce",
+    place: "local",
+    name: "notes/a.md",
+    ...opts,
+  });
   handle = own;
   const assertLive = () => {
     if (handle !== own) {
@@ -2834,9 +2851,11 @@ describe("attachTeardownListeners — perf onPageHide rides the after-init set",
     const winRemove = vi.spyOn(window, "removeEventListener");
     const onPageHide = vi.fn();
     const flushPending = vi.fn();
+    const keepText = vi.fn();
     const remove = attachTeardownListeners({
       onPageHide,
       flushPending,
+      keepText,
       onVisibilityChange: vi.fn(),
     });
     // onPageHide is registered on pagehide with { once: true }.
@@ -2846,11 +2865,11 @@ describe("attachTeardownListeners — perf onPageHide rides the after-init set",
     expect(onPageHideAdds.length).toBe(1);
     expect(onPageHideAdds[0][2]).toEqual({ once: true });
     // Its fire order precedes flushPending's pagehide listener (perf report,
-    // then flush).
+    // then flush); keepText comes last, since it keeps what the flush left.
     const pagehideFns = winAdd.mock.calls
       .filter(([type]) => type === "pagehide")
       .map(([, fn]) => fn);
-    expect(pagehideFns.indexOf(onPageHide)).toBeLessThan(pagehideFns.indexOf(flushPending));
+    expect(pagehideFns).toEqual([onPageHide, flushPending, keepText]);
     // The remover unwinds onPageHide symmetrically.
     remove();
     expect(
@@ -2863,6 +2882,7 @@ describe("attachTeardownListeners — perf onPageHide rides the after-init set",
   it("registers no perf pagehide listener when onPageHide is null (the QUOLL_PERF=false build)", async () => {
     const winAdd = vi.spyOn(window, "addEventListener");
     const flushPending = vi.fn();
+    const keepText = vi.fn();
     // Capture the remover and call it in a finally — otherwise this test would
     // leak the flushPending/blur/visibilitychange listeners onto the shared
     // happy-dom window/document (the exact add/remove asymmetry this fix guards
@@ -2870,13 +2890,13 @@ describe("attachTeardownListeners — perf onPageHide rides the after-init set",
     const remove = attachTeardownListeners({
       onPageHide: null,
       flushPending,
+      keepText,
       onVisibilityChange: vi.fn(),
     });
     try {
-      // Only flushPending's pagehide listener is registered — no extra perf one.
+      // Only the flush and the keeping are registered — no extra perf one.
       const pagehideAdds = winAdd.mock.calls.filter(([type]) => type === "pagehide");
-      expect(pagehideAdds.length).toBe(1);
-      expect(pagehideAdds[0][1]).toBe(flushPending);
+      expect(pagehideAdds.map(([, fn]) => fn)).toEqual([flushPending, keepText]);
     } finally {
       remove();
       winAdd.mockRestore();
@@ -3132,4 +3152,176 @@ describe("shell — switch with unsent edits", () => {
       expect(types).toContain("caret-report");
     }
   );
+});
+
+describe("shell — text that no host confirmed", () => {
+  const kept = () =>
+    [local, session].flatMap((storage) =>
+      [...storage.items]
+        .filter(([key]) => key.startsWith("quoll.kept."))
+        .map(([, json]) => JSON.parse(json))
+    );
+  const keptTexts = () => kept().flatMap((entry) => entry.texts);
+  const banner = () => container?.querySelector(".quoll-banner-host")?.textContent ?? "";
+  const posted = (type: string) =>
+    postMessage.mock.calls
+      .map(([m]) => m as { type?: string } & Record<string, unknown>)
+      .filter((m) => m.type === type);
+  const seed = () => deliver(buildDocument({ docVersion: 1, content: "abc" }));
+  const typedAndSent = async (timers: { advanceTimers(ms: number): Promise<void> }) => {
+    typeAtEnd("X");
+    await timers.advanceTimers(300);
+  };
+  /** Another page of this window ended and left `texts`. */
+  const leave = (texts: string[]) =>
+    local.setItem(
+      `quoll.kept.${session.getItem("quoll.window")}.dead`,
+      JSON.stringify({ place: "local", name: "b.md", texts, complete: true })
+    );
+
+  beforeEach(() => vi.useFakeTimers());
+
+  it("is kept while the host does not answer, and removed when it does", async () => {
+    const m = await mount();
+    seed();
+    await typedAndSent(m);
+    await m.advanceTimers(3000);
+    expect(kept()).toEqual([
+      { place: "local", name: "notes/a.md", texts: ["abcX"], complete: false },
+    ]);
+    deliver(buildDocument({ docVersion: 2, content: "abcX" }));
+    await m.advanceTimers(1000);
+    expect(kept()).toEqual([]);
+  });
+
+  it("is kept at pagehide, after the flush, also from inside the debounce", async () => {
+    await mount();
+    seed();
+    typeAtEnd("X");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(editPairs()).toEqual([["abcX", 1]]);
+    expect(kept()).toMatchObject([{ texts: ["abcX"], complete: true }]);
+  });
+
+  it("a settled page leaves nothing, also when its changes are thrown away", async () => {
+    const m = await mount();
+    seed();
+    await typedAndSent(m);
+    deliver(buildDocument({ docVersion: 2, content: "abcX" }));
+    // Don't Save: the host document returns to the file's text.
+    deliver(buildDocument({ docVersion: 3, content: "abc", externalEpoch: 1 }));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(kept()).toEqual([]);
+  });
+
+  it("blur and hide never write, even when the storage refuses all", async () => {
+    const m = await mount();
+    seed();
+    await typedAndSent(m);
+    local.refuses = () => true;
+    window.dispatchEvent(new Event("blur"));
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden.mockRestore();
+    expect(kept()).toEqual([]);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(kept()).toMatchObject([{ texts: [] }]);
+  });
+
+  it("a discarded draft is kept until its notice is dismissed, whatever the host confirms", async () => {
+    const m = await mount();
+    seed();
+    await typedAndSent(m);
+    deliver(buildDocument({ docVersion: 2, content: "foreign", externalEpoch: 1 }));
+    expect(noticeCount(".quoll-notice-discard")).toBe(1);
+    // An Edit confirmed between any two looks.
+    for (let i = 0; i < 4; i++) {
+      typeAtEnd("y");
+      await m.advanceTimers(800);
+      deliver(buildDocument({ docVersion: 3 + i, content: viewText(), externalEpoch: 1 }));
+    }
+    expect(keptTexts()).toContain("abcX");
+    container?.querySelector<HTMLElement>(".quoll-resync-notice-dismiss")?.click();
+    await m.advanceTimers(1000);
+    expect(kept()).toEqual([]);
+  });
+
+  it("text held under a read-only document is kept, and the notice no longer calls it lost", async () => {
+    const m = await mount();
+    seed();
+    await typedAndSent(m);
+    deliver(buildDocument({ docVersion: 1, content: "abc", canWrite: false }));
+    window.dispatchEvent(new Event("blur"));
+    expect(container?.querySelector(".quoll-notice-hold")?.textContent).not.toContain("lost");
+    await m.advanceTimers(3000);
+    expect(keptTexts()).toEqual(["abcX"]);
+  });
+
+  it("the first Document hands over what another page left; the answer removes it", async () => {
+    session.setItem("quoll.window", "w1");
+    leave(["left"]);
+    session.setItem("quoll.window", "w2");
+    const m = await mount();
+    deliver({ protocol: PROTOCOL_VERSION, type: "alive" });
+    await m.advanceTimers(0);
+    expect(posted("kept-text")).toEqual([]);
+    seed();
+    await m.advanceTimers(0);
+    expect(posted("kept-text")).toEqual([
+      {
+        protocol: PROTOCOL_VERSION,
+        type: "kept-text",
+        id: "dead",
+        name: "b.md",
+        texts: ["left"],
+        complete: true,
+      },
+    ]);
+    deliver({ protocol: PROTOCOL_VERSION, type: "kept-text-done", id: "dead", ok: true });
+    expect(kept()).toEqual([]);
+  });
+
+  it("each `alive` looks again in this window, later Documents do not", async () => {
+    const m = await mount();
+    seed();
+    await m.advanceTimers(0);
+    leave(["left"]);
+    deliver(buildDocument({ docVersion: 2, content: "abc" }));
+    await m.advanceTimers(0);
+    expect(posted("kept-text")).toEqual([]);
+    deliver({ protocol: PROTOCOL_VERSION, type: "alive" });
+    await m.advanceTimers(0);
+    expect(posted("kept-text")).toHaveLength(1);
+  });
+
+  it("the banner follows whether the text can be stored", async () => {
+    const m = await mount();
+    seed();
+    expect(banner()).toBe("");
+    local.refuses = (_key, value) => value.includes("abcX");
+    await typedAndSent(m);
+    await m.advanceTimers(3000);
+    expect(banner()).toContain("cannot keep a recovery copy");
+    // Typing goes on, and a Document does not take the banner away.
+    typeAtEnd("Y");
+    expect(viewText()).toBe("abcXY");
+    deliver(buildDocument({ docVersion: 2, content: "abcX" }));
+    expect(banner()).toContain("cannot keep a recovery copy");
+    local.refuses = () => false;
+    await m.advanceTimers(300);
+    await m.advanceTimers(3000);
+    expect(banner()).toBe("");
+  });
+
+  it("a page without a place says so and sends nothing", async () => {
+    local.setItem(
+      "quoll.kept.w1.dead",
+      JSON.stringify({ place: "local", name: "b.md", texts: ["left"], complete: true })
+    );
+    const m = await mount({ place: undefined });
+    seed();
+    await m.advanceTimers(0);
+    expect(banner()).toContain("cannot keep a recovery copy");
+    expect(posted("kept-text")).toEqual([]);
+  });
 });

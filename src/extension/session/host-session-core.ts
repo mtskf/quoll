@@ -609,9 +609,10 @@ export function createHostSessionCore(context: HostSessionContext, deps: HostSes
     // EXCEPT applyEditSettled, which must still be able to DRAIN a stashed
     // pending edit (the in-flight-apply + dispose data-loss race), and
     // settlementTransitionFailed, which must still DROP that stash and tell the
-    // user (post-dispose the stash is the edit's only carrier — the webview's
-    // retained replay buffer is gone with the iframe — and the `disposed` arm's
-    // `effects: []` is what used to make the loss silent). With NO stash waiting
+    // user (post-dispose nothing replays the edit — the webview's retained buffer
+    // is gone with the iframe — and the `disposed` arm's `effects: []` is what
+    // used to make the loss silent; the copy that the page kept,
+    // webview/kept-text.ts, waits for another Quoll page). With NO stash waiting
     // both arms still read `inFlightContent` (the final in-flight target the
     // `disposed` arm retains) and rescue it by the same observation rule as a
     // stash; neither resyncs the webview. When nothing is rescued the HOST-side
@@ -936,8 +937,9 @@ export function createHostSessionCore(context: HostSessionContext, deps: HostSes
         //     that refusal a deterministic loss. On a document whose version never
         //     advances again the epoch stays put and the buffer is still replayed
         //     (the quiet-document residual the follow-up TODO entry carries).
-        // Post-dispose the stash is its only carrier, which is why the branch
-        // below hands it to rescueStash instead of dropping it.
+        // Post-dispose no page replays it, which is why the branch below hands it
+        // to rescueStash instead of dropping it. The page's own copy (webview/
+        // kept-text.ts) waits for another Quoll page, which may never open.
         // The ACK LABEL is deliberately NOT a conjunct below: the drain is a new
         // WRITE, not an ack, and its safety rests on the CONTENT evidence above.
         // ⛔ Do NOT re-add an `(ackLabelObserved || state.disposed)` conjunct here

@@ -1,7 +1,8 @@
-import { commands, type ExtensionContext, ExtensionMode, window } from "vscode";
+import { commands, type ExtensionContext, ExtensionMode, env, window } from "vscode";
 import { registerFormatCommands } from "./commands/format-commands.js";
 import { registerPastePlainCommand } from "./commands/paste-plain-command.js";
 import { QuollEditorPanel } from "./session/quoll-editor-panel.js";
+import { keptTextPlace } from "./surface/kept-text.js";
 import { registerMarkdownTextTabContext } from "./surface/markdown-text-tab.js";
 import { openOwnText } from "./surface/own-text-opens.js";
 import { showSafely } from "./surface/show-safely.js";
@@ -32,7 +33,8 @@ export async function activate(context: ExtensionContext) {
     harness.openOwnText = openOwnText;
   }
 
-  context.subscriptions.push(QuollEditorPanel.register(context, harness));
+  const place = await keptTextPlace(env.remoteName, context.workspaceState);
+  context.subscriptions.push(QuollEditorPanel.register(context, harness, place));
   context.subscriptions.push(registerToggleEditor());
   context.subscriptions.push(registerMarkdownTextTabContext());
   // Title-bar "Reopen in Text Editor" (file-code icon) — the Quoll→text half of

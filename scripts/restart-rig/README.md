@@ -23,6 +23,8 @@ VS Code 1.94 refuses the restart while a custom text editor is open, so use
 | `typing` | the same while the user types, with a second, hidden Quoll tab |
 | `dirtySave`, `dirtyAutoSave`, `dirtyRevert` | the host dies under unsaved changes, which then become clean |
 | `lateTextRefused`, `lateStoreRefused` | `localStorage` stops taking the text, or everything, when the host dies |
+| `closedByHand` | the user closes the dead tab while a living Quoll page and a hidden dead one are open |
+| `receiverDies`, `openingFails` | the same, but the host dies, or fails, while it opens the late text |
 | `reloadWindow`, `quit`, `dontSave` | nothing dies, so nothing may be reopened or opened |
 
 ## Result

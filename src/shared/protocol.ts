@@ -135,6 +135,13 @@ export const MAX_IMAGE_DATA_LENGTH = Math.ceil(IMAGE_TRANSFER_CEILING_BYTES / 3)
 // Exported for tests.
 export const MAX_REQUEST_ID_LENGTH = 64;
 
+/** Hard cap on the texts of one `kept-text` together, in UTF-16 code units. The
+ *  page keeps no more than this: the host would refuse the rest for ever. */
+export const MAX_KEPT_LENGTH = 16 * 1024 * 1024;
+
+/** At most the view's text, a held edit and a discarded draft. */
+const MAX_KEPT_TEXTS = 3;
+
 /** Bound the reply size and the work CodeMirror does to filter a listing. */
 export const MAX_DIRECTORY_ENTRIES = 1000;
 
@@ -449,6 +456,22 @@ export function buildSwitchAbortedMessage(): SwitchAbortedMessage {
   return { protocol: PROTOCOL_VERSION, type: "switch-aborted" };
 }
 
+/** Host → webview, to every page each few seconds: the host is there. The page
+ *  answers by looking for text that a dead page left (`kept-text`). */
+export type AliveMessage = Envelope & { type: "alive" };
+
+export function buildAliveMessage(): AliveMessage {
+  return { protocol: PROTOCOL_VERSION, type: "alive" };
+}
+
+/** Host → webview answer to `kept-text`. `ok` means every text is in an untitled
+ *  document, so the page may remove the entry `id`. */
+export type KeptTextDoneMessage = Envelope & { type: "kept-text-done"; id: string; ok: boolean };
+
+export function buildKeptTextDoneMessage(id: string, ok: boolean): KeptTextDoneMessage {
+  return { protocol: PROTOCOL_VERSION, type: "kept-text-done", id, ok };
+}
+
 /** One document's persisted view: primary selection, scroll anchor and folds.
  *  Positions are CodeMirror offsets (LF-internal UTF-16), never line numbers.
  *  `docLength` + `docHash` (`fnv1aChunks` over the LF text) are the integrity
@@ -504,6 +527,8 @@ export type HostToWebview =
   | PastePlainMessage
   | SwitchCommandMessage
   | SwitchAbortedMessage
+  | AliveMessage
+  | KeptTextDoneMessage
   | ViewStateRestoreMessage;
 
 // ---------- Webview → Host ----------
@@ -610,6 +635,26 @@ export type SaveFlushDoneMessage = Envelope & { type: "save-flush-done"; request
 
 export function buildSaveFlushDoneMessage(requestId: string): SaveFlushDoneMessage {
   return { protocol: PROTOCOL_VERSION, type: "save-flush-done", requestId };
+}
+
+/** What a page keeps of the text no host has confirmed. */
+export type KeptText = {
+  /** The document's path, for messages only: after a move it can name another file. */
+  name: string;
+  /** Empty when the text itself could not be stored. */
+  texts: string[];
+  /** False when the last typing before the page ended may be missing. */
+  complete: boolean;
+};
+
+/** Webview→host: text of a page that ended before a host confirmed it. The host
+ *  opens it as untitled documents and answers with `kept-text-done`. A pure side
+ *  channel. `id` is the id of the page that left the text. */
+export type KeptTextMessage = Envelope & { type: "kept-text"; id: string } & KeptText;
+
+export function buildKeptTextMessage(id: string, kept: KeptText): KeptTextMessage {
+  const { name, texts, complete } = kept;
+  return { protocol: PROTOCOL_VERSION, type: "kept-text", id, name, texts, complete };
 }
 
 /** Webview→host request to hand the current selection to Claude Code as an
@@ -762,6 +807,7 @@ export type WebviewToHost =
   | ImageWriteMessage
   | ListDirectoryMessage
   | SaveFlushDoneMessage
+  | KeptTextMessage
   | ContextHandoffMessage
   | CodexContextHandoffMessage
   | SwitchToTextMessage
@@ -795,6 +841,19 @@ function isDirectoryEntry(value: unknown): value is DirectoryEntry {
 
 function isRequestId(value: unknown): value is string {
   return typeof value === "string" && value.length <= MAX_REQUEST_ID_LENGTH;
+}
+
+function isKeptTexts(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length > MAX_KEPT_TEXTS) {
+    return false;
+  }
+  // Array.from turns holes into undefined, so .every sees them.
+  const texts: unknown[] = Array.from(value);
+  return (
+    texts.every((text): text is string => typeof text === "string" && text !== "") &&
+    new Set(texts).size === texts.length &&
+    texts.reduce((length, text) => length + text.length, 0) <= MAX_KEPT_LENGTH
+  );
 }
 
 function isValidDocVersion(value: unknown): value is number {
@@ -986,7 +1045,10 @@ export function isHostToWebview(value: unknown): value is HostToWebview {
       return true; // no payload beyond the validated envelope/protocol
     case "switch-command":
     case "switch-aborted":
+    case "alive":
       return Object.keys(v).every((key) => key === "protocol" || key === "type");
+    case "kept-text-done":
+      return isRequestId(v.id) && typeof v.ok === "boolean";
     case "view-state-restore":
       return v.state === null || isViewStateWire(v.state);
     default:
@@ -1080,6 +1142,14 @@ export function isWebviewToHost(value: unknown): value is WebviewToHost {
       );
     case "save-flush-done":
       return isRequestId(v.requestId);
+    case "kept-text":
+      return (
+        isRequestId(v.id) &&
+        typeof v.name === "string" &&
+        v.name.length <= MAX_HREF_LENGTH &&
+        isKeptTexts(v.texts) &&
+        typeof v.complete === "boolean"
+      );
     case "context-handoff":
       return (
         typeof v.hasSelection === "boolean" &&

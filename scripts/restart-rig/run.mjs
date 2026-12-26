@@ -110,7 +110,7 @@ async function runScenario(name, { settings, run }, { app, version, stop }) {
   mkdirSync(join(userData, "User"), { recursive: true });
   mkdirSync(workspace);
   installExtensions(join(scratch, "e"));
-  for (const file of ["a", "b"]) {
+  for (const file of ["a", "b", "c", "d"]) {
     writeFileSync(join(workspace, `${file}.md`), `# ${file}\n\ntext of ${file}\n`);
   }
   writeFileSync(join(userData, "User/settings.json"), JSON.stringify({ ...SETTINGS, ...settings }));

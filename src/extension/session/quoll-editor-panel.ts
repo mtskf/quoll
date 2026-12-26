@@ -52,6 +52,8 @@ import {
 
 import { perfReport } from "../../shared/perf.js";
 import {
+  buildAliveMessage,
+  buildKeptTextDoneMessage,
   buildSaveFlushMessage,
   buildSwitchAbortedMessage,
   buildSwitchCommandMessage,
@@ -80,6 +82,8 @@ import { resolveRealContainment } from "../links/real-containment.js";
 import { toLintDiagnostics } from "../lint/lint-diagnostics.js";
 import { LintMirror } from "../lint/lint-mirror.js";
 import type { StatusBarSlots } from "../status-bar.js";
+import { openKeptText } from "../surface/kept-text.js";
+import { openUntitled } from "../surface/open-untitled.js";
 import { DEFAULT_TEXT_EDITOR_VIEW_TYPE, openWith } from "../surface/open-with.js";
 import { openOwnText } from "../surface/own-text-opens.js";
 import { isReturningToQuoll } from "../surface/quoll-return.js";
@@ -128,6 +132,11 @@ import { createSaveFlush } from "./save-flush.js";
 import { themeKindFromColorTheme } from "./theme-kind.js";
 import { createViewStateStore, type ViewStateStore } from "./view-state-store.js";
 
+const ALIVE_INTERVAL_MS = 5000;
+
+// The end of a path says more than its start, and a message has little room.
+const MAX_NAME_LENGTH = 200;
+
 // Full dotted id of the setting that gates the host→Problems lint mirror.
 // `affectsConfiguration` matches on this exact key.
 const LINT_MIRROR_CONFIG_KEY = "quoll.lint.problems.enabled";
@@ -158,10 +167,14 @@ function readSpellcheckEnabled(): boolean {
 }
 
 export class QuollEditorPanel implements CustomTextEditorProvider {
-  public static register(context: ExtensionContext, harness?: TestHarness): Disposable {
+  public static register(
+    context: ExtensionContext,
+    harness?: TestHarness,
+    place?: string
+  ): Disposable {
     return window.registerCustomEditorProvider(
       QuollEditorPanel.viewType,
-      new QuollEditorPanel(context, harness),
+      new QuollEditorPanel(context, harness, place),
       {
         // NOT honoured for a CustomTextEditorProvider on VS Code 1.94: Split
         // Editor still opens a second panel on the same document, so per-URI
@@ -197,7 +210,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
 
   constructor(
     private readonly context: ExtensionContext,
-    private readonly harness?: TestHarness
+    private readonly harness?: TestHarness,
+    // Where text kept by a page may be handed over; see `keptTextPlace`.
+    private readonly place?: string
   ) {
     const collection = languages.createDiagnosticCollection("quoll");
     context.subscriptions.push(collection);
@@ -258,7 +273,12 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // builds construct no harness, so this is always the real builder.
       webviewPanel.webview.html = this.harness?.buildWebviewHtmlOverride
         ? this.harness.buildWebviewHtmlOverride()
-        : QuollEditorPanel.getWebviewContent(webviewPanel.webview, extensionUri, document);
+        : QuollEditorPanel.getWebviewContent(
+            webviewPanel.webview,
+            extensionUri,
+            document,
+            this.place
+          );
     } catch (err) {
       // getWebviewContent / buildWebviewHtml throws on bad cspSource / nonce /
       // scriptUri / stylesUri (defense-in-depth validators in
@@ -431,26 +451,18 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
     const liveLineageSince = (readLiveText: () => string): number | null =>
       isWriteLockHeld(state) ? null : lineage.lineageSince(readLiveText);
 
+    // Test mode routes the open through the harness, so E2E suites that are not
+    // about it never get a dirty untitled document. LAZY: read at call time — the
+    // E2E suites swap the override after construction.
+    const openUntitledTab = (content: string): Thenable<unknown> =>
+      (this.harness?.openUntitledOverride ?? openUntitled)(content);
+
     // Untitled delivery for reducer-owned post-dispose write-failure rescue.
     // Recovery ownership and limits:
     // ARCHITECTURE.md's surface/unsaved-draft-rescue.ts entry.
     const rescueDraft = (draft: UnsavedDraft): void =>
       rescueUnsavedDraft(draft, document.uri.fsPath, {
-        openUntitled: (content) => {
-          // Test mode routes the open through the harness so E2E suites that are
-          // not about the rescue never get a dirty untitled document. Branch on
-          // the override being installed, never on what it returns. LAZY: read at
-          // call time — the E2E suites swap the override after construction.
-          const override = this.harness?.openRescuedDraftOverride;
-          if (override) {
-            return override(content);
-          }
-          // showTextDocument is the text-editor API, so the untitled document
-          // never routes back into the Quoll custom editor.
-          return workspace
-            .openTextDocument({ language: "markdown", content })
-            .then((doc) => window.showTextDocument(doc, { preview: false }));
-        },
+        openUntitled: openUntitledTab,
         showWarning: (message) => window.showWarningMessage(message),
         showError: (message) => window.showErrorMessage(message),
       });
@@ -510,6 +522,11 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       }),
       openExternal: (href) => handleOpenExternal(href, { showError }),
     });
+
+    // To every page, hidden ones too: a page looks for text that a dead page left
+    // when its host has just spoken.
+    const aliveTimer = setInterval(() => post(buildAliveMessage()), ALIVE_INTERVAL_MS);
+    disposables.push({ dispose: () => clearInterval(aliveTimer) });
 
     let webviewReady = false;
     let pendingSwitch = false;
@@ -867,6 +884,17 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
         case "save-flush-done":
           saveFlush.acknowledge(raw.requestId);
           return;
+        case "kept-text":
+          // Text of a page that ended before a host confirmed it. Pure side
+          // channel: it opens other documents and touches neither this one nor
+          // the write lock.
+          void openKeptText(raw, {
+            openUntitled: openUntitledTab,
+            showWarning: (message) =>
+              showSafely(window.showWarningMessage(message), "showWarningMessage"),
+            showError,
+          }).then((ok) => post(buildKeptTextDoneMessage(raw.id, ok)));
+          return;
         case "edit":
           // Snapshot the live VS Code inputs the core needs to decide the
           // verdict (document.version for the source-of-truth resync,
@@ -1203,13 +1231,20 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
     editorConfig.push();
   }
 
-  static getWebviewContent(webview: Webview, extensionUri: Uri, document: TextDocument): string {
+  static getWebviewContent(
+    webview: Webview,
+    extensionUri: Uri,
+    document: TextDocument,
+    place: string | undefined
+  ): string {
     const nonce = getNonce();
     const assetUris = buildWebviewAssetUris(webview, extensionUri);
     return buildWebviewHtml({
       cspSource: webview.cspSource,
       nonce,
       resourceBaseUri: buildResourceBaseUri(webview, document),
+      place,
+      name: workspace.asRelativePath(document.uri).slice(-MAX_NAME_LENGTH),
       ...assetUris,
     });
   }

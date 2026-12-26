@@ -145,7 +145,7 @@ A few things work differently from the built-in text editor, or aren't supported
 
 - **Raw HTML shows as source.** Quoll displays it as plain text rather than rendering it, and saves it exactly as written.
 - **Images must be local and next to the document.** Relative paths such as `./img.png` display only for local files, and only when the image sits inside the document's own folder, so `../sibling/img.png` won't load. Remote (`https://…`) images are blocked. Pasted or dropped images must be PNG, JPEG, GIF or WebP, up to 10 MB.
-- **Closing right after an edit:** if Quoll can't save your last edit as the tab closes, it opens that text in a new untitled document so you don't lose it. Occasionally it can only show an error; if you see one, reopen the file to check what was saved.
+- **Closing right after an edit:** if Quoll can't save your last edit as the tab closes, it opens that text in an untitled document so you don't lose it. Occasionally it can only show an error; if you see one, reopen the file to check what was saved.
 - **Mixed line endings:** a file that mixes CRLF and LF is shown with a single kind of line ending. Opening and saving it without edits leaves the file on disk unchanged.
 - **No MDX:** only `.md` files open in Quoll; `.mdx` isn't supported.
 - **Not there yet:** a slash/block-insert menu, table column resizing, diff/git views and collaborative editing.

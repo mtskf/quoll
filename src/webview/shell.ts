@@ -2,6 +2,7 @@
 
 import { perfNow, perfRecord, perfReport } from "../shared/perf.js";
 import {
+  buildKeptTextMessage,
   buildSaveFlushDoneMessage,
   PROTOCOL_VERSION,
   type WebviewToHost,
@@ -9,6 +10,7 @@ import {
 import { renderBanners } from "./banners.js";
 import { type EditorHandle, mountEditor } from "./editor.js";
 import { getHost, subscribeToHost } from "./host.js";
+import { createTextKeeper, type TextKeeper } from "./kept-text.js";
 import { safePostMessage } from "./safe-post-message.js";
 import { type Action, initialState, reducer, type WebviewState } from "./state.js";
 
@@ -25,6 +27,10 @@ export type ShellOptions = {
   nonce: string;
   /** Webview-resource base URI for relative image resolution; "" = no base. */
   resourceBaseUri?: string;
+  /** Where text this page keeps may be handed over, and the document's path for
+   *  the messages about it; see kept-text.ts. Without a place none is kept. */
+  place?: string;
+  name?: string;
 };
 
 /** Register the post-init teardown listeners and return their remover.
@@ -41,20 +47,25 @@ export type ShellOptions = {
  *      leak fix depends on.
  *
  *  `onPageHide` is registered before `flushPending`'s pagehide listener to
- *  preserve the original fire order (perf session report, then flush).
+ *  preserve the original fire order (perf session report, then flush), and
+ *  `keepText` after it: what the flush could not settle is what must be kept.
+ *  `keepText` rides pagehide ONLY. Blur and hide also happen to a page that goes
+ *  on, where a loss note could be delivered in place of the text (kept-text.ts).
  */
 // Exported for tests.
 export function attachTeardownListeners(handlers: {
   onPageHide: (() => void) | null;
   flushPending: () => void;
+  keepText: () => void;
   onVisibilityChange: () => void;
 }): () => void {
-  const { onPageHide, flushPending, onVisibilityChange } = handlers;
+  const { onPageHide, flushPending, keepText, onVisibilityChange } = handlers;
   if (onPageHide) {
     window.addEventListener("pagehide", onPageHide, { once: true });
   }
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("pagehide", flushPending);
+  window.addEventListener("pagehide", keepText);
   window.addEventListener("blur", flushPending);
   return () => {
     if (onPageHide) {
@@ -62,12 +73,13 @@ export function attachTeardownListeners(handlers: {
     }
     document.removeEventListener("visibilitychange", onVisibilityChange);
     window.removeEventListener("pagehide", flushPending);
+    window.removeEventListener("pagehide", keepText);
     window.removeEventListener("blur", flushPending);
   };
 }
 
 export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
-  const { nonce, resourceBaseUri = "" } = opts;
+  const { nonce, resourceBaseUri = "", place, name = "" } = opts;
   // Skeleton DOM. The banner host sits above the editor mount; both live
   // inside one <main> so the existing styles.css selectors match.
   const main = document.createElement("main");
@@ -102,6 +114,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
 
   let state: WebviewState = initialState;
   let editor: EditorHandle | null = null;
+  // Null until init has succeeded: a dead init-error page must hold no lock.
+  let keeper: TextKeeper | null = null;
   const mountStart = QUOLL_PERF ? perfNow() : 0;
   let mountReported = false;
   let sessionReported = false;
@@ -166,10 +180,10 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   // discard in its way may be about an unrelated, earlier loss.
   //
   // The hold text promises a RETRY, not durability: on a re-grant edit-sync's
-  // drain brings the view forward to the held bytes and replays them, but until
-  // the host has applied that replay they exist only in this iframe. It is
-  // conditional, so it is not auto-cleared when write returns — it does not
-  // become false.
+  // drain brings the view forward to the held bytes and replays them. Until the
+  // host has applied that replay they are unconfirmed text like any other, kept
+  // by kept-text.ts. The promise is conditional, so it is not auto-cleared when
+  // write returns — it does not become false.
   //
   // No auto-fade: a real byte loss that disappears on a timer is back to being
   // no signal at all.
@@ -177,7 +191,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   const NOTICE_TEXT = {
     discard:
       "Quoll discarded pending edits while syncing this document. Review your recent changes and reapply anything missing; Undo cannot restore discarded edits.",
-    hold: "This document became read-only before Quoll could save your latest edits. They are lost if this editor closes; Quoll will retry if the document becomes writable again. Review your recent changes.",
+    hold: "This document became read-only before Quoll could save your latest edits. Quoll will retry if the document becomes writable again. Review your recent changes.",
     unsaved:
       "Quoll could not save an edit. Your text is still in this editor; Quoll will try again when you keep typing or leave the editor.",
     storm:
@@ -313,6 +327,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   function showDiscardNotice(draft: string): void {
     showNotice("discard");
     discardedDraft = draft;
+    keeper?.noteChange();
     offerDraftCopy();
   }
   // A Format Document that formatted: whatever an earlier run reported no
@@ -481,6 +496,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     onPasteFailure: () => {
       showNotice("paste-failed");
     },
+    onLocalChange: () => keeper?.noteChange(),
     onResyncStorm: showStormNotice,
     onLocalEditDiscarded: showDiscardNotice,
     onReadonlyHold: showHoldNotice,
@@ -593,6 +609,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
           });
           return;
         }
+        const isFirst = !state.ready;
         const applyStart = QUOLL_PERF ? perfNow() : 0;
         const editPending = editor.applyDocument(message);
         if (QUOLL_PERF) {
@@ -624,6 +641,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
         // no-op afterwards). After the reducer commit, so the restore lands on a
         // fully installed Document.
         editor.noteDocumentApplied();
+        if (isFirst) {
+          keeper?.take(true);
+        }
         return;
       }
       case "switch-command":
@@ -631,6 +651,12 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
         return;
       case "switch-aborted":
         editor?.abortSwitch();
+        return;
+      case "alive":
+        keeper?.take(false);
+        return;
+      case "kept-text-done":
+        keeper?.taken(message.id, message.ok);
         return;
       case "view-state-restore":
         // One-shot view-state restore from the host's workspace store. Pure side
@@ -703,6 +729,17 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     throw postErr;
   }
 
+  keeper = createTextKeeper({
+    place,
+    name,
+    unconfirmedTexts: () => [
+      ...(editor?.unsavedTexts() ?? []),
+      ...(discardedDraft === null ? [] : [discardedDraft]),
+    ],
+    send: (id, kept) => safePostMessage(getHost(), buildKeptTextMessage(id, kept), "kept-text"),
+    onCanStore: (canStore) => dispatch({ type: "can-store", canStore }),
+  });
+
   // Register teardown listeners now that init succeeded (see the const
   // declarations above for the rationale + the no-leak-on-init-failure note).
   // onPageHide (the perf session-report listener) rides this after-init set —
@@ -720,6 +757,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   const removeTeardownListeners = attachTeardownListeners({
     onPageHide,
     flushPending,
+    keepText: () => keeper?.keepAtEnd(),
     onVisibilityChange,
   });
 
@@ -727,6 +765,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     dispose() {
       shellDisposed = true;
       removeTeardownListeners();
+      keeper?.dispose();
       if (QUOLL_PERF) {
         reportSession();
       }

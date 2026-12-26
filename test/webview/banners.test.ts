@@ -36,4 +36,24 @@ describe("renderBanners", () => {
     renderBanners(host, state());
     expect(host.children.length).toBe(0);
   });
+
+  it("says that no recovery copy can be kept, beside a send failure", () => {
+    const host = document.createElement("div");
+    renderBanners(host, state({ canStore: false, sendFailure: internalError }));
+    const storage = host.querySelector(".quoll-banner:not(.error)");
+    expect(storage?.getAttribute("role")).toBe("alert");
+    expect(storage?.textContent).toBe(
+      "Quoll cannot keep a recovery copy here. If extensions restart, recent typing may be lost. Copy unsaved text before closing this window."
+    );
+    expect(host.children.length).toBe(2);
+  });
+
+  it("leaves a standing banner in place, so it is announced once", () => {
+    const host = document.createElement("div");
+    renderBanners(host, state({ canStore: false }));
+    const standing = host.firstElementChild;
+    renderBanners(host, state({ canStore: false, editInFlight: true }));
+    expect(standing).not.toBeNull();
+    expect(host.firstElementChild).toBe(standing);
+  });
 });

@@ -78,6 +78,29 @@
         // importing CodeMirror, so we expose the root element instead.
         window.__quollPreview = { view: null, root: null };
 
+        // No host confirms an edit here, so the page keeps the whole document. Keep it
+        // in memory: the browser's own localStorage would hold it after the last preview.
+        var kept = new Map();
+        Object.defineProperty(window, "localStorage", {
+          value: {
+            get length() {
+              return kept.size;
+            },
+            key: function (index) {
+              return Array.from(kept.keys())[index] ?? null;
+            },
+            getItem: function (key) {
+              return kept.get(key) ?? null;
+            },
+            setItem: function (key, value) {
+              kept.set(key, value);
+            },
+            removeItem: function (key) {
+              kept.delete(key);
+            },
+          },
+        });
+
         function runVariationJs() {
           try {
             {{VARIATION_JS}}
@@ -128,7 +151,8 @@
   </head>
   <body class="{{BODY_CLASS}}" data-vscode-theme-kind="{{BODY_THEME_KIND}}">
     <div class="quoll-preview-chip">{{LABEL}}</div>
-    <div id="root"></div>
+    <!-- Without data-place the page shows the banner that it can keep no copy. -->
+    <div id="root" data-place="local" data-name="preview.md"></div>
     <!-- The REAL shipped webview bundle (fresh dist/webview/index.js). -->
     <script type="module" src="/dist/webview/index.js"></script>
   </body>

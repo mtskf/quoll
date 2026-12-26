@@ -82,7 +82,7 @@ describe("write-failure-rescue-on-close", function () {
       const { harness, uri, file, panel } = await openQuoll("rescue-real");
       const { draft, gate } = await holdDraft(harness, panel);
       // Real path — after the last getHarness() call (see file header).
-      harness.openRescuedDraftOverride = null;
+      harness.openUntitledOverride = null;
 
       const closing = closeQuollTab(uri);
       closedWithRealRescue = true;
@@ -148,7 +148,7 @@ describe("write-failure-rescue-on-close", function () {
       assert.ok(await panel.document.save());
       // Real path, so "no untitled tab" is the rescue declining to run — not
       // the suppression swallowing it.
-      harness.openRescuedDraftOverride = null;
+      harness.openUntitledOverride = null;
 
       await closeQuollTab(uri);
       await tick(500);
@@ -158,14 +158,14 @@ describe("write-failure-rescue-on-close", function () {
     }
   });
 
-  it("routes the rescue's document open through openRescuedDraftOverride when one is installed", async () => {
+  it("routes the rescue's document open through openUntitledOverride when one is installed", async () => {
     assert.strictEqual(untitledTextTabs().length, 0, "precondition: no untitled tab open");
     // Pins the routing every other suite depends on to stay free of rescued
     // untitled documents.
     const { harness, uri, panel } = await openQuoll("rescue-override");
     const { draft, gate } = await holdDraft(harness, panel);
     const seen: string[] = [];
-    harness.openRescuedDraftOverride = (content) => {
+    harness.openUntitledOverride = (content) => {
       seen.push(content);
       return Promise.resolve();
     };
