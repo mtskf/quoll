@@ -190,6 +190,18 @@ export type SaveFlushDoneMessageShape = EnvelopeShape & {
   requestId: string;
 };
 
+export type AliveMessageShape = EnvelopeShape & { type: "alive" };
+export type KeptTextDoneMessageShape = EnvelopeShape & {
+  type: "kept-text-done";
+  id: string;
+  ok: boolean;
+};
+export type KeptTextMessageShape = EnvelopeShape & { type: "kept-text"; id: string } & {
+  name: string;
+  texts: string[];
+  complete: boolean;
+};
+
 export type PastePlainMessageShape = EnvelopeShape & { type: "paste-plain"; text: string };
 
 export type ViewStateWireShape = {
@@ -226,6 +238,8 @@ export type HostToWebviewShape =
   | PastePlainMessageShape
   | SwitchCommandMessageShape
   | SwitchAbortedMessageShape
+  | AliveMessageShape
+  | KeptTextDoneMessageShape
   | ViewStateRestoreMessageShape;
 
 export type WebviewToHostShape =
@@ -237,6 +251,7 @@ export type WebviewToHostShape =
   | ImageWriteMessageShape
   | ListDirectoryMessageShape
   | SaveFlushDoneMessageShape
+  | KeptTextMessageShape
   | ContextHandoffMessageShape
   | CodexContextHandoffMessageShape
   | LintDiagnosticsMessageShape
@@ -303,7 +318,7 @@ export interface TestHarnessShape {
   diskConflictPromptOverride:
     | ((message: string, ...actions: string[]) => Thenable<string | undefined>)
     | null;
-  openRescuedDraftOverride: ((content: string) => Thenable<unknown>) | null;
+  openUntitledOverride: ((content: string) => Thenable<unknown>) | null;
   // Read-only: the host writes `lastError` (via recordError); tests only
   // observe it. Mirrors the getter-only surface on the real TestHarness so
   // a test that tries `harness.lastError = null` (which would corrupt the

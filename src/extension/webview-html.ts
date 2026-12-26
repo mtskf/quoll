@@ -32,6 +32,11 @@ export type BuildWebviewHtmlInput = {
    *  in the webview entry (index.ts) and exposed to imageBlockField via the
    *  quollResourceBaseUri facet. */
   resourceBaseUri: string;
+  /** Where kept text may be handed over (`keptTextPlace`); missing when the page
+   *  may keep none. */
+  place: string | undefined;
+  /** The document's path, for messages only. */
+  name: string;
 };
 
 const NONCE_RE = /^[A-Za-z0-9+/=_-]+$/;
@@ -49,8 +54,13 @@ const NONCE_RE = /^[A-Za-z0-9+/=_-]+$/;
 const CSP_KEYWORD_RE = /^'[A-Za-z0-9-]+'$/;
 const CSP_SOURCE_TOKEN_RE = /^[^;"'<>&\s]+$/;
 
+/** A file name is free text: escape it, where the URIs above it are refused. */
+function escapeAttribute(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
 export function buildWebviewHtml(input: BuildWebviewHtmlInput): string {
-  const { cspSource, scriptUri, stylesUri, nonce, resourceBaseUri } = input;
+  const { cspSource, scriptUri, stylesUri, nonce, resourceBaseUri, place, name } = input;
   if (!nonce || !NONCE_RE.test(nonce)) {
     throw new Error(`buildWebviewHtml: invalid nonce (must match ${NONCE_RE})`);
   }
@@ -150,7 +160,7 @@ export function buildWebviewHtml(input: BuildWebviewHtmlInput): string {
   <body>
     <div id="root" data-nonce="${nonce}"${
       resourceBaseUri ? ` data-resource-base-uri="${resourceBaseUri}"` : ""
-    }></div>
+    }${place === undefined ? "" : ` data-place="${escapeAttribute(place)}"`} data-name="${escapeAttribute(name)}"></div>
     <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
   </body>
 </html>`;

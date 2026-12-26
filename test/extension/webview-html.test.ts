@@ -19,6 +19,8 @@ describe("buildWebviewHtml", () => {
     stylesUri: "https://example-cspsource/dist/webview/index.css",
     nonce: "abc123def456",
     resourceBaseUri: "",
+    place: "local",
+    name: "notes/a.md",
   };
 
   it("declares default-src 'none' (default-deny)", () => {
@@ -178,7 +180,7 @@ describe("buildWebviewHtml", () => {
     // style-src. The nonce is the same per-resolve value
     // already validated against NONCE_RE at the top of buildWebviewHtml,
     // so injecting it into a data attribute is safe.
-    expect(buildWebviewHtml(fixture)).toMatch(/<div\s+id="root"\s+data-nonce="abc123def456">/);
+    expect(buildWebviewHtml(fixture)).toMatch(/<div\s+id="root"\s+data-nonce="abc123def456"/);
   });
 
   it("throws when nonce contains a disallowed character (semicolon)", () => {
@@ -301,7 +303,7 @@ describe("buildWebviewHtml", () => {
       resourceBaseUri: "https://file+.vscode-resource.vscode-cdn.net/ws/notes/a.md",
     });
     expect(html).toMatch(
-      /<div\s+id="root"\s+data-nonce="abc123def456"\s+data-resource-base-uri="https:\/\/file\+\.vscode-resource\.vscode-cdn\.net\/ws\/notes\/a\.md">/
+      /<div\s+id="root"\s+data-nonce="abc123def456"\s+data-resource-base-uri="https:\/\/file\+\.vscode-resource\.vscode-cdn\.net\/ws\/notes\/a\.md"/
     );
   });
 
@@ -326,6 +328,24 @@ describe("buildWebviewHtml", () => {
     // symmetric with the cspSource per-token gate (CSP_SOURCE_TOKEN_RE).
     expect(() => buildWebviewHtml({ ...fixture, resourceBaseUri: "https://x&#34y" })).toThrow(
       /buildWebviewHtml: resourceBaseUri contains disallowed character/
+    );
+  });
+
+  it("stamps the kept-text place and name on #root", () => {
+    const html = buildWebviewHtml(fixture);
+    expect(html).toContain('data-place="local"');
+    expect(html).toContain('data-name="notes/a.md"');
+  });
+
+  it("omits data-place when there is none, so the page keeps no text", () => {
+    expect(buildWebviewHtml({ ...fixture, place: undefined })).not.toContain("data-place");
+  });
+
+  it("escapes a name that would leave its attribute", () => {
+    // A file name is free text, so it is escaped where the URIs are refused.
+    const html = buildWebviewHtml({ ...fixture, name: `a & b"><img src='x'>&quot;.md` });
+    expect(html).toContain(
+      'data-name="a &#38; b&#34;&#62;&#60;img src=&#39;x&#39;&#62;&#38;quot;.md"'
     );
   });
 });

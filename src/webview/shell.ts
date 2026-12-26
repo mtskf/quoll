@@ -632,6 +632,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
       case "switch-aborted":
         editor?.abortSwitch();
         return;
+      case "alive":
+      case "kept-text-done":
+        return;
       case "view-state-restore":
         // One-shot view-state restore from the host's workspace store. Pure side
         // channel like caret-apply: it never enters the reducer. The editor holds

@@ -146,7 +146,7 @@ describe("pending-edit-dispose-drain", function () {
     // Installed AFTER the last getHarness(): the suite-wide no-op override is
     // re-applied by getHarness().
     const rescued: string[] = [];
-    harness.openRescuedDraftOverride = (content) => {
+    harness.openUntitledOverride = (content) => {
       rescued.push(content);
       return Promise.resolve();
     };
@@ -208,7 +208,7 @@ describe("pending-edit-dispose-drain", function () {
       return gate.promise;
     };
     const rescued: string[] = [];
-    harness.openRescuedDraftOverride = (content) => {
+    harness.openUntitledOverride = (content) => {
       rescued.push(content);
       return Promise.resolve();
     };

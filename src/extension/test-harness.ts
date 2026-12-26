@@ -203,16 +203,13 @@ interface TestOverrides {
   diskConflictPrompt:
     | ((message: string, ...actions: string[]) => Thenable<string | undefined>)
     | null;
-  /** When non-null, the panel routes the write-failure rescue's document open
-   *  through this instead of `workspace.openTextDocument` +
-   *  `window.showTextDocument`. Both entry points go through it: the
-   *  dispose-time rescue and the post-dispose drain rescue. The E2E harness
-   *  installs a no-op here by default: the real rescue leaves a DIRTY untitled
-   *  document when unsaved bytes need rescue after close, which would
-   *  steal the active editor from the next test and raise a save prompt the
-   *  headless host cannot answer. Only the rescue's own suite clears it to
-   *  exercise the real path. */
-  openRescuedDraft: ((content: string) => Thenable<unknown>) | null;
+  /** When non-null, the panel opens untitled documents through this instead of
+   *  `openUntitled`: the write-failure rescue (at dispose and after the drain)
+   *  and the text a page kept. The E2E harness installs a no-op here by default:
+   *  the real call leaves a DIRTY untitled document, which would raise a save
+   *  prompt the headless host cannot answer. Only the suites about it clear it
+   *  to exercise the real path. */
+  openUntitled: ((content: string) => Thenable<unknown>) | null;
 }
 
 /** Fresh all-null override registry — the single source of truth for
@@ -228,7 +225,7 @@ function createOverrides(): TestOverrides {
     buildWebviewHtml: null,
     writeImageFile: null,
     diskConflictPrompt: null,
-    openRescuedDraft: null,
+    openUntitled: null,
   };
 }
 
@@ -373,15 +370,14 @@ export class TestHarness {
     this._overrides.diskConflictPrompt = override;
   }
 
-  /** Read by the panel's shared rescue helper (at dispose and on a post-dispose
-   *  drain) to route the write-failure rescue's document open through a test
-   *  override — see `TestOverrides.openRescuedDraft`. */
-  get openRescuedDraftOverride(): ((content: string) => Thenable<unknown>) | null {
-    return this._overrides.openRescuedDraft;
+  /** Read by the panel to open untitled documents through a test override — see
+   *  `TestOverrides.openUntitled`. */
+  get openUntitledOverride(): ((content: string) => Thenable<unknown>) | null {
+    return this._overrides.openUntitled;
   }
 
-  set openRescuedDraftOverride(override: ((content: string) => Thenable<unknown>) | null) {
-    this._overrides.openRescuedDraft = override;
+  set openUntitledOverride(override: ((content: string) => Thenable<unknown>) | null) {
+    this._overrides.openUntitled = override;
   }
 
   /** Read-only view of the last `showError` argument — see `_lastError`
