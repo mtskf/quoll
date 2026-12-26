@@ -13,13 +13,15 @@
     if (this !== localStorage || !rig.refuse) {
       return setItem.call(this, key, value);
     }
-    const refused = rig.refuse === "all" || value.includes("LATE");
-    // What became of Quoll's attempts to keep the text once the host was dead, for the
-    // next page to read, since this one is closing. Other keys are not such an attempt.
-    // One refusal is enough: a small note may well be stored after it.
-    if (rig.old && key.startsWith("quoll.kept.")) {
-      if (refused || !sessionStorage.getItem("rig.keeping")) {
-        setItem.call(sessionStorage, "rig.keeping", refused ? "refused" : "stored");
+    const late = value.includes("LATE");
+    const refused = rig.refuse === "all" || late;
+    // Did Quoll try to keep the late text once the host was dead? The next page is asked,
+    // since this one is closing. Other keys do not count, nor does the small note that
+    // only tells of a loss: `texts` is empty there. In any other entry the rig cannot see
+    // the late text, so it cannot tell. Once the text was refused, that settles it.
+    if (rig.old && key.startsWith("quoll.kept.") && !value.includes('"texts":[]')) {
+      if (late || !sessionStorage.getItem("rig.keeping")) {
+        setItem.call(sessionStorage, "rig.keeping", late ? "refused" : "unclear");
       }
     }
     if (refused) {

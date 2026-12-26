@@ -1,7 +1,9 @@
 // The restart rig's scenarios. Each drives a real VS Code window; see run.mjs.
 //
-// `check` is for what Quoll must do. Anything else that goes wrong throws, and the
-// runner reports it as "the rig could not measure this".
+// `check` is for what Quoll must do: a failed one makes the scenario a FAIL, whatever
+// happens later. Anything else that goes wrong throws, which is RIG? if no check had
+// failed before. So a check must not fail merely because the window is gone: read the
+// window for it, which throws then.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -286,8 +288,8 @@ const lateWriteRefused = (what) =>
     await d.poll("the message", async () => (await news()).length > 0, 10_000).catch(() => {});
     const next = await d.poll("a live page", d.livePage);
     const keeping = await next.frame.evaluate(() => sessionStorage.getItem("rig.keeping"));
-    if (keeping === "stored") {
-      throw new Error("Quoll stored something, and the fault did not refuse any of it");
+    if (keeping === "unclear") {
+      throw new Error("Quoll wrote an entry in which the rig cannot see the late text");
     }
     d.check("Quoll tried to keep the late text", keeping === "refused", keeping);
     d.check("one message reports the loss", (await news()).length === 1, await d.toasts());
