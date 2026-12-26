@@ -203,6 +203,26 @@ describe("TableBlockWidget release outside the widget", () => {
     ]);
   });
 
+  // The press half of the row above. Only a PRIMARY press proves the armed
+  // release was lost; a right press can land while the left button is still
+  // held, and disarming on it would silently drop the range being drawn.
+  it("a non-primary press does not cancel the gesture", () => {
+    const dispatched: unknown[] = [];
+    const { mount } = stubViewWithCaret(
+      dispatched,
+      [{ text: "alpha", offset: 2 }],
+      [],
+      () => BELOW
+    );
+    const dom = mount(makeWidget(SRC));
+    press(dom.querySelectorAll("td")[0] as HTMLElement, "mousedown", 30, 30);
+    press(document.body, "mousedown", 200, 200, { button: 2 });
+    press(document.body, "mouseup", 30, 400);
+    expect(dispatched, "the left release still lands the range").toEqual([
+      { selection: { anchor: SRC.indexOf("alpha") + 2, head: BELOW } },
+    ]);
+  });
+
   // The phase of the DISARM listener (the document `mousedown`), pinned. No
   // other row here distinguishes capture from bubble for it — they all disarm
   // through presses nothing interferes with. Its pair is the row below, which

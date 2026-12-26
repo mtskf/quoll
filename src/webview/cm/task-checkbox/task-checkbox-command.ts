@@ -16,8 +16,9 @@
 //      only when `isContentlessTaskParagraph` confirms it is the item's
 //      first content). Catches the insert-above race where the captured
 //      `from` now points at a DIFFERENT (still-valid) marker (EH round-2 #21).
-//   4. try/catch on dispatch — destroyed-view race during webview
-//      tear-down (Codex round-1 #9 / EH round-1 #3).
+//   4. try/catch on dispatch — it throws if an update is already in
+//      progress or a transaction filter/extender throws. (A destroyed
+//      view does not throw: `EditorView.update` returns early.)
 //
 // `isolateHistory.of("full")` forces each toggle into its own undo
 // group (Codex round-1 #8 / EH round-1 #2).
@@ -40,7 +41,7 @@ import { isContentlessTaskParagraph, TASK_MARKER_RE } from "./task-marker-shape.
 
 /** Toggle the GFM task-list checkbox marker that starts at `markerFrom`.
  *  Returns `true` when a dispatch was issued, `false` when any guard
- *  aborted the toggle or the dispatch threw on a dead view.
+ *  aborted the toggle or the dispatch threw.
  *
  *  The function is total in the sense that it NEVER throws — every
  *  abort path returns `false` and never partially mutates the doc. */
@@ -97,9 +98,9 @@ export function toggleTaskCheckbox(view: EditorView, markerFrom: number): boolea
   // GFM canonical lowercase `x` on toggle to checked; space on toggle
   // to unchecked. `[X]` normalises to `[ ]` → ` ` → `[x]` (Risks #2).
   const next = checked ? " " : "x";
-  // (4) try/catch — destroyed-view race during webview tear-down
-  // (Codex round-1 #9 / EH round-1 #3). The catch path is silent to
-  // the user — Risks §11 documents the no-feedback gap.
+  // (4) try/catch — re-entrant update or a throwing transaction
+  // filter/extender. The catch path is silent to the user — Risks §11
+  // documents the no-feedback gap.
   try {
     view.dispatch({
       changes: { from: markerFrom + 1, to: markerFrom + 2, insert: next },
@@ -165,8 +166,8 @@ export function findTaskMarkerOnLine(state: EditorState, pos: number): number | 
 
 /** Toggle the task-list checkbox on the caret's (or selected) line. Returns
  *  `true` when a toggle was dispatched (so the keymap claims the chord), `false` when the
- *  target is not a task line OR a `toggleTaskCheckbox` guard aborted (read-only,
- *  dead view) — so the chord passes through as a no-op on ordinary lines, same
+ *  target is not a task line OR a `toggleTaskCheckbox` guard aborted (e.g.
+ *  read-only) — so the chord passes through as a no-op on ordinary lines, same
  *  posture as the lint-fix / code-ref caret commands.
  *
  *  Targets ONE line, from the MAIN selection only: the line its head is on, or
