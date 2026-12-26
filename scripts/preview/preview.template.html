@@ -78,6 +78,29 @@
         // importing CodeMirror, so we expose the root element instead.
         window.__quollPreview = { view: null, root: null };
 
+        // No host confirms an edit here, so the page keeps the whole document. Keep it
+        // in memory: the browser's own localStorage would hold it after the last preview.
+        var kept = new Map();
+        Object.defineProperty(window, "localStorage", {
+          value: {
+            get length() {
+              return kept.size;
+            },
+            key: function (index) {
+              return Array.from(kept.keys())[index] ?? null;
+            },
+            getItem: function (key) {
+              return kept.get(key) ?? null;
+            },
+            setItem: function (key, value) {
+              kept.set(key, value);
+            },
+            removeItem: function (key) {
+              kept.delete(key);
+            },
+          },
+        });
+
         function runVariationJs() {
           try {
             {{VARIATION_JS}}
@@ -88,20 +111,6 @@
 
         var api = {
           postMessage: function (message) {
-            // Text kept by an earlier preview: take it and drop it, or each one would
-            // leave its document in this browser's localStorage.
-            if (message && message.type === "kept-text") {
-              window.postMessage(
-                {
-                  protocol: {{PROTOCOL_VERSION}},
-                  type: "kept-text-done",
-                  id: message.id,
-                  ok: true,
-                },
-                "*"
-              );
-              return;
-            }
             console.log("[webview→host]", message);
             if (message && message.type === "ready") {
               window.postMessage(

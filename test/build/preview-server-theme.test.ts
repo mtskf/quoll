@@ -242,25 +242,33 @@ describe("preview server — the document body reaches DOC verbatim", () => {
   });
 });
 
-describe("preview page — text kept by an earlier preview", () => {
-  it("is taken without logging it, so previews do not pile up in localStorage", async () => {
+describe("preview page — text that the page keeps", () => {
+  type KeptStorage = {
+    length: number;
+    key(index: number): string | null;
+    getItem(key: string): string | null;
+    setItem(key: string, value: string): void;
+    removeItem(key: string): void;
+  };
+
+  it("stays in the page's memory, never in the browser's localStorage", async () => {
     const { body } = await fetchInstance({ content: "# hi\n" });
-    const posted: unknown[] = [];
-    const log = vi.fn();
-    const window: Record<string, unknown> = { postMessage: (m: unknown) => posted.push(m) };
     const inline = body.match(/<script>([\s\S]*?)<\/script>/);
-    new Script(inline?.[1] ?? "").runInNewContext({ window, console: { log } });
-    const api = (window.acquireVsCodeApi as () => { postMessage: (m: unknown) => void })();
-    api.postMessage({
-      protocol: PROTOCOL_VERSION,
-      type: "kept-text",
-      id: "one",
-      texts: ["secret"],
-    });
-    expect(posted).toEqual([
-      { protocol: PROTOCOL_VERSION, type: "kept-text-done", id: "one", ok: true },
-    ]);
-    expect(log).not.toHaveBeenCalled();
+    const load = () => {
+      const real = { setItem: vi.fn() };
+      const window: Record<string, unknown> = { localStorage: real };
+      new Script(inline?.[1] ?? "").runInNewContext({ window });
+      return { real, storage: window.localStorage as KeptStorage };
+    };
+    const { real, storage } = load();
+    storage.setItem("one", "text");
+    storage.setItem("two", "text");
+    storage.removeItem("one");
+    expect(real.setItem).not.toHaveBeenCalled();
+    expect([storage.length, storage.key(0), storage.key(1)]).toEqual([1, "two", null]);
+    expect([storage.getItem("one"), storage.getItem("two")]).toEqual([null, "text"]);
+    // A later preview finds nothing, so it has nothing to hand over and log.
+    expect(load().storage.length).toBe(0);
   });
 });
 
