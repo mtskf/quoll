@@ -749,6 +749,15 @@ describe("dead tabs", () => {
       expect(recorded()).toEqual([]);
     });
 
+    it("does not come after a replacement, even by a page that cannot store", async () => {
+      startsWith = false;
+      put(1, quoll("a.md"));
+      startHost(recordOf(["a.md"]));
+      await settle();
+      expect(warnings).toEqual([]);
+      expect(recorded()).toEqual(["a.md false"]);
+    });
+
     it("does not come when the new page starts late", async () => {
       startsWith = null;
       put(1, quoll("a.md"));
