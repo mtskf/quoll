@@ -6,7 +6,7 @@
 // window for it, which throws then.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** What a user does and sees, on top of what the runner hands over. */
@@ -301,6 +301,33 @@ const lateWriteRefused = (what) =>
     d.check("nothing is left in either store", left.length === 0, left);
   });
 
+/** The user closes a dead tab with late text while other Quoll pages are open: a hidden
+ *  dead one, and a living one for each of `living`. Unsaved changes keep the tab from
+ *  being reopened before. `next` is the fate of the first try to open the late text. */
+const closedByHand = (living, next, finish) =>
+  scenario(async (d) => {
+    await d.openInQuoll("b.md");
+    await d.openInQuoll("a.md");
+    await d.type("KNOWN ");
+    await d.killHost();
+    await d.type("");
+    await d.typeLate();
+    for (const file of living) {
+      await d.openInQuoll(file);
+    }
+    const nextUntitled = join(d.logDir, "next-untitled");
+    if (next) {
+      writeFileSync(nextUntitled, next);
+    }
+    await d.showTab("a.md");
+    if (!(await d.pageInFront())?.old) {
+      throw new Error("the tab of a.md is not dead any more");
+    }
+    await d.closeTab();
+    await d.pressInDialog(/Don.t Save/);
+    await finish(d, () => d.poll("the first try", () => !existsSync(nextUntitled)));
+  });
+
 /** Nothing died: these tabs, these `openWith` calls since the start, and no message. */
 async function checkQuiet(d, { tabs, openedWith }) {
   await d.sleep(6000);
@@ -383,6 +410,31 @@ export const scenarios = {
 
   lateTextRefused: lateWriteRefused("text"),
   lateStoreRefused: lateWriteRefused("all"),
+
+  closedByHand: closedByHand(["c.md"], null, async (d) => {
+    await d.checkHandedOver("LATE", 10_000);
+  }),
+  receiverDies: closedByHand(["c.md"], "hangs", async (d, firstTry) => {
+    await firstTry();
+    await d.killHost();
+    // Its lock holds the text until the page of the dead receiver is gone.
+    await d.showTab("c.md");
+    await d.closeTab();
+    await d.openInQuoll("d.md");
+    await d.checkHandedOver("LATE", 10_000);
+  }),
+  openingFails: closedByHand(["c.md", "d.md"], "fails", async (d, firstTry) => {
+    await firstTry();
+    const errors = async () =>
+      (await d.toasts()).filter((t) => t.includes("could not reopen the unsaved draft for a.md"));
+    await d.poll("the error", async () => (await errors()).length > 0, 5000).catch(() => {});
+    d.check(
+      "one error reports the failed opening",
+      (await errors()).length === 1,
+      await d.toasts()
+    );
+    await d.checkHandedOver("LATE", 10_000);
+  }),
 
   reloadWindow: healthy(async (d) => {
     const before = d.hosts().length;
