@@ -9,9 +9,11 @@ import {
   type WebviewToHost,
 } from "../shared/protocol.js";
 import { renderBanners } from "./banners.js";
+import { type CopyDraftButton, createCopyDraftButton } from "./copy-draft-button.js";
 import { type EditorHandle, mountEditor } from "./editor.js";
 import { noteFocusAtEnd, takeFocusNote } from "./focus-note.js";
 import { getHost, subscribeToHost } from "./host.js";
+import { createHostPulse, type HostPulse } from "./host-pulse.js";
 import { createTextKeeper, type TextKeeper } from "./kept-text.js";
 import { safePostMessage } from "./safe-post-message.js";
 import { type Action, initialState, reducer, type WebviewState } from "./state.js";
@@ -97,8 +99,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   // (onLocalEditDiscarded), un-posted edits held under a readonly document
   // (onReadonlyHold), and an Edit the host refused (onEditRefused) — plus the
   // outcome of a Format Document that did not format (see below). It lives
-  // OUTSIDE bannerHost so the reducer-driven renderBanners (replaceChildren)
-  // never clobbers it, and it is NOT reducer
+  // OUTSIDE bannerHost so the reducer-driven renderBanners, which removes every
+  // child that is not one of its banners, never clobbers it, and it is NOT reducer
   // state — none of the signals is a document error.
   //
   // The CONTAINER is created here, at mount, and is never removed — only
@@ -120,6 +122,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   let editor: EditorHandle | null = null;
   // Null until init has succeeded: a dead init-error page must hold no lock.
   let keeper: TextKeeper | null = null;
+  // The same: such a page already says what is wrong.
+  let pulse: HostPulse | null = null;
   const mountStart = QUOLL_PERF ? perfNow() : 0;
   let mountReported = false;
   let viewStateReceived = false;
@@ -243,8 +247,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   let stormNoticeShown = false;
   // The latest lost text stays available until the notice is dismissed.
   let discardedDraft: string | null = null;
-  // A late clipboard result cannot relabel a newer draft or copy attempt.
-  let copyAttempt = 0;
+  let discardCopy: CopyDraftButton | null = null;
   // Returns whether the slot now carries `kind`: false only for the priority
   // decline. showHoldNotice forwards it; the other writers ignore it.
   function showNotice(kind: NoticeKind): boolean {
@@ -283,7 +286,6 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
       noticeHost.replaceChildren();
       noticeKind = null;
       discardedDraft = null;
-      copyAttempt++;
     });
     notice.append(text, dismiss);
     noticeHost.replaceChildren(notice);
@@ -295,39 +297,11 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     if (dismiss === null) {
       return;
     }
-    let copy = noticeHost.querySelector<HTMLButtonElement>(".quoll-resync-notice-copy");
-    if (copy === null) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "quoll-resync-notice-copy";
-      button.addEventListener("click", () => {
-        const draft = discardedDraft;
-        if (draft === null) {
-          return;
-        }
-        const attempt = ++copyAttempt;
-        const failed = (err: unknown): void => {
-          if (attempt !== copyAttempt) {
-            return;
-          }
-          console.warn("[quoll] copy draft failed", err);
-          button.textContent = "Copy failed";
-        };
-        try {
-          navigator.clipboard.writeText(draft).then(() => {
-            if (attempt === copyAttempt) {
-              button.textContent = "Copied";
-            }
-          }, failed);
-        } catch (err) {
-          failed(err);
-        }
-      });
-      dismiss.before(button);
-      copy = button;
+    if (noticeHost.querySelector(".quoll-copy-draft") === null) {
+      discardCopy = createCopyDraftButton(() => discardedDraft);
+      dismiss.before(discardCopy.element);
     }
-    copyAttempt++;
-    copy.textContent = "Copy draft";
+    discardCopy?.reset();
   }
   function showDiscardNotice(draft: string): void {
     showNotice("discard");
@@ -475,7 +449,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     }
     state = next;
     syncTheme(prev, next);
-    renderBanners(bannerHost, next);
+    renderBanners(bannerHost, next, () => editor?.currentText() ?? "");
     // SINGLE drain entry, fired AFTER state + DOM update so canPost()
     // (inside edit-sync) reads the fresh reducer gate.
     //
@@ -523,6 +497,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   });
 
   const unsubscribe = subscribeToHost((message) => {
+    // First: the message itself must find the page unpaused.
+    pulse?.heard();
     // Routed via `switch` with a `default: never` exhaustiveness guard
     // (mirroring `QuollEditorPanel.handleInbound`) so a future
     // host→webview message type cannot silently fall through to the
@@ -765,6 +741,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     tellCanStore(true);
   }
 
+  pulse = createHostPulse((hostLost) => dispatch({ type: "host-lost", hostLost }));
+
   // Register teardown listeners now that init succeeded (see the const
   // declarations above for the rationale + the no-leak-on-init-failure note).
   // onPageHide (the perf session-report listener) rides this after-init set —
@@ -794,6 +772,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
       shellDisposed = true;
       removeTeardownListeners();
       keeper?.dispose();
+      pulse?.dispose();
       if (QUOLL_PERF) {
         reportSession();
       }

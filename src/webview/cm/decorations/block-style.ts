@@ -807,7 +807,8 @@ export const blockquoteRule = ViewPlugin.fromClass(
 /** Selection-AWARE ViewPlugin for the fenced-code panel. Same triggers as
  *  blockquoteRule PLUS `selectionSet` (a concealed fence row collapses and the
  *  panel edge follows the first/last VISIBLE line, so the geometry depends on
- *  the caret). CodeMirror unions this plugin's Decoration.line classes with
+ *  the caret) and `readOnly`, which can change alone (host-lock.ts) and gates the
+ *  header bar. CodeMirror unions this plugin's Decoration.line classes with
  *  blockquoteRule's on a shared `> ```…` ` line, so a nested fence still gets
  *  both. Module-level const so `view.plugin(fencedCodePanel)` resolves in tests. */
 // Exported for tests.
@@ -825,6 +826,7 @@ export const fencedCodePanel = ViewPlugin.fromClass(
         u.docChanged ||
         u.viewportChanged ||
         u.selectionSet ||
+        u.startState.readOnly !== u.state.readOnly ||
         syntaxTree(u.startState) !== syntaxTree(u.state) ||
         u.startState.facet(quollSyntaxExclusionZones) !== u.state.facet(quollSyntaxExclusionZones)
       ) {

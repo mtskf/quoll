@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { expect } from "vitest";
 
 import {
+  buildAliveMessage,
   type DocumentEol,
   type DocumentMessage,
   type EditMessage,
@@ -73,6 +74,8 @@ export async function productionPasteFixture(
             }
           });
           send(snapshot);
+          // As the real host does. Without it the page would pause after 15 seconds.
+          win.setInterval(() => send(buildAliveMessage()), 5000);
         }
         if (message.type === "edit") {
           snapshot = {

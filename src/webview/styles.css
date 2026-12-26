@@ -309,8 +309,11 @@ html body {
     height: 100%;
   }
 
-  /* Local send-failure banner. */
+  /* Banners from the reducer state (banners.ts). */
   .quoll-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
     padding: 0.5em 1em;
     margin: 0 0 0.5em;
     font-size: 0.9em;
@@ -370,18 +373,19 @@ html body {
     cursor: pointer;
   }
 
-  /* Copy the lost draft before dismissing the notice. */
-  .quoll-resync-notice-copy {
+  /* In the discard notice, before its dismiss control, and in the pause banner. */
+  .quoll-copy-draft {
     flex: 0 0 auto;
     margin-left: auto;
     padding: 0.2em 0.6em;
-    border: none;
+    /* High contrast themes have a border, and no background, for such a button. */
+    border: 1px solid var(--vscode-contrastBorder, transparent);
     background: var(--vscode-button-secondaryBackground);
     color: var(--vscode-button-secondaryForeground);
     cursor: pointer;
   }
 
-  .quoll-resync-notice-copy + .quoll-resync-notice-dismiss {
+  .quoll-copy-draft + .quoll-resync-notice-dismiss {
     margin-left: 0;
   }
 

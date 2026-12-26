@@ -1,12 +1,17 @@
 // Prepended to the webview bundle in the scratch copy of Quoll that the restart rig
 // installs, so it runs before Quoll's own code.
 {
-  // `old`: this page was there when the host died.
+  // `old`: this page was there when the host died. `hung`: when it hung.
   // `refuse`: what localStorage refuses from now on. "text" is any value that holds
   // the word the rig types late, so a small note without text still fits; "all" is
   // every write. In `sessionStorage` it holds for every later page, from its start.
   // `dropEdits`: the host gets no edit from now on.
-  const rig = { old: false, refuse: sessionStorage.getItem("rig.refuse"), dropEdits: false };
+  const rig = {
+    old: false,
+    hung: false,
+    refuse: sessionStorage.getItem("rig.refuse"),
+    dropEdits: false,
+  };
   globalThis.__quollRig = rig;
 
   const acquire = globalThis.acquireVsCodeApi;

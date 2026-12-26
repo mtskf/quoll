@@ -401,7 +401,16 @@ describe("reducer — purity", () => {
     const a = reducer(initialState, docAction({ docVersion: 1 }));
     // Pin the property set so additions / removals show up as test diffs.
     expect(Object.keys(a).sort()).toEqual(
-      ["canStore", "canWrite", "docVersion", "editInFlight", "ready", "sendFailure", "theme"].sort()
+      [
+        "canStore",
+        "canWrite",
+        "docVersion",
+        "editInFlight",
+        "hostLost",
+        "ready",
+        "sendFailure",
+        "theme",
+      ].sort()
     );
   });
 
@@ -453,5 +462,15 @@ describe("reducer — can-store", () => {
       themeKind: "light",
     });
     expect(seeded.canStore).toBe(false);
+  });
+});
+
+describe("reducer — host-lost", () => {
+  it("starts false, follows the action and changes nothing else", () => {
+    expect(initialState.hostLost).toBe(false);
+    const lost = reducer(initialState, { type: "host-lost", hostLost: true });
+    expect(lost).toEqual({ ...initialState, hostLost: true });
+    expect(reducer(lost, { type: "host-lost", hostLost: true })).toBe(lost);
+    expect(reducer(lost, { type: "host-lost", hostLost: false })).toEqual(initialState);
   });
 });

@@ -1,7 +1,7 @@
 // Webview UI / protocol state reducer.
 //
 // Why a hand-rolled reducer (and not Jotai/Zustand/Redux): the state
-// surface is tiny (seven fields) and the transitions encode the protocol
+// surface is tiny (eight fields) and the transitions encode the protocol
 // invariants (docVersion monotonicity, single-flight Edit, save-policy
 // gating). Keeping the spec inside an ~80-line pure function means there
 // is no third-party store to migrate when its maintainer disappears.
@@ -49,6 +49,9 @@ export type WebviewState = {
   /** Can this page keep a copy of text no host has confirmed (kept-text.ts)?
    *  While it cannot, a banner says so; editing goes on. */
   readonly canStore: boolean;
+  /** No message from the host for a while (host-pulse.ts). Until the next one a
+   *  banner says so, and the editor takes no input (cm/host-lock.ts). */
+  readonly hostLost: boolean;
 };
 
 export type Action =
@@ -76,6 +79,7 @@ export type Action =
   | { readonly type: "post-edit" }
   | { readonly type: "send-failure"; readonly message: string }
   | { readonly type: "can-store"; readonly canStore: boolean }
+  | { readonly type: "host-lost"; readonly hostLost: boolean }
   | {
       /** Next user keystroke after a failed send attempt
        *  (sendFailure != null). Clears the gate so the debounced
@@ -102,6 +106,7 @@ export const initialState: WebviewState = Object.freeze({
   editInFlight: false,
   sendFailure: null,
   canStore: true,
+  hostLost: false,
 });
 
 /** Save-policy gate: does the current UI/protocol state PERMIT the webview
@@ -151,6 +156,7 @@ export function reducer(state: WebviewState, action: Action): WebviewState {
         // field pruning).
         sendFailure: null,
         canStore: state.canStore,
+        hostLost: state.hostLost,
       };
     }
     case "theme": {
@@ -189,6 +195,9 @@ export function reducer(state: WebviewState, action: Action): WebviewState {
     }
     case "can-store": {
       return action.canStore === state.canStore ? state : { ...state, canStore: action.canStore };
+    }
+    case "host-lost": {
+      return action.hostLost === state.hostLost ? state : { ...state, hostLost: action.hostLost };
     }
     case "local-edit-attempt": {
       if (state.sendFailure === null) {
