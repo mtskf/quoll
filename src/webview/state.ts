@@ -1,7 +1,7 @@
 // Webview UI / protocol state reducer.
 //
 // Why a hand-rolled reducer (and not Jotai/Zustand/Redux): the state
-// surface is tiny (six fields) and the transitions encode the protocol
+// surface is tiny (seven fields) and the transitions encode the protocol
 // invariants (docVersion monotonicity, single-flight Edit, save-policy
 // gating). Keeping the spec inside an ~80-line pure function means there
 // is no third-party store to migrate when its maintainer disappears.
@@ -44,10 +44,11 @@ export type WebviewState = {
    *  (closed MessagePort, structuredClone error, host throttle) during
    *  a post-edit call, or when the document exceeds the wire size limit.
    *  Blocks further post-edit transitions until cleared by the next
-   *  non-stale Document or a local-edit-attempt retry. The sole surviving
-   *  webview banner surface (C8 retired the PM-bridge parse-warning /
-   *  parse-error machinery). */
+   *  non-stale Document or a local-edit-attempt retry. */
   readonly sendFailure: string | null;
+  /** Can this page keep a copy of text no host has confirmed (kept-text.ts)?
+   *  While it cannot, a banner says so; editing goes on. */
+  readonly canStore: boolean;
 };
 
 export type Action =
@@ -74,6 +75,7 @@ export type Action =
   | { readonly type: "theme"; readonly themeKind: ThemeKind }
   | { readonly type: "post-edit" }
   | { readonly type: "send-failure"; readonly message: string }
+  | { readonly type: "can-store"; readonly canStore: boolean }
   | {
       /** Next user keystroke after a failed send attempt
        *  (sendFailure != null). Clears the gate so the debounced
@@ -99,6 +101,7 @@ export const initialState: WebviewState = Object.freeze({
   canWrite: false,
   editInFlight: false,
   sendFailure: null,
+  canStore: true,
 });
 
 /** Save-policy gate: does the current UI/protocol state PERMIT the webview
@@ -147,6 +150,7 @@ export function reducer(state: WebviewState, action: Action): WebviewState {
         // can resume editing (existing behavior; kept after the warning-
         // field pruning).
         sendFailure: null,
+        canStore: state.canStore,
       };
     }
     case "theme": {
@@ -182,6 +186,9 @@ export function reducer(state: WebviewState, action: Action): WebviewState {
       // successful send, so a failed post never raised it — and an earlier
       // Edit that did go out is still awaiting its ack.
       return { ...state, sendFailure: action.message };
+    }
+    case "can-store": {
+      return action.canStore === state.canStore ? state : { ...state, canStore: action.canStore };
     }
     case "local-edit-attempt": {
       if (state.sendFailure === null) {

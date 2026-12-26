@@ -401,7 +401,7 @@ describe("reducer — purity", () => {
     const a = reducer(initialState, docAction({ docVersion: 1 }));
     // Pin the property set so additions / removals show up as test diffs.
     expect(Object.keys(a).sort()).toEqual(
-      ["canWrite", "docVersion", "editInFlight", "ready", "sendFailure", "theme"].sort()
+      ["canStore", "canWrite", "docVersion", "editInFlight", "ready", "sendFailure", "theme"].sort()
     );
   });
 
@@ -437,5 +437,21 @@ describe("reducer — readonly compile-time pin", () => {
     const stateAllReadonly: AssertEqual<WebviewState, Readonly<WebviewState>> = true;
     const actionAllReadonly: AssertEqual<Action, Readonly<Action>> = true;
     expect(stateAllReadonly && actionAllReadonly).toBe(true);
+  });
+});
+
+describe("reducer — can-store", () => {
+  it("starts true, follows the action and outlives a Document", () => {
+    expect(initialState.canStore).toBe(true);
+    const off = reducer(initialState, { type: "can-store", canStore: false });
+    expect(off.canStore).toBe(false);
+    expect(reducer(off, { type: "can-store", canStore: false })).toBe(off);
+    const seeded = reducer(off, {
+      type: "document",
+      docVersion: 1,
+      canWrite: true,
+      themeKind: "light",
+    });
+    expect(seeded.canStore).toBe(false);
   });
 });

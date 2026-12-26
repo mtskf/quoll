@@ -32,9 +32,11 @@ const nonce = container.dataset.nonce ?? "";
 // by buildWebviewHtml (data-resource-base-uri). "" when the document is not a
 // file (no folder to resolve against). Forwarded shell → editor → facet.
 const resourceBaseUri = container.dataset.resourceBaseUri ?? "";
+// For text that no host confirms (kept-text.ts). Without a place it is not kept.
+const { place, name = "" } = container.dataset;
 
 try {
-  mountShell(container, { nonce, resourceBaseUri });
+  mountShell(container, { nonce, resourceBaseUri, place, name });
 } catch (err) {
   console.error("[quoll] webview crashed during init", err);
   renderInitErrorBanner(container, err);
