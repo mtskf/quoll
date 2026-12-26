@@ -31,7 +31,7 @@ VS Code 1.94 refuses the restart while a custom text editor is open, so use
 | --- | --- |
 | 0 | every scenario passed |
 | 1 | `FAIL`: Quoll did not do what a scenario expects |
-| 2 | `RIG?`: the rig could not measure at least one scenario, so the run says nothing about it (wins over 1); also a wrong argument |
+| 2 | `RIG?`: the rig broke in at least one scenario before any check had failed, so the run says nothing about it (wins over 1); also a wrong argument |
 
 Each scenario leaves a folder in `artifacts/restart-rig/` with its log, VS Code's logs
 and a last screenshot.

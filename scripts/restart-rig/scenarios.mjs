@@ -285,12 +285,11 @@ const lateWriteRefused = (what) =>
       (await d.toasts()).filter((t) => t.includes("Text typed in a.md could not be kept."));
     await d.poll("the message", async () => (await news()).length > 0, 10_000).catch(() => {});
     const next = await d.poll("a live page", d.livePage);
-    const refused = await next.frame.evaluate(() => sessionStorage.getItem("rig.refused"));
-    d.log("refused write:", refused);
-    // The other way round it is Quoll's failure: it never tried to keep the text.
-    if ((await news()).length > 0 && !refused) {
-      throw new Error("a loss is reported, but no write of the late text was refused");
+    const keeping = await next.frame.evaluate(() => sessionStorage.getItem("rig.keeping"));
+    if (keeping === "stored") {
+      throw new Error("Quoll stored something, and the fault did not refuse any of it");
     }
+    d.check("Quoll tried to keep the late text", keeping === "refused", keeping);
     d.check("one message reports the loss", (await news()).length === 1, await d.toasts());
     const left = await next.frame.evaluate(() =>
       [localStorage, sessionStorage].flatMap((store) =>
@@ -300,12 +299,12 @@ const lateWriteRefused = (what) =>
     d.check("nothing is left in either store", left.length === 0, left);
   });
 
-/** Nothing died, so Quoll must not reopen or open anything, or report a loss. */
+/** Nothing died: these tabs, these `openWith` calls since the start, and no message. */
 async function checkQuiet(d, { tabs, openedWith }) {
   await d.sleep(6000);
   d.check("the tabs are the same", (await d.tabs()).join() === tabs.join(), await d.tabs());
-  const calls = d.openedWith().slice(openedWith.length);
-  d.check("Quoll reopened nothing", calls.length === 0, calls);
+  const calls = d.openedWith();
+  d.check("Quoll reopened nothing", calls.join() === openedWith.join(), calls);
   d.check("no message appears", (await d.toasts()).length === 0, await d.toasts());
 }
 /** Two saved files in Quoll come back through `start`, by VS Code's own restore. */
@@ -318,10 +317,12 @@ const healthy = (start) =>
     const before = { tabs: await d.tabs(), openedWith: d.openedWith() };
     await start(d);
     for (const file of ["b.md", "a.md"]) {
-      await d.poll(`the tab of ${file}`, async () => (await d.tabs()).includes(file));
+      const listed = async () => (await d.tabs()).includes(file);
+      await d.poll(`the tab of ${file}`, listed).catch(() => {});
+      d.check(`the tab of ${file} is back`, await listed(), await d.tabs());
       await d.showTab(file);
       const shown = await d.poll("a page", () => d.shows(file), 30_000).catch(() => false);
-      d.check(`${file} is back in Quoll`, shown, (await d.pageInFront())?.text);
+      d.check(`${file} is back in Quoll`, shown, await d.view());
     }
     await checkQuiet(d, before);
   });
@@ -394,7 +395,8 @@ export const scenarios = {
     await d.closeTab();
     await d.pressInDialog(/Don.t Save/);
     await checkQuiet(d, { tabs: [], openedWith });
-    await d.openInQuoll("a.md");
+    await d.openInQuoll("a.md"); // the same calls as the first time, and no others
+    await checkQuiet(d, { tabs: ["a.md"], openedWith: [...openedWith, ...openedWith] });
     const { text } = await d.pageInFront();
     d.check("the discarded text is not back", !text.includes("GONE"), text);
   }),

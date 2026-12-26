@@ -10,12 +10,19 @@
 
   const { setItem } = Storage.prototype;
   Storage.prototype.setItem = function (key, value) {
-    const refused = rig.refuse === "all" || (rig.refuse === "text" && value.includes("LATE"));
-    if (this === localStorage && refused) {
-      if (rig.old && value.includes("LATE")) {
-        // For the scenario, which can only ask the next page: this one is closing.
-        setItem.call(sessionStorage, "rig.refused", key);
+    if (this !== localStorage || !rig.refuse) {
+      return setItem.call(this, key, value);
+    }
+    const refused = rig.refuse === "all" || value.includes("LATE");
+    // What became of Quoll's attempts to keep the text once the host was dead, for the
+    // next page to read, since this one is closing. Other keys are not such an attempt.
+    // One refusal is enough: a small note may well be stored after it.
+    if (rig.old && key.startsWith("quoll.kept.")) {
+      if (refused || !sessionStorage.getItem("rig.keeping")) {
+        setItem.call(sessionStorage, "rig.keeping", refused ? "refused" : "stored");
       }
+    }
+    if (refused) {
       throw new DOMException("refused by the restart rig", "QuotaExceededError");
     }
     return setItem.call(this, key, value);

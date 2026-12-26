@@ -275,14 +275,16 @@ async function main() {
       version,
       stop: values.stop,
     });
-    const result = broken ? "RIG?" : failures.length > 0 ? "FAIL" : "ok  ";
+    // A failed check was measured, whatever broke after it: often the rig stumbles over
+    // the very thing that failed.
+    const result = failures.length > 0 ? "FAIL" : broken ? "RIG?" : "ok  ";
     count[result]++;
     console.log(`${result} ${name}  ${logDir}`);
     for (const { what, seen } of failures) {
       console.log(`       not true: ${what}. Seen: ${JSON.stringify(seen)}`);
     }
     if (broken) {
-      console.log(`       the rig could not measure this: ${broken.split("\n")[0]}`);
+      console.log(`       the rig could not go on: ${broken.split("\n")[0]}`);
     }
   }
   console.log(`${count["ok  "]} passed, ${count.FAIL} failed, ${count["RIG?"]} not measured`);
