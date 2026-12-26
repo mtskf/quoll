@@ -17,7 +17,8 @@
 //      first content). Catches the insert-above race where the captured
 //      `from` now points at a DIFFERENT (still-valid) marker (EH round-2 #21).
 //   4. try/catch on dispatch — it throws if an update is already in
-//      progress or a transaction filter/extender throws. (A destroyed
+//      progress, a transaction filter/extender throws, or the view's DOM
+//      phase throws (the edit is already committed by then). (A destroyed
 //      view does not throw: `EditorView.update` returns early.)
 //
 // `isolateHistory.of("full")` forces each toggle into its own undo
@@ -43,8 +44,9 @@ import { isContentlessTaskParagraph, TASK_MARKER_RE } from "./task-marker-shape.
  *  Returns `true` when a dispatch was issued, `false` when any guard
  *  aborted the toggle or the dispatch threw.
  *
- *  The function is total in the sense that it NEVER throws — every
- *  abort path returns `false` and never partially mutates the doc. */
+ *  The function is total in the sense that it NEVER throws. A guard abort
+ *  leaves the doc unchanged; `false` after a dispatch throw does not prove
+ *  that (see 4 above). */
 export function toggleTaskCheckbox(view: EditorView, markerFrom: number): boolean {
   // (1) readOnly — EditorState.readOnly blocks native input, NOT
   // programmatic dispatch (Codex round-2 #16). Without this, a click on
@@ -98,9 +100,8 @@ export function toggleTaskCheckbox(view: EditorView, markerFrom: number): boolea
   // GFM canonical lowercase `x` on toggle to checked; space on toggle
   // to unchecked. `[X]` normalises to `[ ]` → ` ` → `[x]` (Risks #2).
   const next = checked ? " " : "x";
-  // (4) try/catch — re-entrant update or a throwing transaction
-  // filter/extender. The catch path is silent to the user — Risks §11
-  // documents the no-feedback gap.
+  // (4) try/catch — causes in the file header. The catch path is silent to
+  // the user — Risks §11 documents the no-feedback gap.
   try {
     view.dispatch({
       changes: { from: markerFrom + 1, to: markerFrom + 2, insert: next },

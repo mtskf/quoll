@@ -10,8 +10,9 @@
 //      stale/shifted openFrom writes to the block genuinely at that anchor or
 //      (null) nothing.
 //   3. no-op guard — languageChangeSpec returns null when nothing changes.
-//   4. try/catch — dispatch throws if an update is already in progress or a
-//      transaction filter/extender throws. (A destroyed view does not throw:
+//   4. try/catch — dispatch throws if an update is already in progress, a
+//      transaction filter/extender throws, or the view's DOM phase throws (the
+//      edit is already committed by then). (A destroyed view does not throw:
 //      `EditorView.update` returns early.)
 // isolateHistory.of("full") makes each language change its own undo group.
 
@@ -22,8 +23,9 @@ import type { OpenLineOffset } from "./fenced-code-node.js";
 
 /** Rewrite the language of the fenced block whose open line begins at `openFrom`
  *  to `chosen` ("" clears it). Returns true when a dispatch was issued, false
- *  when any guard aborted or the dispatch threw. NEVER throws;
- *  never partially mutates. */
+ *  when any guard aborted or the dispatch threw. NEVER throws. A
+ *  guard abort leaves the doc unchanged; `false` after a dispatch throw does not
+ *  prove that (see 4 above). */
 export function setFenceLanguage(
   view: EditorView,
   openFrom: OpenLineOffset,
