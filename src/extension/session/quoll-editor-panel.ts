@@ -293,6 +293,10 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // showError keeps parity with every other showError call site below —
       // each one logs the failure AND observes the toast rejection rather
       // than dropping it silently.
+      //
+      // The tab stays, blank. Disposing the panel here would leave no editor at all:
+      // `vscode.openWith` still succeeds, and its callers then close the text tab.
+      openedPage?.failed();
       webviewPanel.onDidDispose(() => openedPage?.closed());
       console.error("[quoll] failed to build webview HTML", err);
       showError("Quoll: failed to initialise the editor. See the extension host log for details.");

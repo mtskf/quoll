@@ -52,7 +52,7 @@ export async function activate(context: ExtensionContext) {
   registerFormatCommands(context.subscriptions);
   context.subscriptions.push(registerPastePlainCommand());
   context.subscriptions.push(
-    registerSurfaceRestoreWatcher(QuollEditorPanel.viewType, deadTabs.isDead)
+    registerSurfaceRestoreWatcher(QuollEditorPanel.viewType, deadTabs.hasNoEditor)
   );
   context.subscriptions.push(deadTabs.watch());
   context.subscriptions.push(

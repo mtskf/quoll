@@ -99,17 +99,17 @@ function textTabBesideQuoll(
     : tabsAt(column).find((t) => isTextTab(t, uriKey));
 }
 
-/** True iff the just-opened text tab should give way to a Quoll tab: one is open in
- *  the same group, is not dead, and the file has no unsaved changes. A file whose dead
- *  tab may not be replaced could otherwise not be opened at all. */
+/** True iff the just-opened text tab should give way to a Quoll tab: one with an
+ *  editor is open in the same group, and the file has no unsaved changes. A file whose
+ *  Quoll tab is dead or blank could otherwise not be opened at all. */
 export function shouldReturnToQuoll(
   textTab: Tab,
   uriKey: string,
   quollViewType: string,
-  isDeadTab: (tab: Tab) => boolean
+  hasNoEditor: (tab: Tab) => boolean
 ): boolean {
   const quollTab = quollTabAt(uriKey, textTab.group.viewColumn, quollViewType);
-  return !textTab.isDirty && quollTab !== undefined && !isDeadTab(quollTab);
+  return !textTab.isDirty && quollTab !== undefined && !hasNoEditor(quollTab);
 }
 
 /** Settle once the text editor for `uriKey` shows in `column` (VS Code applies a

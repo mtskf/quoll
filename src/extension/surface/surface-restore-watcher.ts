@@ -203,12 +203,12 @@ export async function restoreSurface(
  *  in-flight `Set` suppresses overlapping restores of the same URI
  *  (restoreSurface is fire-and-forget; several opened events for one URI can
  *  arrive close together). `quollViewType` is QuollEditorPanel.viewType (passed
- *  in so this module need not import the heavy panel module), `isDeadTab` comes from
+ *  in so this module need not import the heavy panel module), `hasNoEditor` comes from
  *  dead-tabs.ts. Disposed on deactivate. `deps` and `returnDeps` are seamed for tests and forwarded
  *  verbatim to restoreSurface and returnToQuollTab. */
 export function registerSurfaceRestoreWatcher(
   quollViewType: string,
-  isDeadTab: (tab: Tab) => boolean,
+  hasNoEditor: (tab: Tab) => boolean,
   deps: RestoreDeps = REAL_RESTORE_DEPS,
   returnDeps?: ReturnDeps
 ): Disposable {
@@ -239,7 +239,7 @@ export function registerSurfaceRestoreWatcher(
       if (
         surface === "text" &&
         !isOwnTextOpen(uriKey) &&
-        shouldReturnToQuoll(tab, uriKey, quollViewType, isDeadTab)
+        shouldReturnToQuoll(tab, uriKey, quollViewType, hasNoEditor)
       ) {
         void returnToQuollTab(uri, tab, quollViewType, returnDeps);
         continue;

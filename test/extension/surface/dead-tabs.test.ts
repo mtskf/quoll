@@ -301,7 +301,7 @@ describe("dead tabs", () => {
       const tab = put(1, quoll("a.md"));
       startHost(found);
       await settle();
-      expect(deadTabs.isDead(tab as unknown as Tab)).toBe(false);
+      expect(deadTabs.hasNoEditor(tab as unknown as Tab)).toBe(false);
       expect(commandLog).toEqual([]);
     });
 
@@ -317,7 +317,7 @@ describe("dead tabs", () => {
       startHost(recordOf(["a.md"]));
       dirty.add("a.md");
       openPage("a.md", 1);
-      expect(deadTabs.isDead(tab as unknown as Tab)).toBe(false);
+      expect(deadTabs.hasNoEditor(tab as unknown as Tab)).toBe(false);
     });
 
     it("tells split copies apart by their group, and by none if a page's group is unknown", async () => {
@@ -326,7 +326,7 @@ describe("dead tabs", () => {
       dirty.add("a.md");
       startHost(recordOf(["a.md", "a.md"]));
       await settle();
-      const dead = () => [left, right].map((tab) => deadTabs.isDead(tab as unknown as Tab));
+      const dead = () => [left, right].map((tab) => deadTabs.hasNoEditor(tab as unknown as Tab));
       expect(dead()).toEqual([true, true]);
       const { panel } = openPage("a.md", 1);
       expect(dead()).toEqual([false, true]);
@@ -377,9 +377,9 @@ describe("dead tabs", () => {
       startHost(recordOf(["a.md"]));
       const copy = put(2, quoll("a.md"));
       fireTabs({ opened: [copy] });
-      expect(deadTabs.isDead(copy as unknown as Tab)).toBe(false);
+      expect(deadTabs.hasNoEditor(copy as unknown as Tab)).toBe(false);
       removeTab(copy);
-      expect(deadTabs.isDead(groupAt(1).tabs[0] as unknown as Tab)).toBe(true);
+      expect(deadTabs.hasNoEditor(groupAt(1).tabs[0] as unknown as Tab)).toBe(true);
     });
 
     it("replaces a hidden dead tab once it is shown", async () => {
@@ -914,7 +914,7 @@ describe("dead tabs", () => {
       removeTab(a);
       await settle();
       expect(warnings).toEqual([]);
-      expect(deadTabs.isDead(moved as unknown as Tab)).toBe(true);
+      expect(deadTabs.hasNoEditor(moved as unknown as Tab)).toBe(true);
     });
 
     it("does not come while VS Code opens the file again behind another tab", async () => {

@@ -81,7 +81,7 @@ describe("activate", () => {
     const tab = { input, group: { viewColumn: 1 } } as unknown as Tab;
     let known: boolean | undefined;
     vi.mocked(QuollEditorPanel.register).mockImplementationOnce((_c, _h, _place, deadTabs) => {
-      known = deadTabs?.isDead(tab);
+      known = deadTabs?.hasNoEditor(tab);
       return { dispose() {} };
     });
     await activate(

@@ -20,7 +20,7 @@
 //     watcher records "text" (noteTextLeftOpen).
 // A text open beside a Quoll tab records nothing. In the same group the watcher
 // goes back to the Quoll tab (quoll-return.ts) and does not ask this module, unless
-// that tab is dead (dead-tabs.ts).
+// that tab has no editor (dead-tabs.ts).
 
 export type EditorSurface = "quoll" | "text";
 
@@ -69,7 +69,7 @@ export function claimSurface(uriKey: string): SurfaceClaim {
  *  should be upgraded back to a remembered Quoll surface — and only when no
  *  sibling Quoll tab already exists. A text tab with a Quoll sibling changes
  *  neither memory nor tabs here: it is in another group, holds unsaved changes,
- *  sits beside a dead Quoll tab (dead-tabs.ts), or was opened by Quoll itself (a
+ *  sits beside a Quoll tab without an editor (dead-tabs.ts), or was opened by Quoll itself (a
  *  swap, including one whose text-open event arrives after a deliberate Quoll
  *  open). Every other text tab beside a Quoll tab gave way to it before this is
  *  asked (quoll-return.ts). A remembered `"text"` keeps a fresh text open in the

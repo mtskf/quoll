@@ -3,6 +3,7 @@ import { TabInputCustom, TabInputText } from "vscode";
 import { QuollEditorPanel } from "../../../src/extension/session/quoll-editor-panel.js";
 import { createDeadTabs } from "../../../src/extension/surface/dead-tabs.js";
 import { openOwnText } from "../../../src/extension/surface/own-text-opens.js";
+import { registerSurfaceRestoreWatcher } from "../../../src/extension/surface/surface-restore-watcher.js";
 import { buildCanStoreMessage } from "../../../src/shared/protocol.js";
 import {
   commands,
@@ -105,8 +106,8 @@ function setup({
       },
     }),
   };
-  const page = { takeFocus, setCanStore: vi.fn(), closed: vi.fn() };
-  const deadTabs = { pageOpened: vi.fn(() => page), isDead: () => false, watch: vi.fn() };
+  const page = { takeFocus, setCanStore: vi.fn(), failed: vi.fn(), closed: vi.fn() };
+  const deadTabs = { pageOpened: vi.fn(() => page), hasNoEditor: () => false, watch: vi.fn() };
   const context = {
     extensionUri: { path: "/extension" },
     subscriptions: [],
@@ -151,6 +152,7 @@ describe("a panel and the record of open pages", () => {
   it("reports the end of a page that cannot be built only when its tab goes", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { page, dispose } = setup({ htmlFails: true });
+    expect(page.failed).toHaveBeenCalledOnce();
     expect(page.closed).not.toHaveBeenCalled();
     dispose();
     expect(page.closed).toHaveBeenCalledOnce();
@@ -282,7 +284,7 @@ describe("a dead tab that is replaced by a real panel", () => {
     vi.useRealTimers();
   });
 
-  it("is tried once, and one message comes, when no page can be built", async () => {
+  it("leaves the text open, after one try and one message, when no page can be built", async () => {
     put(1, quollTab());
     activate(1);
     const deadTabs = start(1);
@@ -290,9 +292,18 @@ describe("a dead tab that is replaced by a real panel", () => {
       setup({ htmlFails: true, viewColumn, realDeadTabs: deadTabs });
     };
     watching = deadTabs.watch();
+    const returning = registerSurfaceRestoreWatcher(VIEW_TYPE, deadTabs.hasNoEditor);
+    const textTabs = () => groups[0].tabs.filter((tab) => tab.input instanceof TabInputText);
     await vi.advanceTimersByTimeAsync(60_000);
+    expect(textTabs()).toHaveLength(1);
+    // The user closes the text and opens the file again.
+    await window.tabGroups.close(textTabs()[0]);
+    tabEvent({ opened: [put(1, new TabInputText(uri as never))] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(textTabs()).toHaveLength(1);
     expect(opens).toEqual(["default @1", `${VIEW_TYPE} @1`]);
     expect(warnings).toHaveLength(1);
+    returning.dispose();
   });
 
   it("does not move the caret of a living copy in another group", async () => {

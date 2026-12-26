@@ -45,6 +45,8 @@ interface LivePage {
   /** Undefined until the page has started and said so. Also false once it has had its
    *  time to start: nothing waits for it then, but it may still start. */
   canStore: boolean | undefined;
+  /** Its HTML could not be built: the tab stays blank. */
+  hasFailed: boolean;
 }
 
 /** The page that a replacement opens. */
@@ -59,6 +61,8 @@ export interface OpenedPage {
   /** This page replaces a dead one that may have had the keyboard focus. */
   readonly takeFocus: boolean;
   setCanStore(canStore: boolean): void;
+  /** Its HTML could not be built. */
+  failed(): void;
   /** The panel is gone. Not to be called before: its tab would look dead. */
   closed(): void;
 }
@@ -66,7 +70,9 @@ export interface OpenedPage {
 export interface DeadTabs {
   /** VS Code asks for a page: it gets one of this host. */
   pageOpened(uri: Uri, panel: LivePage["panel"]): OpenedPage;
-  isDead(tab: Tab): boolean;
+  /** Whether a Quoll tab is no place to edit its file: dead, or blank because its
+   *  page could not be built. */
+  hasNoEditor(tab: Tab): boolean;
   /** Whether a text editor of the file may be a bridge, which nobody asked for. */
   isReplacing(uri: Uri): boolean;
   /** Start replacing. Call it once the custom editor provider is registered. */
@@ -167,19 +173,25 @@ export function createDeadTabs(
     void save();
   };
 
+  /** The pages of this host that `tab` may show. */
+  const livePagesOf = (tab: Tab): LivePage[] =>
+    [...live].filter(
+      ({ uri, panel }) =>
+        uri === quollFile(tab) &&
+        (panel.viewColumn === undefined || panel.viewColumn === tab.group.viewColumn)
+    );
+
   const isDead = (tab: Tab): boolean => {
     const uri = quollFile(tab);
     return (
       uri !== undefined &&
       deadPagesOf(uri).length > 0 &&
       !opening.has(uri) &&
-      ![...live].some(
-        (page) =>
-          page.uri === uri &&
-          (page.panel.viewColumn === undefined || page.panel.viewColumn === tab.group.viewColumn)
-      )
+      livePagesOf(tab).length === 0
     );
   };
+
+  const isBlank = (tab: Tab): boolean => livePagesOf(tab).some((page) => page.hasFailed);
 
   /** Replace the dead `tab` of `uri`, unless that could cost text. A step that fails
    *  leaves what is open: the file keeps a tab, and the next trigger tries again. */
@@ -240,7 +252,7 @@ export function createDeadTabs(
       } finally {
         newPage = undefined;
       }
-      if (tabHere((t) => quollFile(t) === key) !== undefined) {
+      if (tabHere((t) => quollFile(t) === key && !isBlank(t)) !== undefined) {
         await closeBridge();
       }
     };
@@ -326,11 +338,11 @@ export function createDeadTabs(
   }
 
   return {
-    isDead,
+    hasNoEditor: (tab) => isDead(tab) || isBlank(tab),
     isReplacing: (uri) => replacing === uri.toString(),
     pageOpened(uri, panel) {
       const key = uri.toString();
-      const page: LivePage = { uri: key, panel, canStore: undefined };
+      const page: LivePage = { uri: key, panel, canStore: undefined, hasFailed: false };
       let settleStart = (_started: boolean): void => {};
       const started = new Promise<boolean>((resolve) => {
         settleStart = resolve;
@@ -356,6 +368,9 @@ export function createDeadTabs(
       return {
         takeFocus: replacement?.mayTakeFocus === true && panel.active,
         setCanStore: (canStore) => update(canStore, true),
+        failed() {
+          page.hasFailed = true;
+        },
         closed() {
           clearTimeout(timer);
           live.delete(page);
