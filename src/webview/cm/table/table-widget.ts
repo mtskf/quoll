@@ -26,8 +26,8 @@
 // exactly why `dispose()` and the seam's `isConnected` guard exist: without
 // them a discarded widget keeps answering for an editor that has forgotten it.
 // The seam is armed per gesture and disarmed by four paths — the gesture's own
-// PRIMARY-button release, any later press (capture phase), `dragstart`, and
-// `dispose` — each with its own comment at the site.
+// PRIMARY-button release, any later PRIMARY press (capture phase), `dragstart`,
+// and `dispose` — each with its own comment at the site.
 // The dispatched selection — caret or range — is what fires tableBlockField's
 // line-level reveal-on-caret, surfacing the source for editing.
 
@@ -290,7 +290,7 @@ interface DragSelection {
  *  PRIMARY-button release — a non-primary mouseup returns BEFORE the abort, so
  *  a right-button click while the left is held cannot end a gesture it never
  *  belonged to, and a release inside the root leaves the anchor armed for the
- *  click seam that owns it — and any press elsewhere disarms a gesture whose
+ *  click seam that owns it — and any primary press elsewhere disarms a gesture whose
  *  release never arrived. */
 function dragRange(
   view: EditorView,

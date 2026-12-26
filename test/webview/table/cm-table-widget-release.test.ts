@@ -10,7 +10,7 @@
 // where the modifier-click `open-external` path lives and stays.
 //
 // Four things disarm the seam, and each has a row below: the release itself,
-// a native drag-and-drop, the widget's destruction, and the NEXT press
+// a native drag-and-drop, the widget's destruction, and the NEXT PRIMARY press
 // anywhere. That last one is the load-bearing guard — see its row.
 // The click-seam contract is cm-table-widget-drag.test.ts.
 import { describe, expect, it, vi } from "vitest";
