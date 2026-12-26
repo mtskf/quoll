@@ -128,7 +128,8 @@
   </head>
   <body class="{{BODY_CLASS}}" data-vscode-theme-kind="{{BODY_THEME_KIND}}">
     <div class="quoll-preview-chip">{{LABEL}}</div>
-    <div id="root"></div>
+    <!-- Without data-place the page shows the banner that it can keep no copy. -->
+    <div id="root" data-place="local" data-name="preview.md"></div>
     <!-- The REAL shipped webview bundle (fresh dist/webview/index.js). -->
     <script type="module" src="/dist/webview/index.js"></script>
   </body>

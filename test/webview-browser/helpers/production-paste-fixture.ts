@@ -26,7 +26,7 @@ export async function productionPasteFixture(
   frame.srcdoc = `<!doctype html><html><head>
     <link rel="stylesheet" href="/__quoll-production/index.css">
     <style>body { --vscode-font-family: sans-serif; --vscode-font-size: 14px; }</style>
-    </head><body><div id="root"></div></body></html>`;
+    </head><body><div id="root" data-place="local" data-name="a.md"></div></body></html>`;
   const loaded = new Promise<void>((resolve) => {
     frame.onload = () => resolve();
   });
