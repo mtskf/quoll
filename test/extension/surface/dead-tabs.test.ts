@@ -10,6 +10,7 @@ import { isOwnTextOpen } from "../../../src/extension/surface/own-text-opens.js"
 import {
   commands,
   env,
+  fireRename,
   fireTabChange,
   fireTextDocumentChange,
   resetStubTabListeners,
@@ -414,6 +415,50 @@ describe("dead tabs", () => {
       expect(commandLog).toEqual(REPLACED);
     });
 
+    // VS Code reverts the old document first: for a moment it reads as unchanged.
+    it.each([
+      ["file", "a.md", "a.md"],
+      ["folder", "notes", "notes/a.md"],
+    ])("is left alone while VS Code renames its %s", async (_label, renamed, file) => {
+      put(1, quoll(file));
+      put(2, text("z.txt"));
+      dirty.add(file);
+      startHost(recordOf([file]));
+      await settle();
+      fireRename("will", uriOf(renamed));
+      dirty.clear();
+      fireTextDocumentChange({ isDirty: false });
+      await settle();
+      expect(commandLog).toEqual([]);
+      fireRename("did", uriOf(renamed));
+      await settle();
+      expect(commandLog).toContain(`open ${file} as Quoll @1`);
+    });
+
+    it("does not wait for the renaming of another file", async () => {
+      put(1, quoll("a.md"));
+      dirty.add("a.md");
+      startHost(recordOf(["a.md"]));
+      await settle();
+      fireRename("will", uriOf("a.md.txt"), uriOf("a"));
+      dirty.clear();
+      fireTextDocumentChange({ isDirty: false });
+      await settle();
+      expect(commandLog).toEqual(REPLACED);
+    });
+
+    it("is not closed when a renaming starts while the bridge opens", async () => {
+      put(1, quoll("a.md"));
+      startHost(recordOf(["a.md"]));
+      onCommand = (command) => {
+        if (command === "open a.md as text @1") {
+          fireRename("will", uriOf("a.md"));
+        }
+      };
+      await settle();
+      expect(commandLog).not.toContain("close a.md as Quoll @1");
+    });
+
     it("stays when its page, or a copy of it, cannot store", async () => {
       put(1, quoll("a.md"));
       put(2, quoll("a.md"));
@@ -689,6 +734,30 @@ describe("dead tabs", () => {
           "the files."
         ),
       ]);
+    });
+
+    it("comes when the new page ends before it has started", async () => {
+      startsWith = null;
+      put(1, quoll("a.md"));
+      startHost(recordOf(["a.md"]));
+      await settle();
+      expect(warnings).toEqual([]);
+      pages[0]?.closed();
+      removeTab(groupAt(1).tabs[0] as FakeTab);
+      await settle();
+      expect(warnings).toEqual([MESSAGE]);
+      expect(recorded()).toEqual([]);
+    });
+
+    it("does not come when the new page starts late", async () => {
+      startsWith = null;
+      put(1, quoll("a.md"));
+      startHost(recordOf(["a.md"]));
+      await vi.advanceTimersByTimeAsync(6000);
+      pages[0]?.setCanStore(true);
+      await settle();
+      expect(warnings).toEqual([]);
+      expect(recorded()).toEqual(["a.md true"]);
     });
 
     it.each([

@@ -284,7 +284,28 @@ export function fireTextDocumentChange(document: unknown): void {
   }
 }
 
+// workspace.onWillRenameFiles / onDidRenameFiles, for the same test.
+type RenameListener = (e: unknown) => void;
+const stubRenameListeners = { will: new Set<RenameListener>(), did: new Set<RenameListener>() };
+
+export function fireRename(when: "will" | "did", ...oldUris: unknown[]): void {
+  for (const cb of [...stubRenameListeners[when]]) {
+    cb({ files: oldUris.map((oldUri) => ({ oldUri })) });
+  }
+}
+
+const renameEvent = (when: "will" | "did") => (cb: RenameListener) => {
+  stubRenameListeners[when].add(cb);
+  return {
+    dispose: (): void => {
+      stubRenameListeners[when].delete(cb);
+    },
+  };
+};
+
 export const workspace = {
+  onWillRenameFiles: renameEvent("will"),
+  onDidRenameFiles: renameEvent("did"),
   onDidChangeTextDocument: (cb: TextDocumentListener) => {
     stubTextDocumentListeners.add(cb);
     return {

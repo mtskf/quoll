@@ -116,9 +116,17 @@ export function createDeadTabs(
   /** Files from the event of a new Quoll tab until it has a page, or a Quoll tab of
    *  the file closes: VS Code opens the new tab first when it moves one. */
   const opening = new Set<string>();
+  /** Files or folders that VS Code is renaming. It moves their tabs itself, but first
+   *  reverts an unsaved document, which then looks as if its tab could be closed. If a
+   *  renaming fails, no event tells: those tabs then stay as they are. */
+  let renaming: readonly string[] = [];
   /** The replacement under way, once it opens its new page. */
   let replacement:
-    | { readonly uri: string; readonly mayTakeFocus: boolean; readonly pageStarted: () => void }
+    | {
+        readonly uri: string;
+        readonly mayTakeFocus: boolean;
+        readonly pageStarted: (started: boolean) => void;
+      }
     | undefined;
 
   const save = async (): Promise<void> => {
@@ -169,8 +177,11 @@ export function createDeadTabs(
     const column = tab.group.viewColumn;
     const { isPreview } = tab;
     const document = await workspace.openTextDocument(uri);
-    // Closing would ask to save, or would end text that is only on the screen.
-    if (document.isDirty || deadPagesOf(key).some((page) => !page.canStore)) {
+    // Closing would ask to save, or would get in the way of a renaming.
+    const mustStay = (): boolean =>
+      document.isDirty || renaming.some((old) => key === old || key.startsWith(`${old}/`));
+    // The last condition: text that is only on the screen would end.
+    if (mustStay() || deadPagesOf(key).some((page) => !page.canStore)) {
       return;
     }
     // Looked up again after every wait: tab objects do not survive a tab change.
@@ -186,8 +197,8 @@ export function createDeadTabs(
     };
 
     let noted = activeColumn();
-    let pageStarted = (): void => {};
-    const started = new Promise<void>((resolve) => {
+    let pageStarted = (_started: boolean): void => {};
+    const started = new Promise<boolean>((resolve) => {
       pageStarted = resolve;
     });
     const replaced = await openOwnText(key, async () => {
@@ -199,7 +210,7 @@ export function createDeadTabs(
         });
       }
       const deadTab = tabHere((t) => quollFile(t) === key && isDead(t));
-      if (deadTab === undefined || document.isDirty || textTab() === undefined) {
+      if (deadTab === undefined || mustStay() || textTab() === undefined) {
         await closeBridge();
         return false;
       }
@@ -230,11 +241,12 @@ export function createDeadTabs(
     if (noted !== column && activeColumn() === column) {
       await giveBackActiveGroup(noted);
     }
-    if (replaced) {
-      await Promise.race([
-        started,
-        new Promise((resolve) => setTimeout(resolve, PAGE_START_TIMEOUT_MS)),
-      ]);
+    if (!replaced) {
+      return;
+    }
+    setTimeout(pageStarted, PAGE_START_TIMEOUT_MS, false);
+    // A page that never starts brings no text, so `reportEnded` must hear of the old one.
+    if (await started) {
       drop(key, 1);
     }
   }
@@ -314,13 +326,13 @@ export function createDeadTabs(
         takeFocus: replacing?.mayTakeFocus === true && panel.active,
         setCanStore(canStore) {
           page.canStore = canStore;
-          replacing?.pageStarted();
+          replacing?.pageStarted(true);
           void save();
           void check();
         },
         closed() {
           live.delete(page);
-          replacing?.pageStarted();
+          replacing?.pageStarted(false);
           void save();
         },
       };
@@ -338,6 +350,13 @@ export function createDeadTabs(
               opening.delete(uri);
             }
           }
+          void check();
+        }),
+        workspace.onWillRenameFiles(({ files }) => {
+          renaming = files.map(({ oldUri }) => oldUri.toString());
+        }),
+        workspace.onDidRenameFiles(() => {
+          renaming = [];
           void check();
         }),
         // A save's tab event can come while the document still reads as changed.
