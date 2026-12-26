@@ -353,6 +353,24 @@ describe("dead tabs", () => {
       expect(warnings).toEqual([]);
     });
 
+    it("replaces a dead copy after the end of a page whose group was unknown", async () => {
+      const shown = put(1, quoll("a.md"));
+      put(2, quoll("a.md"));
+      dirty.add("a.md");
+      startHost(recordOf(["a.md", "a.md"]));
+      const page = openPage("a.md", 1);
+      await settle();
+      dirty.clear();
+      page.panel.viewColumn = undefined;
+      // VS Code reports the closed tab first, then the end of its panel.
+      removeTab(shown);
+      await settle();
+      expect(commandLog).toEqual([]);
+      page.closed();
+      await settle();
+      expect(commandLog).toContain("open a.md as Quoll @2");
+    });
+
     it("does not take a tab for dead that VS Code is still opening", async () => {
       put(1, quoll("a.md"));
       dirty.add("a.md");

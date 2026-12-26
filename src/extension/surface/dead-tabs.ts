@@ -361,6 +361,8 @@ export function createDeadTabs(
           live.delete(page);
           settleStart(false);
           void save();
+          // Until now it could have been on top of any copy.
+          void check();
         },
       };
     },
