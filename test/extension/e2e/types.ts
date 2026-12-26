@@ -196,6 +196,8 @@ export type KeptTextDoneMessageShape = EnvelopeShape & {
   id: string;
   ok: boolean;
 };
+export type CanStoreMessageShape = EnvelopeShape & { type: "can-store"; value: boolean };
+
 export type KeptTextMessageShape = EnvelopeShape & { type: "kept-text"; id: string } & {
   name: string;
   texts: string[];
@@ -252,6 +254,7 @@ export type WebviewToHostShape =
   | ListDirectoryMessageShape
   | SaveFlushDoneMessageShape
   | KeptTextMessageShape
+  | CanStoreMessageShape
   | ContextHandoffMessageShape
   | CodexContextHandoffMessageShape
   | LintDiagnosticsMessageShape

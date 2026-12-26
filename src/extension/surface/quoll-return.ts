@@ -38,7 +38,7 @@ import {
   window,
   workspace,
 } from "vscode";
-import { revealWith } from "./open-with.js";
+import { openWithOptions } from "./open-with.js";
 
 /** The running return of each file, by `Uri.toString()`. */
 const returning = new Map<string, AbortController>();
@@ -78,6 +78,15 @@ const isQuollTab = (tab: Tab, uriKey: string, quollViewType: string): boolean =>
   tab.input.viewType === quollViewType &&
   tab.input.uri.toString() === uriKey;
 
+const tabsAt = (column: TabGroup["viewColumn"]): readonly Tab[] =>
+  window.tabGroups.all.find((g) => g.viewColumn === column)?.tabs ?? [];
+
+const quollTabAt = (
+  uriKey: string,
+  column: TabGroup["viewColumn"],
+  quollViewType: string
+): Tab | undefined => tabsAt(column).find((t) => isQuollTab(t, uriKey, quollViewType));
+
 /** The live text tab of `uriKey` in the group at `column`, if a Quoll tab for
  *  the file is open in that same group. */
 function textTabBesideQuoll(
@@ -85,19 +94,22 @@ function textTabBesideQuoll(
   column: TabGroup["viewColumn"],
   quollViewType: string
 ): Tab | undefined {
-  const tabs = window.tabGroups.all.find((g) => g.viewColumn === column)?.tabs ?? [];
-  return tabs.some((t) => isQuollTab(t, uriKey, quollViewType))
-    ? tabs.find((t) => isTextTab(t, uriKey))
-    : undefined;
+  return quollTabAt(uriKey, column, quollViewType) === undefined
+    ? undefined
+    : tabsAt(column).find((t) => isTextTab(t, uriKey));
 }
 
-/** True iff the just-opened text tab should give way to a Quoll tab: one is open
- *  in the same group and the file has no unsaved changes. */
-export function shouldReturnToQuoll(textTab: Tab, uriKey: string, quollViewType: string): boolean {
-  return (
-    !textTab.isDirty &&
-    textTabBesideQuoll(uriKey, textTab.group.viewColumn, quollViewType) !== undefined
-  );
+/** True iff the just-opened text tab should give way to a Quoll tab: one with an
+ *  editor is open in the same group, and the file has no unsaved changes. A file whose
+ *  Quoll tab is dead or blank could otherwise not be opened at all. */
+export function shouldReturnToQuoll(
+  textTab: Tab,
+  uriKey: string,
+  quollViewType: string,
+  hasNoEditor: (tab: Tab) => boolean
+): boolean {
+  const quollTab = quollTabAt(uriKey, textTab.group.viewColumn, quollViewType);
+  return !textTab.isDirty && quollTab !== undefined && !hasNoEditor(quollTab);
 }
 
 /** Settle once the text editor for `uriKey` shows in `column` (VS Code applies a
@@ -153,7 +165,8 @@ export interface ReturnDeps {
 const REAL_RETURN_DEPS: ReturnDeps = {
   mainThreadRoundTrip: () => commands.executeCommand("vscode.getEditorLayout"),
   openDoc: (uri) => workspace.openTextDocument(uri),
-  revealQuoll: revealWith,
+  revealQuoll: (uri, quollViewType, viewColumn, preserveFocus) =>
+    openWithOptions(uri, quollViewType, { viewColumn, preserveFocus }),
   // No `preserveFocus`: the tab is normally behind the Quoll tab by now. If the
   // second click of a double click has just activated it again, the focus belongs
   // in the editor.

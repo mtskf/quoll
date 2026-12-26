@@ -34,9 +34,10 @@ const nonce = container.dataset.nonce ?? "";
 const resourceBaseUri = container.dataset.resourceBaseUri ?? "";
 // For text that no host confirms (kept-text.ts). Without a place it is not kept.
 const { place, name = "" } = container.dataset;
+const takeFocus = container.dataset.takeFocus !== undefined;
 
 try {
-  mountShell(container, { nonce, resourceBaseUri, place, name });
+  mountShell(container, { nonce, resourceBaseUri, place, name, takeFocus });
 } catch (err) {
   console.error("[quoll] webview crashed during init", err);
   renderInitErrorBanner(container, err);

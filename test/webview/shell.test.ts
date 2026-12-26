@@ -119,7 +119,7 @@ afterEach(() => {
 // after (so a body already mid-advance stops on resume) — and so a stale body
 // stops before its next step can touch another test.
 async function mount(
-  opts: { resourceBaseUri?: string; place?: string } = {}
+  opts: { resourceBaseUri?: string; place?: string; takeFocus?: boolean } = {}
 ): Promise<{ advanceTimers(ms: number): Promise<void> }> {
   const own = mountShell(container as HTMLElement, {
     nonce: "test-nonce",
@@ -3298,10 +3298,13 @@ describe("shell — text that no host confirmed", () => {
     const m = await mount();
     seed();
     expect(banner()).toBe("");
+    const told = () => posted("can-store").map((m) => m.value);
+    expect(told()).toEqual([true]);
     local.refuses = (_key, value) => value.includes("abcX");
     await typedAndSent(m);
     await m.advanceTimers(3000);
     expect(banner()).toContain("cannot keep a recovery copy");
+    expect(told()).toEqual([true, false]);
     // Typing goes on, and a Document does not take the banner away.
     typeAtEnd("Y");
     expect(viewText()).toBe("abcXY");
@@ -3311,6 +3314,18 @@ describe("shell — text that no host confirmed", () => {
     await m.advanceTimers(300);
     await m.advanceTimers(3000);
     expect(banner()).toBe("");
+    expect(told()).toEqual([true, false, true]);
+  });
+
+  it("the host hears whether the page can store right after `ready`, once", async () => {
+    await mount({ place: undefined });
+    expect(sequence.filter((entry) => entry.startsWith("post:"))).toEqual([
+      "post:ready",
+      "post:can-store",
+    ]);
+    expect(posted("can-store")).toEqual([
+      { protocol: PROTOCOL_VERSION, type: "can-store", value: false },
+    ]);
   });
 
   it("a page without a place says so and sends nothing", async () => {
@@ -3323,5 +3338,70 @@ describe("shell — text that no host confirmed", () => {
     await m.advanceTimers(0);
     expect(banner()).toContain("cannot keep a recovery copy");
     expect(posted("kept-text")).toEqual([]);
+  });
+});
+
+describe("shell — the focus of a page that is replaced", () => {
+  const seed = () => deliver(buildDocument({ docVersion: 1, content: "abc" }));
+  const noViewState = () =>
+    deliver({ protocol: PROTOCOL_VERSION, type: "view-state-restore", state: null });
+  const editorHasFocus = () => document.activeElement === mountedView().contentDOM;
+  const note = () => session.getItem("quoll.focus");
+  const endPage = (hasFocus: boolean) => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(hasFocus);
+    window.dispatchEvent(new Event("pagehide"));
+  };
+
+  it("a page that ends with the focus leaves a note; one without removes only its own", async () => {
+    await mount();
+    seed();
+    endPage(true);
+    expect(note()).toBe("notes/a.md");
+    endPage(false);
+    expect(note()).toBeNull();
+    session.setItem("quoll.focus", "b.md");
+    endPage(false);
+    expect(note()).toBe("b.md");
+  });
+
+  it.each([
+    ["with its note", "notes/a.md", true, true, null],
+    ["not without `takeFocus`, but uses the note up", "notes/a.md", false, false, null],
+    ["not with the note of another file", "b.md", true, false, "b.md"],
+    ["not without a note", null, true, false, null],
+  ])("the next page takes the focus: %s", async (_label, left, takeFocus, takes, remains) => {
+    if (left !== null) {
+      session.setItem("quoll.focus", left);
+    }
+    await mount({ takeFocus });
+    seed();
+    noViewState();
+    expect(editorHasFocus()).toBe(takes);
+    expect(note()).toBe(remains);
+  });
+
+  // A key that comes before the stored caret would go to the top of the file.
+  it.each([
+    ["the document first", [seed, noViewState]],
+    ["the view state first", [noViewState, seed]],
+  ])("takes it with the document and the view state: %s", async (_label, [first, second]) => {
+    session.setItem("quoll.focus", "notes/a.md");
+    await mount({ takeFocus: true });
+    first();
+    expect(editorHasFocus()).toBe(false);
+    second();
+    expect(editorHasFocus()).toBe(true);
+  });
+
+  it("a storage that throws costs the focus only", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(session, "getItem").mockImplementation(() => {
+      throw new Error("refused");
+    });
+    await mount({ takeFocus: true });
+    seed();
+    noViewState();
+    expect(viewText()).toBe("abc");
+    expect(editorHasFocus()).toBe(false);
   });
 });

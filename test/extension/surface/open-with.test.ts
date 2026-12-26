@@ -4,18 +4,21 @@ import type { Uri } from "vscode";
 import {
   DEFAULT_TEXT_EDITOR_VIEW_TYPE,
   openWith,
-  revealWith,
+  openWithOptions,
 } from "../../../src/extension/surface/open-with.js";
 
-describe("revealWith", () => {
-  it.each([true, false])("names the column and the focus (preserveFocus %s)", async (keep) => {
+describe("openWithOptions", () => {
+  it("passes the group, focus and preview through", async () => {
     const exec = vi.fn(async () => undefined);
     const uri = { path: "/notes/a.md" } as unknown as Uri;
-    await revealWith(uri, "quoll.editMarkdown", 2, keep, exec);
-    expect(exec).toHaveBeenCalledWith("vscode.openWith", uri, "quoll.editMarkdown", {
-      viewColumn: 2,
-      preserveFocus: keep,
-    });
+    const options = { viewColumn: 2, preserveFocus: true, preview: false };
+    await openWithOptions(uri, "quoll.editMarkdown", options, exec);
+    expect(exec).toHaveBeenCalledExactlyOnceWith(
+      "vscode.openWith",
+      uri,
+      "quoll.editMarkdown",
+      options
+    );
   });
 });
 

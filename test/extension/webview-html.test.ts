@@ -20,6 +20,7 @@ describe("buildWebviewHtml", () => {
     nonce: "abc123def456",
     resourceBaseUri: "",
     place: "local",
+    takeFocus: false,
     name: "notes/a.md",
   };
 
@@ -335,6 +336,11 @@ describe("buildWebviewHtml", () => {
     const html = buildWebviewHtml(fixture);
     expect(html).toContain('data-place="local"');
     expect(html).toContain('data-name="notes/a.md"');
+  });
+
+  it("stamps data-take-focus only for a page that may take the focus", () => {
+    expect(buildWebviewHtml(fixture)).not.toContain("data-take-focus");
+    expect(buildWebviewHtml({ ...fixture, takeFocus: true })).toContain(" data-take-focus></div>");
   });
 
   it("omits data-place when there is none, so the page keeps no text", () => {

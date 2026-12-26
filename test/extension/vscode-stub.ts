@@ -14,6 +14,8 @@
 export type StubUri = { path: string; scheme?: string; fsPath?: string };
 
 export const Uri = {
+  // dead-tabs.ts names files from the URIs in its record.
+  parse: (value: string): StubUri => ({ path: value.replace(/^\w+:(\/\/)?/, "") }),
   // Real vscode.Uri.joinPath resolves `.` / `..` segments. Mirror that here
   // so helpers that derive a parent folder via joinPath(uri, "..") are
   // testable under the stub. Callers passing only plain segments are
@@ -272,7 +274,46 @@ export const window = {
   },
 };
 
+// workspace.onDidChangeTextDocument, for dead-tabs.test.ts.
+type TextDocumentListener = (e: unknown) => void;
+const stubTextDocumentListeners = new Set<TextDocumentListener>();
+
+export function fireTextDocumentChange(document: unknown): void {
+  for (const cb of [...stubTextDocumentListeners]) {
+    cb({ document, contentChanges: [] });
+  }
+}
+
+// workspace.onWillRenameFiles / onDidRenameFiles, for the same test.
+type RenameListener = (e: unknown) => void;
+const stubRenameListeners = { will: new Set<RenameListener>(), did: new Set<RenameListener>() };
+
+export function fireRename(when: "will" | "did", ...oldUris: unknown[]): void {
+  for (const cb of [...stubRenameListeners[when]]) {
+    cb({ files: oldUris.map((oldUri) => ({ oldUri })) });
+  }
+}
+
+const renameEvent = (when: "will" | "did") => (cb: RenameListener) => {
+  stubRenameListeners[when].add(cb);
+  return {
+    dispose: (): void => {
+      stubRenameListeners[when].delete(cb);
+    },
+  };
+};
+
 export const workspace = {
+  onWillRenameFiles: renameEvent("will"),
+  onDidRenameFiles: renameEvent("did"),
+  onDidChangeTextDocument: (cb: TextDocumentListener) => {
+    stubTextDocumentListeners.add(cb);
+    return {
+      dispose: (): void => {
+        stubTextDocumentListeners.delete(cb);
+      },
+    };
+  },
   // context-handoff-wiring builds the @-mention path from this.
   asRelativePath: (_uri: unknown): string => "doc.md",
   // finalizeSurfaceSwap's real openDoc. A clean doc, so a swap reaches the close
@@ -320,6 +361,7 @@ export const workspace = {
 
 // Defaults to a local window and a successful env.openExternal call.
 export const env = {
+  sessionId: "session",
   remoteName: undefined as string | undefined,
   openExternal: (_url: { toString(): string }): Thenable<boolean> => Promise.resolve(true),
 };

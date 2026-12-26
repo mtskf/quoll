@@ -139,6 +139,8 @@ describe("opening a file that already has a Quoll tab", () => {
   let err: MockInstance<typeof console.error>;
   let sub: { dispose(): void };
   let quoll: FakeTab;
+  /** A Quoll tab whose extension host is gone. */
+  let dead: unknown;
   /** The tab VS Code goes to when the active text tab closes. */
   let next: FakeTab;
 
@@ -149,6 +151,7 @@ describe("opening a file that already has a Quoll tab", () => {
     groups.length = 0;
     window.visibleTextEditors = [];
     calls = [];
+    dead = undefined;
     previewsEnabled = true;
     closes = true;
     err = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -191,7 +194,7 @@ describe("opening a file that already has a Quoll tab", () => {
       },
     };
     noteSurface(A, "quoll");
-    sub = registerSurfaceRestoreWatcher(QUOLL, restore, deps);
+    sub = registerSurfaceRestoreWatcher(QUOLL, (tab) => tab === dead, restore, deps);
     quoll = showTab(1, new TabInputCustom(uri, QUOLL));
     next = quoll;
     activateGroup(1);
@@ -515,6 +518,28 @@ describe("opening a file that already has a Quoll tab", () => {
       await flush();
       expectOnlyQuoll();
     });
+  });
+
+  it("keeps the text tab beside a dead Quoll tab, which may be there to stay", async () => {
+    dead = quoll;
+    const text = openText();
+    showText();
+    roundTrip();
+    await flush();
+    expect(calls).toEqual([]);
+    expect(groups[0]?.tabs).toEqual([quoll, text]);
+    expect(isReturningToQuoll(A)).toBe(false);
+  });
+
+  it("leaves the text tab that Quoll opens while it replaces a dead tab", async () => {
+    await openOwnText(A, async () => {
+      openText();
+      showText();
+      roundTrip();
+      await flush();
+    });
+    expect(calls).toEqual([]);
+    expect(__getRememberedSurfaceForTest(A)).toBe("quoll");
   });
 
   describe("focus", () => {

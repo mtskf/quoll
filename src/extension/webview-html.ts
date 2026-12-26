@@ -35,8 +35,10 @@ export type BuildWebviewHtmlInput = {
   /** Where kept text may be handed over (`keptTextPlace`); missing when the page
    *  may keep none. */
   place: string | undefined;
-  /** The document's path, for messages only. */
+  /** The document's path: for messages, and to know its focus note (focus-note.ts). */
   name: string;
+  /** The page replaces one that may have had the keyboard focus (`DeadTabs`). */
+  takeFocus: boolean;
 };
 
 const NONCE_RE = /^[A-Za-z0-9+/=_-]+$/;
@@ -60,7 +62,7 @@ function escapeAttribute(value: string): string {
 }
 
 export function buildWebviewHtml(input: BuildWebviewHtmlInput): string {
-  const { cspSource, scriptUri, stylesUri, nonce, resourceBaseUri, place, name } = input;
+  const { cspSource, scriptUri, stylesUri, nonce, resourceBaseUri, place, name, takeFocus } = input;
   if (!nonce || !NONCE_RE.test(nonce)) {
     throw new Error(`buildWebviewHtml: invalid nonce (must match ${NONCE_RE})`);
   }
@@ -160,7 +162,7 @@ export function buildWebviewHtml(input: BuildWebviewHtmlInput): string {
   <body>
     <div id="root" data-nonce="${nonce}"${
       resourceBaseUri ? ` data-resource-base-uri="${resourceBaseUri}"` : ""
-    }${place === undefined ? "" : ` data-place="${escapeAttribute(place)}"`} data-name="${escapeAttribute(name)}"></div>
+    }${place === undefined ? "" : ` data-place="${escapeAttribute(place)}"`} data-name="${escapeAttribute(name)}"${takeFocus ? " data-take-focus" : ""}></div>
     <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
   </body>
 </html>`;

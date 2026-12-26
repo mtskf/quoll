@@ -33,6 +33,9 @@ export async function keptTextPlace(
   }
 }
 
+/** A path for a message. VS Code turns `[a](command:b)` in a message into a link. */
+export const plainName = (path: string): string => path.replace(/[[\]\r\n\u2028\u2029]/g, " ");
+
 export interface OpenKeptTextDeps {
   readonly openUntitled: (content: string) => PromiseLike<unknown>;
   readonly showWarning: (message: string) => void;
@@ -44,8 +47,7 @@ export interface OpenKeptTextDeps {
  *  compared with the file: the name comes from a page, and after a move it can
  *  name another file. */
 export async function openKeptText(kept: KeptText, deps: OpenKeptTextDeps): Promise<boolean> {
-  // VS Code turns `[a](command:b)` in a message into a link.
-  const name = kept.name.replace(/[[\]\r\n\u2028\u2029]/g, " ");
+  const name = plainName(kept.name);
   if (kept.texts.length === 0) {
     deps.showWarning(`Text typed in ${name} could not be kept.`);
     return true;

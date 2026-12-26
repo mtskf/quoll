@@ -25,21 +25,22 @@ vi.mock("../../src/extension/session/quoll-editor-panel.js", () => ({
   },
 }));
 
-import { commands, type ExtensionContext } from "vscode";
+import { commands, type ExtensionContext, type Tab, TabInputCustom } from "vscode";
 import { activate } from "../../src/extension/extension.js";
 import { QuollEditorPanel } from "../../src/extension/session/quoll-editor-panel.js";
-import { ExtensionMode } from "../extension/vscode-stub.js";
+import { ExtensionMode, env } from "../extension/vscode-stub.js";
 
 // Cast helper: activate's real signature is ExtensionContext, but tests
-// supply a structurally narrow stub (only `extensionMode` and
-// `subscriptions` are read in activate's body). Routing through unknown
+// supply a structurally narrow stub (only `extensionMode`, `subscriptions` and
+// `workspaceState` are read in activate's body). Routing through unknown
 // keeps biome's noExplicitAny clean while making the surface mismatch
 // explicit at the cast site.
-function asExtensionContext(stub: {
-  extensionMode: number;
-  subscriptions: Array<{ dispose(): void }>;
-}): ExtensionContext {
-  return stub as unknown as ExtensionContext;
+function asExtensionContext(
+  stub: { extensionMode: number; subscriptions: Array<{ dispose(): void }> },
+  record?: unknown
+): ExtensionContext {
+  const workspaceState = { get: () => record, update: async () => {} };
+  return { workspaceState, ...stub } as unknown as ExtensionContext;
 }
 
 describe("activate", () => {
@@ -68,6 +69,25 @@ describe("activate", () => {
     );
     expect(execute).toHaveBeenCalledWith("setContext", "quoll.markdownTextTabActive", false);
     execute.mockRestore();
+  });
+
+  it("reads the pages of the last extension host before it registers the editor", async () => {
+    const uri = { path: "/a.md", toString: () => "file:///a.md" };
+    const record = {
+      session: env.sessionId,
+      pages: [{ uri: "file:///a.md", canStore: true }],
+    };
+    const input = new TabInputCustom(uri as never, QuollEditorPanel.viewType);
+    const tab = { input, group: { viewColumn: 1 } } as unknown as Tab;
+    let known: boolean | undefined;
+    vi.mocked(QuollEditorPanel.register).mockImplementationOnce((_c, _h, _place, deadTabs) => {
+      known = deadTabs?.hasNoEditor(tab);
+      return { dispose() {} };
+    });
+    await activate(
+      asExtensionContext({ extensionMode: ExtensionMode.Production, subscriptions: [] }, record)
+    );
+    expect(known).toBe(true);
   });
 
   it("returns { __test: { harness } } under ExtensionMode.Test", async () => {
