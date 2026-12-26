@@ -1675,6 +1675,10 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       const { hostLost } = opts.getState();
       if (view.state.field(hostLock) !== hostLost) {
         view.dispatch({ effects: setHostLock.of(hostLost) });
+        if (!hostLost) {
+          // The pause banner is gone, and its button may have had the focus.
+          onVisibleRefocus();
+        }
       }
       sync.onReducerCommit(editInFlight);
     },

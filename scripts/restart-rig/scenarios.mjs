@@ -762,8 +762,9 @@ export const scenarios = {
       d.check("both pages pause, also the hidden one", pause, await paused());
       await d.type("REFUSED");
     });
-    const none = d.poll("the pages to go on", async () => (await paused()) === 0, 10_000);
-    d.check("both go on once the host does", await none.catch(() => false), await paused());
+    const goOn = async () => (await d.quollPages()).length === 2 && (await paused()) === 0;
+    const both = d.poll("the pages to go on", goOn, 10_000);
+    d.check("both go on once the host does", await both.catch(() => false), await paused());
     await d.keys("AGAIN");
     await d.save();
     const text = d.disk("a.md");
@@ -771,6 +772,11 @@ export const scenarios = {
     await d.sleep(6000);
     const { text: shown } = await d.pageInFront();
     d.check("so does the page", shown.endsWith("text of a\nHELD AGAIN"), shown);
+    await d.showTab("b.md");
+    await d.type("ALSO");
+    await d.save();
+    const other = d.disk("b.md");
+    d.check("the hidden page takes keys again too", other.endsWith("text of b\nALSO"), other);
     d.check("nothing is unsaved", !(await d.tabs()).join().includes("*"), await d.tabs());
     d.check("no message appears", (await d.toasts()).length === 0, await d.toasts());
   }),

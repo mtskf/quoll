@@ -99,8 +99,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   // (onLocalEditDiscarded), un-posted edits held under a readonly document
   // (onReadonlyHold), and an Edit the host refused (onEditRefused) — plus the
   // outcome of a Format Document that did not format (see below). It lives
-  // OUTSIDE bannerHost so the reducer-driven renderBanners (replaceChildren)
-  // never clobbers it, and it is NOT reducer
+  // OUTSIDE bannerHost so the reducer-driven renderBanners, which removes every
+  // child that is not one of its banners, never clobbers it, and it is NOT reducer
   // state — none of the signals is a document error.
   //
   // The CONTAINER is created here, at mount, and is never removed — only

@@ -254,6 +254,15 @@ describe("the banners", () => {
       expect(storage.getBoundingClientRect().top).toBeGreaterThanOrEqual(
         pause.getBoundingClientRect().bottom
       );
+      if (theme.startsWith("hc-")) {
+        const { borderTopWidth, borderTopStyle, borderTopColor } = win.getComputedStyle(button);
+        const probe = win.document.body.appendChild(win.document.createElement("i"));
+        probe.style.color = "var(--vscode-contrastBorder)";
+        const contrastBorder = win.getComputedStyle(probe).color;
+        expect([borderTopWidth, borderTopStyle, borderTopColor]).toEqual([
+          ...["1px", "solid", contrastBorder],
+        ]);
+      }
       const right = pause.getBoundingClientRect().right;
       expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(right);
     }
@@ -280,7 +289,7 @@ describe("a page whose host is lost", () => {
     await expect.poll(() => view.state.doc.toString()).toBe(`BEFORE! ${SEED}`);
   });
 
-  it("copies the draft by keyboard alone", async () => {
+  it("copies the draft by keyboard alone, and gives the focus back when it goes on", async () => {
     const page = await openPage({ manualClock: true });
     await page.type("TYPED ");
     const copied: string[] = [];
@@ -296,5 +305,11 @@ describe("a page whose host is lost", () => {
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => button?.textContent).toBe("Copied");
     expect(copied).toEqual([`TYPED ${SEED}`]);
+
+    page.send(buildAliveMessage());
+    await expect.poll(() => button?.isConnected).toBe(false);
+    await userEvent.keyboard("!");
+    const view = EditorView.findFromDOM(page.content) as EditorView;
+    await expect.poll(() => view.state.doc.toString()).toBe(`TYPED !${SEED}`);
   });
 });

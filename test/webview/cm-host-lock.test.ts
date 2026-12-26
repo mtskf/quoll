@@ -6,6 +6,7 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setFenceLanguage } from "../../src/webview/cm/fenced-code/fenced-code-language-command.js";
 import type { OpenLineOffset } from "../../src/webview/cm/fenced-code/fenced-code-node.js";
+import { revealFrontmatterAt } from "../../src/webview/cm/frontmatter/reveal-state.js";
 import { type EditorHandle, mountEditor } from "../../src/webview/editor.js";
 import { type Action, initialState, reducer, type WebviewState } from "../../src/webview/state.js";
 
@@ -160,6 +161,21 @@ describe("a page whose host is lost", () => {
     expect(text()).toBe("xseed");
     undo(view);
     expect(text()).toBe("seed");
+  });
+
+  it("leaves frontmatter open where the user was editing it", () => {
+    const { view, text, hostLost } = mountPage({ content: "---\ntitle: a\n---\n\ntext\n" });
+    const caret = "---\ntitle: a".length;
+    const typeAtCaret = () => view.dispatch(view.state.replaceSelection("x"));
+    const isOpen = () => document.querySelector(".cm-content")?.textContent?.includes("---");
+    revealFrontmatterAt(view, caret);
+    hostLost(true);
+    expect(isOpen()).toBe(true);
+    typeAtCaret();
+    expect(text()).toContain("title: a\n");
+    hostLost(false);
+    typeAtCaret();
+    expect(text()).toContain("title: ax\n");
   });
 
   it("shows the header bars of its code blocks only while they work", () => {

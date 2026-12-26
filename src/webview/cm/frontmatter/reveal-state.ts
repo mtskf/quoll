@@ -41,6 +41,7 @@ import {
 import { EditorView } from "@codemirror/view";
 
 import { intersectsAnySelection } from "../decorations/shared.js";
+import { hostLock } from "../host-lock.js";
 import { hostDocumentReseed } from "../host-reseed.js";
 import { detectLeadingFrontmatterInState, type FrontmatterSpan } from "./detect.js";
 
@@ -117,7 +118,10 @@ export function nextRevealState(prev: RevealState, tr: Transaction): RevealState
   // revealEffect+revoke transaction collapses regardless of which branch made
   // the candidate (Codex re-review #1). Also catches the canWrite-only reseed
   // (docChanged=false → skips branch 0; the reconfigure makes it non-writable).
-  if (candidate.kind === "revealed" && !isWritable(tr.state)) {
+  // The host lock is no loss of write access: it refuses changes itself, and ends
+  // without a gesture that could reveal the block again under the caret.
+  const isLocked = tr.state.field(hostLock, false) === true;
+  if (candidate.kind === "revealed" && !isWritable(tr.state) && !isLocked) {
     return { kind: "collapsed", span: candidate.span };
   }
   return candidate;
