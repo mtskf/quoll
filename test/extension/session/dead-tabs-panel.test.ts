@@ -257,7 +257,12 @@ describe("a dead tab that is replaced by a real panel", () => {
       tabEvent({ closed: [tab] });
       return true;
     });
-    vi.spyOn(commands, "executeCommand").mockImplementation(async (_name, _uri, viewType, o) => {
+    vi.spyOn(commands, "executeCommand").mockImplementation(async (name, _uri, viewType, o) => {
+      // Such as the first step of a return to a Quoll tab.
+      if (name !== "vscode.openWith") {
+        opens.push(name as string);
+        return undefined;
+      }
       if (opens.length > 20) {
         throw new Error("it opens tabs without end");
       }
