@@ -67,6 +67,8 @@ export interface DeadTabs {
   /** VS Code asks for a page: it gets one of this host. */
   pageOpened(uri: Uri, panel: LivePage["panel"]): OpenedPage;
   isDead(tab: Tab): boolean;
+  /** Whether a text editor of the file may be a bridge, which nobody asked for. */
+  isReplacing(uri: Uri): boolean;
   /** Start replacing. Call it once the custom editor provider is registered. */
   watch(): Disposable;
 }
@@ -325,6 +327,7 @@ export function createDeadTabs(
 
   return {
     isDead,
+    isReplacing: (uri) => replacing === uri.toString(),
     pageOpened(uri, panel) {
       const key = uri.toString();
       const page: LivePage = { uri: key, panel, canStore: undefined };

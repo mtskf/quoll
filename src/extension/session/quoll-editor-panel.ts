@@ -636,6 +636,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       dispatchViewStateVisible,
       consumeRevealCaretSuppression: () => revealCaretSuppression.consume(),
       isReturningToQuoll: () => isReturningToQuoll(document.uri.toString()),
+      isReplacingDeadTab: () => this.deadTabs?.isReplacing(document.uri) === true,
     });
     disposables.push(caretWiring);
 

@@ -69,6 +69,10 @@ export interface CaretHandoffWiringDeps {
    *  (quoll-return.ts). Then only a position somebody asked for is carried over;
    *  otherwise this panel keeps its caret and scroll as they are. */
   readonly isReturningToQuoll: () => boolean;
+  /** True while a dead tab of this file is replaced (dead-tabs.ts). A text editor
+   *  that becomes active then is Quoll's own bridge: nobody went there, and nobody
+   *  asked for its position. */
+  readonly isReplacingDeadTab: () => boolean;
 }
 
 export interface CaretHandoffWiring {
@@ -239,7 +243,7 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
     if (window.activeTextEditor !== e.textEditor) {
       return;
     }
-    if (deps.isReturningToQuoll() && !isRequestedSelection(e.kind)) {
+    if (deps.isReplacingDeadTab() || (deps.isReturningToQuoll() && !isRequestedSelection(e.kind))) {
       return;
     }
     const active = (e.selections[0] ?? e.textEditor.selection).active;
@@ -268,7 +272,7 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
     // This editor is about to give way to Quoll: do not move its caret (that
     // could overwrite a line it was opened at), and do not take its caret over.
     // A requested line arrives as a selection event, handled above.
-    if (deps.isReturningToQuoll()) {
+    if (deps.isReplacingDeadTab() || deps.isReturningToQuoll()) {
       return;
     }
     // Reveal guard: the ⌘⌥K context-handoff reveal just set a line-RANGE

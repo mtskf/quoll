@@ -688,6 +688,12 @@ export const scenarios = {
     await d.save();
     await d.checkReopened("a.md", { nth: 0 });
     await d.checkReopened("a.md", { nth: 1 });
+    // The text tab that replaced the right copy must not have moved the left one's caret.
+    await d.showTab("a.md");
+    await d.keys("HERE");
+    const { text } = await d.livePage(0);
+    d.check("the left copy kept its caret", text.includes("KNOWN HERE"), text);
+    await d.save();
     await d.checkHandedOver(["a.md", "LEFT"], ["a.md", "RIGHT"]);
     const files = (await d.tabs()).filter((tab) => !tab.startsWith("Untitled-"));
     d.check("both copies are open", files.join() === "a.md,a.md", files);

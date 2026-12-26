@@ -294,4 +294,22 @@ describe("a dead tab that is replaced by a real panel", () => {
     expect(opens).toEqual(["default @1", `${VIEW_TYPE} @1`]);
     expect(warnings).toHaveLength(1);
   });
+
+  it("does not move the caret of a living copy in another group", async () => {
+    put(1, quollTab());
+    put(2, quollTab());
+    activate(1);
+    const deadTabs = start(1);
+    openPanel = (viewColumn) => {
+      setup({ viewColumn, realDeadTabs: deadTabs }).inbound(buildCanStoreMessage(true));
+    };
+    const left = setup({ viewColumn: 1, realDeadTabs: deadTabs });
+    left.inbound(buildCanStoreMessage(true));
+    left.setActive(false);
+    watching = deadTabs.watch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opens).toContain(`${VIEW_TYPE} @2`);
+    left.setActive(true);
+    expect(left.posted.map(({ type }) => type)).not.toContain("caret-apply");
+  });
 });

@@ -97,6 +97,7 @@ function makeWiring(consumeRevealCaretSuppression: () => boolean) {
     dispatchViewStateVisible: () => undefined,
     consumeRevealCaretSuppression,
     isReturningToQuoll: () => false,
+    isReplacingDeadTab: () => false,
   });
 }
 
@@ -276,6 +277,7 @@ describe("caret-handoff wiring: selectionSub filters", () => {
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
       isReturningToQuoll: () => false,
+      isReplacingDeadTab: () => false,
     });
     wiring.reportCaret({ line: 1, character: 1, selectedChars: 0 });
     return wiring;
@@ -391,6 +393,7 @@ describe("caret-handoff wiring: active edge handoff vs plain reveal", () => {
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
       isReturningToQuoll: () => false,
+      isReplacingDeadTab: () => false,
     });
     created.push(wiring);
     const setActive = (active: boolean): void => {
@@ -453,6 +456,7 @@ describe("caret-handoff wiring: active edge handoff vs plain reveal", () => {
 describe("caret-handoff wiring: a text editor that is giving way to Quoll", () => {
   const COMMAND = 3;
   let returning: boolean;
+  let replacingDeadTab: boolean;
   let isReturning: () => boolean;
   let suppression: RevealCaretSuppression;
   let activeEditor: unknown;
@@ -480,6 +484,7 @@ describe("caret-handoff wiring: a text editor that is giving way to Quoll", () =
   beforeEach(() => {
     resetStubEditorListeners();
     returning = true;
+    replacingDeadTab = false;
     isReturning = () => returning;
     suppression = createRevealCaretSuppression();
     activeEditor = textEditor;
@@ -505,6 +510,7 @@ describe("caret-handoff wiring: a text editor that is giving way to Quoll", () =
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => suppression.consume(),
       isReturningToQuoll: () => isReturning(),
+      isReplacingDeadTab: () => replacingDeadTab,
     });
     wiring.reportCaret({ line: 1, character: 2, selectedChars: 3 });
   });
@@ -570,6 +576,19 @@ describe("caret-handoff wiring: a text editor that is giving way to Quoll", () =
     await running;
   });
 
+  // Before VS Code 1.97 no event has a kind, so there every position counts as requested.
+  it.each([undefined, COMMAND])("ignores a bridge altogether (selection kind %s)", (kind) => {
+    returning = false;
+    replacingDeadTab = true;
+    setActive(false);
+    fireActiveTextEditor(textEditor);
+    select(2, kind);
+    setActive(true);
+    expect(writes).toEqual([]);
+    expect(applied).toEqual([]);
+    expect(wiring.getCaret()).toEqual({ line: 1, character: 2 });
+  });
+
   it("hands off as usual when the editor stays (control)", () => {
     returning = false;
     setActive(false);
@@ -619,6 +638,7 @@ describe("caret-handoff wiring: two panels on the same uri", () => {
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
       isReturningToQuoll: () => false,
+      isReplacingDeadTab: () => false,
     });
     created.push(wiring);
     const setActive = (value: boolean): void => {
@@ -869,6 +889,7 @@ describe("caret-handoff wiring: debounced count refresh", () => {
       dispatchViewStateVisible: () => undefined,
       consumeRevealCaretSuppression: () => false,
       isReturningToQuoll: () => false,
+      isReplacingDeadTab: () => false,
     });
     created.push(wiring);
     // One accepted flush: the buffer advances, then the panel's documentChanged
