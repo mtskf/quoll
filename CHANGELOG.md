@@ -2,6 +2,32 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.2.0 — 2026-12-27
+
+### Added
+
+- Find and replace now looks and works like VS Code's own find widget: a floating box in the top-right corner with a match count, toggles for match case, whole word and regular expression, and a replace row that opens with its arrow, `Cmd+Option+F` on macOS or `Ctrl+H` on Windows and Linux. `Alt+Enter` (`Option+Enter`) in either field selects all matches, up to 1,000; it replaces the "all" button.
+- After **Restart Extensions**, or when the extension host crashes, a Quoll tab reopens by itself when you look at it, once its file has no unsaved changes. If the tab could not keep a copy of your text, it stays as it is: copy the text, then close and reopen the file.
+- When a tab loses its connection to VS Code, Quoll pauses editing after about 15 seconds and says so. A button copies your draft, and editing goes on by itself if the connection comes back.
+- If you typed something and Quoll cannot confirm that the file got it, Quoll keeps a copy if it can and tries to open it in an untitled tab, with a message.
+
+### Changed
+
+- Find matches are easier to see, and the current match stands out clearly from the others.
+- Opening a file that Quoll already shows, for example from the Explorer, now returns to the open Quoll tab instead of adding a second, plain-text tab. Use `Cmd+Option+E` / `Ctrl+Alt+E` to switch to the text editor; **Open With → Text Editor** in the same group also returns to Quoll.
+
+### Fixed
+
+- `Cmd+Option+E` / `Ctrl+Alt+E` now switches to Quoll when the focus is outside the text, for example after a click in the Explorer.
+- The same key now works in `SKILL.md`, `*.prompt.md`, `*.instructions.md` and agent files.
+
+### Known limits
+
+- After this update, reload the window once (**Developer: Reload Window**). Quoll cannot reopen tabs that the earlier version left behind.
+- Keys you press in the moment while a tab reopens are lost, and the tab's undo history is not kept.
+- If VS Code is closed before Quoll can open the kept text, Quoll tries again the next time you open a file in Quoll, for a remote workspace only there. Until then the copy lies unencrypted in VS Code's data folder, and traces can stay there. See SECURITY.md.
+- A crash of VS Code itself can lose about the last three seconds of typing; there are rarer cases, such as the first session after installing with two windows open.
+
 ## 0.1.105 — 2026-12-25
 
 ### Fixed
