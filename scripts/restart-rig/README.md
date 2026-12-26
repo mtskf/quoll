@@ -29,6 +29,8 @@ VS Code 1.94 refuses the restart while a custom text editor is open, so use
 | `closedAlone` | the same without any other Quoll page |
 | `reopeningFails` | VS Code refuses to open the file in Quoll again |
 | `reloadDead`, `secondRestart` | the window reloads, or the host dies again, after the host died |
+| `hostGone` | the host crashes three times, whatever `--stop` says; VS Code then starts no other until the window reloads |
+| `slowHost` | the host hangs for a while and then goes on |
 | `splitCopies` | the host dies under two copies of a file, each with its own late text |
 | `renamed`, `swapped` | dead tabs whose files get another name, or each other's |
 | `besidesText`, `besidesQuoll`, `besidesSettings` | the user is in another editor group, with that in front |

@@ -50,6 +50,7 @@ function desk(rig) {
                 text: [...content.querySelectorAll(".cm-line")]
                   .map((l) => l.textContent)
                   .join("\n"),
+                banners: [...document.querySelectorAll(".quoll-banner")].map((b) => b.textContent),
               }
             : null;
         });
@@ -149,11 +150,30 @@ function desk(rig) {
       .first()
       .click();
 
+  function hostPid() {
+    const pid = hosts().at(-1);
+    const { stdout } = spawnSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+    if (!stdout.includes(userData)) {
+      throw new Error(`pid ${pid} is not this window's extension host`);
+    }
+    return pid;
+  }
+  /** Run `meanwhile` while the living host hangs. */
+  async function hangHost(meanwhile) {
+    const pid = hostPid();
+    process.kill(pid, "SIGSTOP");
+    try {
+      await meanwhile();
+    } finally {
+      process.kill(pid, "SIGCONT");
+    }
+  }
   /** End the extension host. Returns once it is gone. Quoll waits in the next one until
    *  `startQuoll`. */
   const holdHost = join(logDir, "hold-host");
   const startQuoll = () => rmSync(holdHost);
-  async function stopHost() {
+  let stoppedAt = 0;
+  async function stopHost(how = stop) {
     writeFileSync(holdHost, "");
     const pages = await quollPages();
     for (const { frame } of pages) {
@@ -161,12 +181,8 @@ function desk(rig) {
         globalThis.__quollRig.old = true;
       });
     }
-    const pid = hosts().at(-1);
-    const { stdout } = spawnSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
-    if (!stdout.includes(userData)) {
-      throw new Error(`pid ${pid} is not this window's extension host`);
-    }
-    if (stop === "crash") {
+    const pid = hostPid();
+    if (how === "crash") {
       process.kill(pid, "SIGKILL");
     } else {
       await command("Developer: Restart Extension Host");
@@ -182,22 +198,42 @@ function desk(rig) {
         throw new Error("the extension host did not end");
       }
     }
+    stoppedAt = Date.now();
   }
-  async function killHost() {
+  /** `meanwhile` runs before the next Quoll starts. Late text belongs there: about 10
+   *  seconds later the page takes no more keys. */
+  async function killHost(meanwhile = () => {}, how = stop) {
     const before = hosts().length;
-    await stopHost();
+    await stopHost(how);
+    await meanwhile();
     startQuoll();
     await poll("the next extension host", () => hosts().length > before);
     await sleep(3000);
   }
   /** Type what no host will ever see, into the page of the dead host. */
   async function typeLate(text = "LATE", nth = 0) {
+    await type("", nth);
     await rig.page.keyboard.type(`${text} `);
     const front = await pageInFront(nth);
     if (!front?.old || !front.text.includes(text)) {
       throw new Error("the page of the dead host did not take the late text");
     }
     rig.log(`typed ${text}`);
+  }
+  const isPaused = (page) => page.banners.some((b) => b.includes("editing is paused"));
+  /** The page in front of a dead host says that it is paused, 20 seconds after the host
+   *  ended at the latest, and takes no more keys. */
+  async function checkPaused() {
+    const paused = async () => {
+      const page = await pageInFront();
+      return page?.old && isPaused(page);
+    };
+    const left = Math.max(stoppedAt + 20_000 - Date.now(), 1000);
+    const inTime = await poll("the banner", paused, left).catch(() => false);
+    rig.check("the page says in time that it is paused", inTime, await view());
+    await type("REFUSED");
+    const { text } = await pageInFront();
+    rig.check("it takes no more keys", !text.includes("REFUSED"), text);
   }
   /** What is open, for a failed check. */
   async function view() {
@@ -286,6 +322,7 @@ function desk(rig) {
     toasts,
     dialog,
     textInFront,
+    quollPages,
     pageInFront,
     livePage,
     shows,
@@ -304,7 +341,10 @@ function desk(rig) {
     stopHost,
     startQuoll,
     killHost,
+    hangHost,
     typeLate,
+    isPaused,
+    checkPaused,
     view,
     checkReopened,
     checkUntitledWithin,
@@ -346,13 +386,12 @@ const dirty = (makeClean, { keepsChanges = true, settings } = {}) =>
       if (!(await d.tabs()).includes("a.md*")) {
         throw new Error("a.md has no unsaved changes to begin with");
       }
-      await d.killHost();
+      await d.killHost(() => d.typeLate());
       d.check("no save prompt appears", (await d.dialog()) === 0);
       if (!(await checkHeldBack())) {
         return;
       }
-      await d.type("");
-      await d.typeLate();
+      await d.checkPaused();
       if (!(await checkHeldBack())) {
         return;
       }
@@ -415,9 +454,7 @@ const closedByHand = (living, next, finish) =>
     await d.openInQuoll("b.md");
     await d.openInQuoll("a.md");
     await d.type("KNOWN ");
-    await d.killHost();
-    await d.type("");
-    await d.typeLate();
+    await d.killHost(() => d.typeLate());
     for (const file of living) {
       await d.openInQuoll(file);
     }
@@ -450,6 +487,9 @@ const cannotStore = (breakStorage) =>
     d.check("the dead tab stays", stays, await d.view());
     d.check("Quoll opened nothing", d.openedWith().length === openedWith.length, d.openedWith());
     d.check("no message appears yet", (await d.toasts()).length === 0, await d.toasts());
+    await d.checkPaused();
+    const { banners } = await d.pageInFront();
+    d.check("both banners stand", banners.length === 2, banners);
     await d.closeTab();
     await d.checkEnded("a.md");
   });
@@ -580,7 +620,7 @@ export const scenarios = {
 
   dirtySave: dirty((d) => d.save()),
   dirtyAutoSave: dirty(() => {}, {
-    settings: { "files.autoSave": "afterDelay", "files.autoSaveDelay": 12_000 },
+    settings: { "files.autoSave": "afterDelay", "files.autoSaveDelay": 45_000 },
   }),
   dirtyRevert: dirty((d) => d.command("File: Revert File"), { keepsChanges: false }),
 
@@ -618,9 +658,7 @@ export const scenarios = {
   closedAlone: scenario(async (d) => {
     await d.openInQuoll("a.md");
     await d.type("KNOWN ");
-    await d.killHost();
-    await d.type("");
-    await d.typeLate();
+    await d.killHost(() => d.typeLate());
     await d.closeTab();
     await d.pressInDialog(/Don.t Save/);
     await d.checkEnded("a.md");
@@ -645,9 +683,7 @@ export const scenarios = {
   reloadDead: scenario(async (d) => {
     await d.openInQuoll("a.md");
     await d.type("KNOWN ");
-    await d.killHost();
-    await d.type("");
-    await d.typeLate();
+    await d.killHost(() => d.typeLate());
     const before = d.hosts().length;
     await d.command("Developer: Reload Window");
     await d.poll("the next extension host", () => d.hosts().length > before);
@@ -673,6 +709,71 @@ export const scenarios = {
     d.check("both are open once", (await d.tabs()).join() === "b.md,a.md", await d.tabs());
     d.check("no message appears", (await d.toasts()).length === 0, await d.toasts());
   }),
+  // VS Code starts no fourth host after three crashes in five minutes.
+  hostGone: scenario(async (d) => {
+    await d.openInQuoll("a.md");
+    for (const time of ["first", "second"]) {
+      d.log(`the ${time} crash`);
+      await d.type("");
+      await d.killHost(undefined, "crash");
+      await d.checkReopened("a.md");
+      await d.sleep(1500);
+    }
+    await d.stopHost("crash");
+    const before = d.hosts().length;
+    await d.typeLate();
+    d.startQuoll();
+    await d.checkPaused();
+    if (d.hosts().length > before) {
+      throw new Error("VS Code started another extension host");
+    }
+    const { frame } = await d.pageInFront();
+    // In place of the clipboard, which is the user's.
+    await frame.evaluate(() => {
+      navigator.clipboard.writeText = async (text) => {
+        globalThis.__quollRig.copied = text;
+      };
+    });
+    await frame.getByRole("button", { name: "Copy draft" }).click();
+    const copied = await frame.evaluate(() => globalThis.__quollRig.copied);
+    const whole = copied?.includes("text of a") && copied.includes("LATE");
+    d.check("Copy draft copies the whole text", whole, copied);
+    await d.command("Developer: Reload Window");
+    await d.poll("the next extension host", () => d.hosts().length > before);
+    await d.checkReopened("a.md", { timeout: 40_000 });
+    await d.checkUntitledWithin(10_000);
+    await d.checkHandedOver();
+  }),
+  slowHost: scenario(async (d) => {
+    await d.openInQuoll("b.md");
+    await d.openInQuoll("a.md");
+    await d.type("");
+    const paused = async () => (await d.quollPages()).filter(d.isPaused).length;
+    for (const end = Date.now() + 25_000; Date.now() < end; await d.sleep(500)) {
+      if ((await paused()) > 0) {
+        d.check("no page of a healthy host pauses", false);
+        return;
+      }
+    }
+    await d.hangHost(async () => {
+      await d.page.keyboard.type("HELD ");
+      const both = d.poll("the banners", async () => (await paused()) === 2, 20_000);
+      const pause = await both.catch(() => false);
+      d.check("both pages pause, also the hidden one", pause, await paused());
+      await d.type("REFUSED");
+    });
+    const none = d.poll("the pages to go on", async () => (await paused()) === 0, 10_000);
+    d.check("both go on once the host does", await none.catch(() => false), await paused());
+    await d.keys("AGAIN");
+    await d.save();
+    const text = d.disk("a.md");
+    d.check("the file holds what was typed, once", text.endsWith("text of a\nHELD AGAIN"), text);
+    await d.sleep(6000);
+    const { text: shown } = await d.pageInFront();
+    d.check("so does the page", shown.endsWith("text of a\nHELD AGAIN"), shown);
+    d.check("nothing is unsaved", !(await d.tabs()).join().includes("*"), await d.tabs());
+    d.check("no message appears", (await d.toasts()).length === 0, await d.toasts());
+  }),
   splitCopies: scenario(async (d) => {
     await d.openInQuoll("a.md");
     // Unsaved changes hold both back until each has its own late text.
@@ -680,11 +781,10 @@ export const scenarios = {
     await d.command("View: Split Editor Right");
     await d.poll("the copy", () => d.shows("a.md", 1));
     await d.sleep(800);
-    await d.killHost();
-    await d.type("", 0);
-    await d.typeLate("LEFT", 0);
-    await d.type("", 1);
-    await d.typeLate("RIGHT", 1);
+    await d.killHost(async () => {
+      await d.typeLate("LEFT", 0);
+      await d.typeLate("RIGHT", 1);
+    });
     await d.save();
     await d.checkReopened("a.md", { nth: 0 });
     await d.checkReopened("a.md", { nth: 1 });
@@ -703,9 +803,7 @@ export const scenarios = {
   renamed: scenario(async (d) => {
     await d.openInQuoll("a.md");
     await d.type("KNOWN ");
-    await d.killHost();
-    await d.type("");
-    await d.typeLate();
+    await d.killHost(() => d.typeLate());
     const openedWith = d.openedWith();
     await d.command("Restart Rig: Rename a.md to e.md");
     await d.checkEnded("a.md");
@@ -723,12 +821,11 @@ export const scenarios = {
     await d.type("KNOWN ");
     await d.openInQuoll("b.md");
     await d.type("KNOWN ");
-    await d.killHost();
-    await d.type("");
-    await d.typeLate("SECOND");
-    await d.showTab("a.md");
-    await d.type("");
-    await d.typeLate("FIRST");
+    await d.killHost(async () => {
+      await d.typeLate("SECOND");
+      await d.showTab("a.md");
+      await d.typeLate("FIRST");
+    });
     await d.command("Restart Rig: Swap a.md and b.md");
     await d.checkEnded("a.md", "b.md");
     const files = (await d.tabs()).join();
