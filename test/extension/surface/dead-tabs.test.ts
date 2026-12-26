@@ -823,20 +823,19 @@ describe("dead tabs", () => {
       expect(warnings).toEqual([]);
     });
 
-    it("does not come for a renamed file: its new tab opens first, and starts later", async () => {
+    it("waits while the tab in front starts, whose page can bring the text", async () => {
       const a = put(1, quoll("a.md"));
       await startDirty(["a.md"]);
-      const renamed = put(1, quoll("new.md"));
-      fireTabs({ opened: [renamed] });
+      fireTabs({ opened: [put(1, quoll("b.md"))] });
       removeTab(a);
       await settle();
-      const page = openPage("new.md", 1, null);
+      const page = openPage("b.md", 1, null);
       await settle();
       expect(warnings).toEqual([]);
       page.setCanStore(true);
       await settle();
       expect(warnings).toEqual([]);
-      expect(recorded()).toEqual(["new.md true"]);
+      expect(recorded()).toEqual(["b.md true"]);
     });
 
     it("waits for a replacement under way, whose page can bring the text", async () => {

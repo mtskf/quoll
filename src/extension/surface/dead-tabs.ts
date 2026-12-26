@@ -258,7 +258,7 @@ export function createDeadTabs(
     const isStarting = (uri: string | undefined): boolean =>
       uri !== undefined &&
       (opening.has(uri) || [...live].some((p) => p.uri === uri && p.canStore === undefined));
-    // Such a page may be the one that brings the text, or the new name of the file.
+    // Such a page may be the one that brings the text.
     if (
       window.tabGroups.all.some(({ activeTab }) => activeTab && isStarting(quollFile(activeTab)))
     ) {
