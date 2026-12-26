@@ -91,34 +91,63 @@ describe("openUntitled", () => {
     });
   });
 
-  it("two calls at the same moment make one document, also after a failed one", async () => {
-    let finish = { created: () => {}, refused: () => {} };
-    const create = vi.fn(
-      () =>
+  describe("while a text is being opened", () => {
+    // Each creation waits until the test ends it.
+    type Creation = { content: string; created: () => void; refused: () => void };
+    let creations: Creation[];
+    beforeEach(() => {
+      creations = [];
+      const create = ({ content }: { content: string }) =>
         new Promise<object>((resolve, reject) => {
-          finish = {
+          creations.push({
+            content,
             created: () => {
-              const made = { uri, isUntitled: true, isDirty: true, getText: () => "a" };
-              Object.assign(workspace, { textDocuments: [made] });
               showTab();
-              resolve(made);
+              resolve({ uri });
             },
             refused: () => reject(new Error("refused")),
-          };
-        })
-    );
-    Object.assign(workspace, { openTextDocument: create });
-    const first = expect(openUntitled("a")).rejects.toThrow("refused");
-    const both = Promise.all([openUntitled("a"), openUntitled("a")]);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(create).toHaveBeenCalledTimes(1);
-    finish.refused();
-    await first;
-    await vi.advanceTimersByTimeAsync(0);
-    expect(create).toHaveBeenCalledTimes(2);
-    finish.created();
-    await both;
-    expect(create).toHaveBeenCalledTimes(2);
+          });
+        });
+      Object.assign(workspace, { openTextDocument: create });
+    });
+    const contents = () => creations.map(({ content }) => content);
+
+    it("opens another text, even when the first never ends", async () => {
+      const stuck = openUntitled("a");
+      const other = openUntitled("b");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(contents()).toEqual(["a", "b"]);
+      creations[1]?.created();
+      await other;
+      creations[0]?.created();
+      await stuck;
+    });
+
+    it("makes one document for the same text, whatever its line endings", async () => {
+      const both = Promise.all([openUntitled("a\r\nb"), openUntitled("a\nb")]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(contents()).toEqual(["a\r\nb"]);
+      creations[0]?.created();
+      await both;
+      expect(contents()).toHaveLength(1);
+    });
+
+    it("fails for every caller of the same text, and can be tried again", async () => {
+      const failed = Promise.all(
+        [openUntitled("a"), openUntitled("a")].map((opened) =>
+          expect(opened).rejects.toThrow("refused")
+        )
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(contents()).toEqual(["a"]);
+      creations[0]?.refused();
+      await failed;
+      const again = openUntitled("a");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(contents()).toEqual(["a", "a"]);
+      creations[1]?.created();
+      await again;
+    });
   });
 
   it("fails when no tab shows within two seconds", async () => {
