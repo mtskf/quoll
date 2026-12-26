@@ -5,5 +5,11 @@
   "private": true,
   "engines": { "vscode": "^1.94.0" },
   "main": "./main.cjs",
-  "activationEvents": ["*"]
+  "activationEvents": ["*"],
+  "contributes": {
+    "commands": [
+      { "command": "restartRig.rename", "title": "Restart Rig: Rename a.md to e.md" },
+      { "command": "restartRig.swap", "title": "Restart Rig: Swap a.md and b.md" }
+    ]
+  }
 }

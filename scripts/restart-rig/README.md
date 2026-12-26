@@ -23,8 +23,18 @@ VS Code 1.94 refuses the restart while a custom text editor is open, so use
 | `typing` | the same while the user types, with a second, hidden Quoll tab |
 | `dirtySave`, `dirtyAutoSave`, `dirtyRevert` | the host dies under unsaved changes, which then become clean |
 | `lateTextRefused`, `lateStoreRefused` | `localStorage` stops taking the text, or everything, when the host dies |
+| `neverStores`, `stopsStoring` | the page cannot store text, from its start or later, so its tab must stay |
 | `closedByHand` | the user closes the dead tab while a living Quoll page and a hidden dead one are open |
 | `receiverDies`, `openingFails` | the same, but the host dies, or fails, while it opens the late text |
+| `closedAlone` | the same without any other Quoll page |
+| `reopeningFails` | VS Code refuses to open the file in Quoll again |
+| `reloadDead`, `secondRestart` | the window reloads, or the host dies again, after the host died |
+| `splitCopies` | the host dies under two copies of a file, each with its own late text |
+| `renamed`, `swapped` | dead tabs whose files get another name, or each other's |
+| `besidesText`, `besidesQuoll`, `besidesSettings` | the user is in another editor group, with that in front |
+| `besidesExplorer` | the user is in the Explorer |
+| `userMovesBefore`, `userMovesAfter` | the user goes to a third group while the tab is replaced |
+| `noFolder` | a window without a folder |
 | `reloadWindow`, `quit`, `dontSave` | nothing dies, so nothing may be reopened or opened |
 
 ## Result
@@ -39,5 +49,6 @@ Each scenario leaves a folder in `artifacts/restart-rig/` with its log, VS Code'
 and a last screenshot.
 
 VS Code starts through `scripts/background-vscode.mjs` with a scratch profile and a
-scratch copy of the built extension. If it takes keyboard focus all the same, the rig
+scratch copy of the built extension. In that copy, Quoll waits in the next host until the
+rig has typed into the page of the dead one. If it takes keyboard focus all the same, the rig
 stops it and ends with exit code 2.

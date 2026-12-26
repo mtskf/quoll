@@ -27,6 +27,8 @@ const root = resolve(here, "../..");
 const launcher = resolve(root, "scripts/background-vscode.mjs");
 
 const SETTINGS = {
+  // Else a busy machine gets a message of VS Code's own.
+  "application.shellEnvironmentResolutionTimeout": 120,
   "chat.disableAIFeatures": true,
   "extensions.autoCheckUpdates": false,
   "extensions.autoUpdate": false,
@@ -37,6 +39,7 @@ const SETTINGS = {
   "update.mode": "none",
   "window.dialogStyle": "custom",
   "workbench.editor.enablePreview": false,
+  "workbench.editor.useModal": "off",
   "workbench.enableExperiments": false,
   "workbench.startupEditor": "none",
 };
@@ -87,7 +90,7 @@ async function poll(what, read, timeout = 40_000) {
 }
 
 /** Run one scenario in a VS Code of its own. */
-async function runScenario(name, { settings, run }, { app, version, stop }) {
+async function runScenario(name, { settings, noFolder, run }, { app, version, stop }) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const logDir = join(root, "artifacts/restart-rig", `${stamp}-${version}-${stop}-${name}`);
   mkdirSync(logDir, { recursive: true });
@@ -149,7 +152,7 @@ async function runScenario(name, { settings, run }, { app, version, stop }) {
         "--new-window",
         // Last: VS Code would read a path right after a switch it does not know, such as
         // those the launcher puts in front, as the value of that switch.
-        workspace,
+        noFolder ? join(workspace, "a.md") : workspace,
       ],
       {
         env: {
@@ -181,7 +184,8 @@ async function runScenario(name, { settings, run }, { app, version, stop }) {
         appendFileSync(join(logDir, "console.log"), `[${message.type()}] ${message.text()}\n`);
       }
     });
-    await page.waitForSelector(".explorer-folders-view .monaco-list-row", { timeout: 60_000 });
+    const opened = noFolder ? ".part.editor .tab" : ".explorer-folders-view .monaco-list-row";
+    await page.waitForSelector(opened, { timeout: 60_000 });
     await poll("the extension host", () => hosts().length > before);
     await sleep(1500);
     rig.page = page;

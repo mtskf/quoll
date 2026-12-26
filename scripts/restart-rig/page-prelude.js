@@ -4,9 +4,18 @@
   // `old`: this page was there when the host died.
   // `refuse`: what localStorage refuses from now on. "text" is any value that holds
   // the word the rig types late, so a small note without text still fits; "all" is
-  // every write.
-  const rig = { old: false, refuse: null };
+  // every write. In `sessionStorage` it holds for every later page, from its start.
+  // `dropEdits`: the host gets no edit from now on.
+  const rig = { old: false, refuse: sessionStorage.getItem("rig.refuse"), dropEdits: false };
   globalThis.__quollRig = rig;
+
+  const acquire = globalThis.acquireVsCodeApi;
+  globalThis.acquireVsCodeApi = () => {
+    const api = acquire();
+    const postMessage = (message) =>
+      rig.dropEdits && message.type === "edit" ? undefined : api.postMessage(message);
+    return { ...api, postMessage };
+  };
 
   const { setItem } = Storage.prototype;
   Storage.prototype.setItem = function (key, value) {
