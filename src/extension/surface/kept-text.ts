@@ -66,8 +66,8 @@ export async function openKeptText(kept: KeptText, deps: OpenKeptTextDeps): Prom
   }
   const where =
     opened === 1
-      ? "It is in a new untitled tab, named after its first line."
-      : "They are in new untitled tabs, named after their first lines.";
+      ? "It is in an untitled tab, named after its first line."
+      : "They are in untitled tabs, named after their first lines.";
   const missing = kept.complete ? "" : ` The last typing in ${name} may be missing.`;
   deps.showWarning(
     `Quoll could not confirm that text typed in ${name} reached the file, so it kept a copy. ${where}${missing}`

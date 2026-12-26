@@ -41,7 +41,7 @@ describe("rescueUnsavedDraft", () => {
     expect(s.order).toEqual(["warning", "open"]);
     expect(s.open).toHaveBeenCalledWith(draft.content);
     expect(s.warning).toHaveBeenCalledWith(
-      `Quoll could not save an edit to ${path}. Opening the unsaved draft in a new untitled document. Reason: bad link!`
+      `Quoll could not save an edit to ${path}. Opening the unsaved draft in an untitled document. Reason: bad link!`
     );
     await flush();
     expect(s.error).not.toHaveBeenCalled();

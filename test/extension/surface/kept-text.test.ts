@@ -49,7 +49,7 @@ describe("openKeptText", () => {
     expect(await openKeptText(kept, deps)).toBe(true);
     expect(deps.openUntitled.mock.calls).toEqual([["one"]]);
     expect(deps.showWarning.mock.calls).toEqual([
-      [`${LEAD} It is in a new untitled tab, named after its first line.`],
+      [`${LEAD} It is in an untitled tab, named after its first line.`],
     ]);
     expect(deps.showError).not.toHaveBeenCalled();
   });
@@ -59,7 +59,7 @@ describe("openKeptText", () => {
     expect(await openKeptText({ ...kept, texts: ["a", "b", "c"] }, deps)).toBe(true);
     expect(deps.openUntitled.mock.calls).toEqual([["a"], ["b"], ["c"]]);
     expect(deps.showWarning.mock.calls).toEqual([
-      [`${LEAD} They are in new untitled tabs, named after their first lines.`],
+      [`${LEAD} They are in untitled tabs, named after their first lines.`],
     ]);
   });
 
@@ -67,7 +67,7 @@ describe("openKeptText", () => {
     const deps = setup();
     await openKeptText({ ...kept, complete: false }, deps);
     expect(deps.showWarning.mock.calls[0]?.[0]).toBe(
-      `${LEAD} It is in a new untitled tab, named after its first line. The last typing in notes/a.md may be missing.`
+      `${LEAD} It is in an untitled tab, named after its first line. The last typing in notes/a.md may be missing.`
     );
   });
 

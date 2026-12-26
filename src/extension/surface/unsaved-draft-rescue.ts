@@ -46,7 +46,7 @@ export function rescueUnsavedDraft(
   };
   notify(
     deps.showWarning,
-    `Quoll could not save an edit to ${fsPath}. Opening the unsaved draft in a new untitled document. Reason: ${draft.reason}`
+    `Quoll could not save an edit to ${fsPath}. Opening the unsaved draft in an untitled document. Reason: ${draft.reason}`
   );
   const failed = (cause: unknown): void => {
     // Metadata only: the draft is the user's document and the forwarded console
