@@ -91,6 +91,36 @@ describe("openUntitled", () => {
     });
   });
 
+  it("two calls at the same moment make one document, also after a failed one", async () => {
+    let finish = { created: () => {}, refused: () => {} };
+    const create = vi.fn(
+      () =>
+        new Promise<object>((resolve, reject) => {
+          finish = {
+            created: () => {
+              const made = { uri, isUntitled: true, isDirty: true, getText: () => "a" };
+              Object.assign(workspace, { textDocuments: [made] });
+              showTab();
+              resolve(made);
+            },
+            refused: () => reject(new Error("refused")),
+          };
+        })
+    );
+    Object.assign(workspace, { openTextDocument: create });
+    const first = expect(openUntitled("a")).rejects.toThrow("refused");
+    const both = Promise.all([openUntitled("a"), openUntitled("a")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(create).toHaveBeenCalledTimes(1);
+    finish.refused();
+    await first;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(create).toHaveBeenCalledTimes(2);
+    finish.created();
+    await both;
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
   it("fails when no tab shows within two seconds", async () => {
     const failed = expect(openUntitled("a")).rejects.toThrow("no tab");
     await vi.advanceTimersByTimeAsync(2000);
