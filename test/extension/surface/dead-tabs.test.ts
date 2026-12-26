@@ -40,6 +40,8 @@ interface FakeGroup {
 interface FakePage extends OpenedPage {
   file: string;
   panel: { active: boolean; viewColumn: number | undefined };
+  /** VS Code reports a change of the panel's group or state. */
+  viewStateChanged: () => void;
 }
 
 const groups = window.tabGroups.all as unknown as FakeGroup[];
@@ -161,11 +163,17 @@ describe("dead tabs", () => {
     );
 
   function openPage(file: string, viewColumn: number, starts = startsWith): FakePage {
+    let viewStateChanged = (): void => {};
     const panel = {
       active: activeColumn() === viewColumn,
-      viewColumn,
+      viewColumn: viewColumn as number | undefined,
+      onDidChangeViewState: (cb: () => void) => {
+        viewStateChanged = cb;
+        return { dispose() {} };
+      },
     };
-    const page = { file, panel, ...deadTabs.pageOpened(uriOf(file), panel) };
+    const opened = deadTabs.pageOpened(uriOf(file), panel as never);
+    const page = { file, panel, viewStateChanged: () => viewStateChanged(), ...opened };
     pages.push(page);
     if (starts !== null) {
       queueMicrotask(() => page.setCanStore(starts));
@@ -324,6 +332,25 @@ describe("dead tabs", () => {
       expect(dead()).toEqual([false, true]);
       panel.viewColumn = undefined;
       expect(dead()).toEqual([false, false]);
+    });
+
+    it("keeps a dead copy on record while a page's group is unknown, and replaces it after", async () => {
+      put(1, quoll("a.md"));
+      put(2, quoll("a.md"));
+      dirty.add("a.md");
+      startHost(recordOf(["a.md", "a.md"]));
+      const page = openPage("a.md", 1);
+      await settle();
+      page.panel.viewColumn = undefined;
+      fireTabs({});
+      await settle();
+      dirty.clear();
+      page.panel.viewColumn = 1;
+      page.viewStateChanged();
+      await settle();
+      expect(commandLog).toContain("open a.md as Quoll @2");
+      expect(recorded()).toEqual(["a.md true", "a.md true"]);
+      expect(warnings).toEqual([]);
     });
 
     it("does not take a tab for dead that VS Code is still opening", async () => {
@@ -673,6 +700,41 @@ describe("dead tabs", () => {
       expect(errors).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["the dead tab", "close a.md as Quoll @2"],
+      ["Quoll", "open a.md as Quoll @2"],
+    ])("goes back when a step fails: %s", async (_label, step) => {
+      put(1, text("z.txt"));
+      put(2, quoll("a.md"));
+      onCommand = (command) => {
+        if (command === step) {
+          throw new Error("refused");
+        }
+      };
+      await start();
+      expect(commandLog.at(-1)).toBe("open z.txt as text @1");
+      expect(layout()).toContain("1![");
+    });
+
+    it("a way back that fails does not hide the step that failed", async () => {
+      put(1, text("z.txt"));
+      put(2, quoll("a.md"));
+      onCommand = (command) => {
+        if (command === "open a.md as Quoll @2") {
+          throw new Error("no Quoll");
+        }
+        if (command === "open z.txt as text @1") {
+          throw new Error("no way back");
+        }
+      };
+      await start();
+      const logged = JSON.stringify(errors.mock.calls, (_key, value) =>
+        value instanceof Error ? value.message : value
+      );
+      expect(logged).toContain("no Quoll");
+      expect(logged).toContain("no way back");
+    });
+
     const userMoves = (step: string) => {
       onCommand = (command) => {
         if (command === step) {
@@ -758,15 +820,33 @@ describe("dead tabs", () => {
       expect(recorded()).toEqual(["a.md false"]);
     });
 
-    it("does not come when the new page starts late", async () => {
+    it("comes when the new page has not started in time, and that page can still start", async () => {
       startsWith = null;
       put(1, quoll("a.md"));
-      startHost(recordOf(["a.md"]));
-      await vi.advanceTimersByTimeAsync(6000);
-      pages[0]?.setCanStore(true);
-      await settle();
+      startHost(recordOf(["a.md", "c.md"]));
+      await vi.advanceTimersByTimeAsync(4999);
       expect(warnings).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      const both = MESSAGE.replace("a.md", "a.md and c.md").replace("the file.", "the files.");
+      expect(warnings).toEqual([both]);
+      expect(recorded()).toEqual(["a.md false"]);
+      pages[0]?.setCanStore(true);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(recorded()).toEqual(["a.md true"]);
+      expect(warnings).toHaveLength(1);
+      expect(commandLog).toEqual(REPLACED);
+    });
+
+    it("waits no longer than that for a page in front that replaced nothing", async () => {
+      const a = put(1, quoll("a.md"));
+      await startDirty(["a.md"]);
+      put(1, quoll("b.md"));
+      openPage("b.md", 1, null);
+      removeTab(a);
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(warnings).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(warnings).toEqual([MESSAGE]);
     });
 
     it.each([

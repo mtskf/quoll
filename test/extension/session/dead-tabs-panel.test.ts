@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TabInputCustom, TabInputText } from "vscode";
 import { QuollEditorPanel } from "../../../src/extension/session/quoll-editor-panel.js";
+import { createDeadTabs } from "../../../src/extension/surface/dead-tabs.js";
 import { openOwnText } from "../../../src/extension/surface/own-text-opens.js";
 import { buildCanStoreMessage } from "../../../src/shared/protocol.js";
 import {
+  commands,
+  env,
+  fireActiveTextEditor,
   fireTabChange,
   fireTextDocumentChange,
+  resetStubEditorListeners,
   resetStubTabListeners,
-  TabInputText,
+  window,
   workspace,
 } from "../vscode-stub.js";
 
@@ -40,7 +46,14 @@ const uri = {
   toString: () => "file:///a.md",
 };
 
-function setup({ takeFocus = false, htmlFails = false } = {}) {
+function setup({
+  takeFocus = false,
+  htmlFails = false,
+  viewColumn = 1,
+  realDeadTabs = undefined as unknown,
+} = {}) {
+  let viewStateChanged: Array<(e: unknown) => void> = [];
+  const posted: Array<{ type: string }> = [];
   let inbound!: (message: unknown) => void;
   let dispose!: () => void;
   const document = {
@@ -57,7 +70,10 @@ function setup({ takeFocus = false, htmlFails = false } = {}) {
     html: "",
     cspSource: "https://csp.example",
     asWebviewUri: (u: { path: string }) => `https://csp.example${u.path}`,
-    postMessage: () => Promise.resolve(true),
+    postMessage: (message: { type: string }) => {
+      posted.push(message);
+      return Promise.resolve(true);
+    },
     onDidReceiveMessage: (cb: typeof inbound) => {
       inbound = cb;
       return { dispose() {} };
@@ -66,8 +82,12 @@ function setup({ takeFocus = false, htmlFails = false } = {}) {
   const panel = {
     active: true,
     visible: true,
+    viewColumn,
     webview,
-    onDidChangeViewState: () => ({ dispose() {} }),
+    onDidChangeViewState: (cb: (e: unknown) => void) => {
+      viewStateChanged = [...viewStateChanged, cb];
+      return { dispose() {} };
+    },
     onDidDispose: (cb: () => void) => {
       dispose = cb;
     },
@@ -96,9 +116,15 @@ function setup({ takeFocus = false, htmlFails = false } = {}) {
     context as never,
     harness as never,
     "local",
-    deadTabs as never
+    (realDeadTabs ?? deadTabs) as never
   ).resolveCustomTextEditor(document as never, panel as never, {} as never);
-  return { page, deadTabs, panel, webview, document, inbound, dispose };
+  const setActive = (active: boolean): void => {
+    panel.active = active;
+    for (const cb of viewStateChanged) {
+      cb({ webviewPanel: panel });
+    }
+  };
+  return { page, deadTabs, panel, webview, document, inbound, dispose, posted, setActive };
 }
 
 describe("a panel and the record of open pages", () => {
@@ -122,9 +148,12 @@ describe("a panel and the record of open pages", () => {
     expect(s.page.closed).toHaveBeenCalledOnce();
   });
 
-  it("takes the page back when it cannot be built", () => {
+  it("reports the end of a page that cannot be built only when its tab goes", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(setup({ htmlFails: true }).page.closed).toHaveBeenCalledOnce();
+    const { page, dispose } = setup({ htmlFails: true });
+    expect(page.closed).not.toHaveBeenCalled();
+    dispose();
+    expect(page.closed).toHaveBeenCalledOnce();
   });
 
   it.each([true, false])("tells the page whether it may take the focus (%s)", (takeFocus) => {
@@ -143,7 +172,11 @@ describe("a panel and the record of open pages", () => {
       fireTextDocumentChange(s.document);
     };
     const closeTextTab = async () => {
-      fireTabChange({ opened: [], changed: [], closed: [{ input: new TabInputText(uri) }] });
+      fireTabChange({
+        opened: [],
+        changed: [],
+        closed: [{ input: new TabInputText(uri as never) }],
+      });
       await vi.advanceTimersByTimeAsync(0);
     };
     change("typed", true);
@@ -154,5 +187,111 @@ describe("a panel and the record of open pages", () => {
     await closeTextTab();
     expect(applied).toHaveBeenCalledOnce();
     s.dispose();
+  });
+});
+
+describe("a dead tab that is replaced by a real panel", () => {
+  const VIEW_TYPE = "quoll.editMarkdown";
+  interface FakeTab {
+    input: unknown;
+    isActive: boolean;
+    isPreview: boolean;
+    group: { viewColumn: number; tabs: FakeTab[]; readonly activeTab: FakeTab | undefined };
+  }
+  const groups = window.tabGroups.all as unknown as Array<FakeTab["group"]>;
+  const put = (viewColumn: number, input: unknown): FakeTab => {
+    let group = groups.find((g) => g.viewColumn === viewColumn);
+    if (group === undefined) {
+      const tabs: FakeTab[] = [];
+      group = {
+        viewColumn,
+        tabs,
+        get activeTab() {
+          return tabs.at(-1);
+        },
+      };
+      groups.push(group);
+    }
+    const tab = { input, isActive: true, isPreview: false, group };
+    group.tabs.push(tab);
+    return tab;
+  };
+  const activate = (viewColumn: number) => {
+    window.tabGroups.activeTabGroup = groups.find(
+      (g) => g.viewColumn === viewColumn
+    ) as unknown as typeof window.tabGroups.activeTabGroup;
+  };
+  const tabEvent = (e: object) => fireTabChange({ opened: [], closed: [], changed: [], ...e });
+  const quollTab = () => new TabInputCustom(uri as never, VIEW_TYPE);
+
+  let warnings: string[];
+  let opens: string[];
+  let watching: { dispose(): void };
+  /** The panel that VS Code asks for in this group. */
+  let openPanel: (viewColumn: number) => void;
+
+  function start(pages: number) {
+    const record = {
+      session: env.sessionId,
+      pages: Array.from({ length: pages }, () => ({ uri: uri.toString(), canStore: true })),
+    };
+    const state = { get: () => record, update: () => Promise.resolve() };
+    const deadTabs = createDeadTabs(VIEW_TYPE, state as never, (m) => warnings.push(m));
+    return deadTabs;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetStubTabListeners();
+    resetStubEditorListeners();
+    groups.length = 0;
+    warnings = [];
+    opens = [];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(workspace, "openTextDocument").mockImplementation(async () => ({ isDirty: false }));
+    vi.spyOn(window.tabGroups, "close").mockImplementation(async (closing) => {
+      const tab = closing as FakeTab;
+      tab.group.tabs.splice(tab.group.tabs.indexOf(tab), 1);
+      tabEvent({ closed: [tab] });
+      return true;
+    });
+    vi.spyOn(commands, "executeCommand").mockImplementation(async (_name, _uri, viewType, o) => {
+      if (opens.length > 20) {
+        throw new Error("it opens tabs without end");
+      }
+      const { viewColumn } = o as { viewColumn: number };
+      opens.push(`${viewType} @${viewColumn}`);
+      const isText = viewType === "default";
+      const tab = put(viewColumn, isText ? new TabInputText(uri as never) : quollTab());
+      activate(viewColumn);
+      tabEvent({ opened: [tab] });
+      const top = { line: 0, character: 0 };
+      fireActiveTextEditor(
+        isText ? { document: { uri }, selection: { active: top }, revealRange() {} } : undefined
+      );
+      if (!isText) {
+        openPanel(viewColumn);
+      }
+      return undefined;
+    });
+  });
+  afterEach(() => {
+    watching.dispose();
+    groups.length = 0;
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("is tried once, and one message comes, when no page can be built", async () => {
+    put(1, quollTab());
+    activate(1);
+    const deadTabs = start(1);
+    openPanel = (viewColumn) => {
+      setup({ htmlFails: true, viewColumn, realDeadTabs: deadTabs });
+    };
+    watching = deadTabs.watch();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(opens).toEqual(["default @1", `${VIEW_TYPE} @1`]);
+    expect(warnings).toHaveLength(1);
   });
 });

@@ -41,9 +41,17 @@ interface PageRecord {
 /** A page of this host. */
 interface LivePage {
   readonly uri: string;
-  readonly panel: Pick<WebviewPanel, "active" | "viewColumn">;
-  /** Undefined until the page has started and said so. */
+  readonly panel: Pick<WebviewPanel, "active" | "viewColumn" | "onDidChangeViewState">;
+  /** Undefined until the page has started and said so. Also false once it has had its
+   *  time to start: nothing waits for it then, but it may still start. */
   canStore: boolean | undefined;
+}
+
+/** The page that a replacement opens. */
+interface NewPage {
+  mayTakeFocus: boolean;
+  /** Whether it starts in time. */
+  started: Promise<boolean>;
 }
 
 /** What the panel of a page reports here. */
@@ -51,6 +59,7 @@ export interface OpenedPage {
   /** This page replaces a dead one that may have had the keyboard focus. */
   readonly takeFocus: boolean;
   setCanStore(canStore: boolean): void;
+  /** The panel is gone. Not to be called before: its tab would look dead. */
   closed(): void;
 }
 
@@ -94,15 +103,20 @@ const groupAt = (column: TabGroup["viewColumn"]): TabGroup | undefined =>
 const activeColumn = (): TabGroup["viewColumn"] => window.tabGroups.activeTabGroup.viewColumn;
 
 /** Make the group at `column` the active one without moving the focus: open again
- *  what is already open there. Settings, a terminal and a diff offer no way back. */
+ *  what is already open there. Settings, a terminal and a diff offer no way back.
+ *  Never throws: it must not hide the error of a step before it. */
 async function giveBackActiveGroup(column: TabGroup["viewColumn"]): Promise<void> {
   const tab = groupAt(column)?.activeTab;
   const input = tab?.input;
   const options = { viewColumn: column, preserveFocus: true, preview: tab?.isPreview };
-  if (input instanceof TabInputText) {
-    await openWithOptions(input.uri, DEFAULT_TEXT_EDITOR_VIEW_TYPE, options);
-  } else if (input instanceof TabInputCustom) {
-    await openWithOptions(input.uri, input.viewType, options);
+  try {
+    if (input instanceof TabInputText) {
+      await openWithOptions(input.uri, DEFAULT_TEXT_EDITOR_VIEW_TYPE, options);
+    } else if (input instanceof TabInputCustom) {
+      await openWithOptions(input.uri, input.viewType, options);
+    }
+  } catch (err) {
+    console.error("[quoll] could not go back to the active group", err);
   }
 }
 
@@ -120,14 +134,9 @@ export function createDeadTabs(
    *  reverts an unsaved document, which then looks as if its tab could be closed. If a
    *  renaming fails, no event tells: those tabs then stay as they are. */
   let renaming: readonly string[] = [];
-  /** The replacement under way, once it opens its new page. */
-  let replacement:
-    | {
-        readonly uri: string;
-        readonly mayTakeFocus: boolean;
-        readonly pageStarted: (started: boolean) => void;
-      }
-    | undefined;
+  /** The file whose tab is being replaced, and its new page while VS Code opens that. */
+  let replacing: string | undefined;
+  let newPage: NewPage | undefined;
 
   const save = async (): Promise<void> => {
     const pages = [...dead, ...live].map(({ uri, canStore }) => ({
@@ -197,11 +206,8 @@ export function createDeadTabs(
     };
 
     let noted = activeColumn();
-    let pageStarted = (_started: boolean): void => {};
-    const started = new Promise<boolean>((resolve) => {
-      pageStarted = resolve;
-    });
-    const replaced = await openOwnText(key, async () => {
+    const page: NewPage = { mayTakeFocus: false, started: Promise.resolve(false) };
+    const swap = async (): Promise<void> => {
       if (!hadTextTab) {
         await openWithOptions(uri, DEFAULT_TEXT_EDITOR_VIEW_TYPE, {
           viewColumn: column,
@@ -212,16 +218,17 @@ export function createDeadTabs(
       const deadTab = tabHere((t) => quollFile(t) === key && isDead(t));
       if (deadTab === undefined || mustStay() || textTab() === undefined) {
         await closeBridge();
-        return false;
+        return;
       }
       if (!(await window.tabGroups.close(deadTab, true))) {
-        return false;
+        return;
       }
       // The bridge made this group the active one, so another one is the user's.
       if (activeColumn() !== column) {
         noted = activeColumn();
       }
-      replacement = { uri: key, mayTakeFocus: noted === column, pageStarted };
+      page.mayTakeFocus = noted === column;
+      newPage = page;
       try {
         await openWithOptions(uri, quollViewType, {
           viewColumn: column,
@@ -229,24 +236,24 @@ export function createDeadTabs(
           preview: isPreview,
         });
       } finally {
-        replacement = undefined;
+        newPage = undefined;
       }
-      if (tabHere((t) => quollFile(t) === key) === undefined) {
-        return false;
+      if (tabHere((t) => quollFile(t) === key) !== undefined) {
+        await closeBridge();
       }
-      await closeBridge();
-      return true;
-    });
-    // Opening a tab makes its group the active one, even with `preserveFocus`.
-    if (noted !== column && activeColumn() === column) {
-      await giveBackActiveGroup(noted);
+    };
+    replacing = key;
+    try {
+      await openOwnText(key, swap);
+    } finally {
+      // Opening a tab makes its group the active one, even with `preserveFocus`.
+      if (noted !== column && activeColumn() === column) {
+        await giveBackActiveGroup(noted);
+      }
+      replacing = undefined;
     }
-    if (!replaced) {
-      return;
-    }
-    setTimeout(pageStarted, PAGE_START_TIMEOUT_MS, false);
     // A page that never starts brings no text, so `reportEnded` must hear of the old one.
-    if (await started) {
+    if (await page.started) {
       drop(key, 1);
     }
   }
@@ -267,6 +274,10 @@ export function createDeadTabs(
     const canDeliver = [...live].some((page) => page.canStore);
     const ended: string[] = [];
     for (const uri of new Set(dead.map((page) => page.uri))) {
+      // It could be on top of any copy, so what is left cannot be counted.
+      if ([...live].some((page) => page.uri === uri && page.panel.viewColumn === undefined)) {
+        continue;
+      }
       const pages = deadPagesOf(uri);
       const left = tabs.filter((tab) => quollFile(tab) === uri && isDead(tab)).length;
       if (isStarting(uri) || pages.length <= left) {
@@ -316,23 +327,36 @@ export function createDeadTabs(
     isDead,
     pageOpened(uri, panel) {
       const key = uri.toString();
-      const replacing = replacement?.uri === key ? replacement : undefined;
       const page: LivePage = { uri: key, panel, canStore: undefined };
+      let settleStart = (_started: boolean): void => {};
+      const started = new Promise<boolean>((resolve) => {
+        settleStart = resolve;
+      });
+      const update = (canStore: boolean, hasStarted: boolean): void => {
+        clearTimeout(timer);
+        page.canStore = canStore;
+        settleStart(hasStarted);
+        void save();
+        void check();
+      };
+      const timer = setTimeout(update, PAGE_START_TIMEOUT_MS, false, false);
+      const replacement = replacing === key ? newPage : undefined;
+      if (replacement !== undefined) {
+        replacement.started = started;
+      }
       opening.delete(key);
       live.add(page);
+      // Its group may be known only now.
+      panel.onDidChangeViewState(() => void check());
       void save();
       void check();
       return {
-        takeFocus: replacing?.mayTakeFocus === true && panel.active,
-        setCanStore(canStore) {
-          page.canStore = canStore;
-          replacing?.pageStarted(true);
-          void save();
-          void check();
-        },
+        takeFocus: replacement?.mayTakeFocus === true && panel.active,
+        setCanStore: (canStore) => update(canStore, true),
         closed() {
+          clearTimeout(timer);
           live.delete(page);
-          replacing?.pageStarted(false);
+          settleStart(false);
           void save();
         },
       };

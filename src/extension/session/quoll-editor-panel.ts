@@ -293,7 +293,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // showError keeps parity with every other showError call site below —
       // each one logs the failure AND observes the toast rejection rather
       // than dropping it silently.
-      openedPage?.closed();
+      webviewPanel.onDidDispose(() => openedPage?.closed());
       console.error("[quoll] failed to build webview HTML", err);
       showError("Quoll: failed to initialise the editor. See the extension host log for details.");
       return;
