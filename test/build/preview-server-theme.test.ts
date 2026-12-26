@@ -242,6 +242,28 @@ describe("preview server — the document body reaches DOC verbatim", () => {
   });
 });
 
+describe("preview page — text kept by an earlier preview", () => {
+  it("is taken without logging it, so previews do not pile up in localStorage", async () => {
+    const { body } = await fetchInstance({ content: "# hi\n" });
+    const posted: unknown[] = [];
+    const log = vi.fn();
+    const window: Record<string, unknown> = { postMessage: (m: unknown) => posted.push(m) };
+    const inline = body.match(/<script>([\s\S]*?)<\/script>/);
+    new Script(inline?.[1] ?? "").runInNewContext({ window, console: { log } });
+    const api = (window.acquireVsCodeApi as () => { postMessage: (m: unknown) => void })();
+    api.postMessage({
+      protocol: PROTOCOL_VERSION,
+      type: "kept-text",
+      id: "one",
+      texts: ["secret"],
+    });
+    expect(posted).toEqual([
+      { protocol: PROTOCOL_VERSION, type: "kept-text-done", id: "one", ok: true },
+    ]);
+    expect(log).not.toHaveBeenCalled();
+  });
+});
+
 // Dev-only hardening (REV-20261203-13): the harness serves the working tree's
 // bundle and fixtures, so it must stay on loopback like its two importers
 // (visual-smoke / a11y-probe), and an error page must not hand out stack traces.

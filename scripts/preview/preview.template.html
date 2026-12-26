@@ -88,6 +88,20 @@
 
         var api = {
           postMessage: function (message) {
+            // Text kept by an earlier preview: take it and drop it, or each one would
+            // leave its document in this browser's localStorage.
+            if (message && message.type === "kept-text") {
+              window.postMessage(
+                {
+                  protocol: {{PROTOCOL_VERSION}},
+                  type: "kept-text-done",
+                  id: message.id,
+                  ok: true,
+                },
+                "*"
+              );
+              return;
+            }
             console.log("[webview→host]", message);
             if (message && message.type === "ready") {
               window.postMessage(
