@@ -34,6 +34,7 @@ VS Code 1.94 refuses the restart while a custom text editor is open, so use
 | `splitCopies` | the host dies under two copies of a file, each with its own late text |
 | `renamed`, `swapped` | dead tabs whose files get another name, or each other's |
 | `besidesText`, `besidesQuoll`, `besidesSettings` | the user is in another editor group, with that in front |
+| `besidesOtherEditor` | the same with the custom editor of another extension, the rig's probe |
 | `besidesExplorer` | the user is in the Explorer |
 | `userMovesBefore`, `userMovesAfter` | the user goes to a third group while the tab is replaced |
 | `noFolder` | a window without a folder |

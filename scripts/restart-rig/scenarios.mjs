@@ -125,6 +125,14 @@ function desk(rig) {
   }
   /** A new, empty group on the right. The key that goes to the next group makes it. */
   async function newGroup() {
+    // In a background window, a page learns that it has the focus only from its first
+    // input. VS Code's frame around it looks for that every 250 ms, and then makes its
+    // group the active one. If the key below were that input, this could undo the key.
+    // So give it another one first, and wait for the next look.
+    await rig.page.keyboard.press("Shift");
+    await (await pageInFront())?.frame
+      .parentFrame()
+      .evaluate(() => new Promise((done) => setTimeout(done, 250)));
     await rig.page.keyboard.press(`Meta+Digit${(await groups()).length + 1}`);
     await sleep(800);
   }
@@ -523,6 +531,21 @@ const textOf = (d, file) =>
     .locator(".part.editor .view-line")
     .filter({ hasText: `text of ${file[0]}` })
     .innerText();
+/** The text field of the probe's custom editor, which nothing else in the window has. */
+async function otherField(d) {
+  for (const frame of d.page.frames()) {
+    const field = frame.locator("#restart-rig-other");
+    if (await field.isVisible().catch(() => false)) {
+      return field;
+    }
+  }
+  return null;
+}
+const otherInFront = (d) =>
+  d.poll("the probe's editor in front, beside a.md", async () => {
+    const field = await otherField(d);
+    return field && (await d.groups()).join() === "a.md,!other.rig";
+  });
 
 /** b.md is the active group's text, and the user goes to c.md in a third group while
  *  Quoll waits for `held` to open. */
@@ -915,6 +938,20 @@ export const scenarios = {
       d.check("the settings are open beside a.md", fronts.length === 2, fronts);
       d.check("they are still shown", await d.page.locator(".settings-editor").isVisible());
     }
+  ),
+  besidesOtherEditor: besides(
+    async (d) => {
+      writeFileSync(join(d.workspace, "other.rig"), "");
+      await d.openInNewGroup("other.rig"); // not as text: the probe's editor is its default
+      await otherInFront(d);
+    },
+    async (d) => {
+      await (await otherField(d)).click();
+      await otherInFront(d);
+    },
+    // Known limit: the group is the active one again, but the keyboard focus can leave the
+    // other editor's page at the first key. Tracked in .claude/docs/TODO.md.
+    checkGroups
   ),
   besidesExplorer: besides(
     () => {},

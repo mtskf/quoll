@@ -10,6 +10,13 @@
     "commands": [
       { "command": "restartRig.rename", "title": "Restart Rig: Rename a.md to e.md" },
       { "command": "restartRig.swap", "title": "Restart Rig: Swap a.md and b.md" }
+    ],
+    "customEditors": [
+      {
+        "viewType": "restartRig.other",
+        "displayName": "Restart Rig: Other Editor",
+        "selector": [{ "filenamePattern": "*.rig" }]
+      }
     ]
   }
 }
