@@ -220,6 +220,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     "handoff-unsynced":
       "Quoll could not confirm that your latest edits were saved, so nothing was sent to the assistant. Try again — after your next edit if this repeats.",
   } as const;
+  // The discard notice once another draft took the place of the one it held.
+  const DRAFT_REPLACED_TEXT =
+    "Quoll discarded pending edits more than once while syncing this document. Copy draft copies only the latest draft; earlier drafts are no longer available. Review your recent changes and reapply anything missing; Undo cannot restore discarded edits.";
   type NoticeKind = keyof typeof NOTICE_TEXT;
   // Which claim wins the shared slot: higher is stronger. `Record<NoticeKind, …>`
   // is TOTAL, so adding a kind to NOTICE_TEXT without ranking it is a compile
@@ -245,7 +248,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   };
   let noticeKind: NoticeKind | null = null;
   let stormNoticeShown = false;
-  // The latest lost text stays available until the notice is dismissed.
+  // The latest lost text stays available until the notice is dismissed. Only the
+  // latest: each draft is a whole document, and `kept-text` has room for one. The
+  // notice says so when a different draft is replaced.
   let discardedDraft: string | null = null;
   let discardCopy: CopyDraftButton | null = null;
   // Returns whether the slot now carries `kind`: false only for the priority
@@ -305,6 +310,13 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   }
   function showDiscardNotice(draft: string): void {
     showNotice("discard");
+    if (discardedDraft !== null && discardedDraft !== draft) {
+      // In place, so that a focused Copy draft keeps its focus.
+      const text = noticeHost.querySelector(".quoll-notice-discard > span");
+      if (text !== null) {
+        text.textContent = DRAFT_REPLACED_TEXT;
+      }
+    }
     discardedDraft = draft;
     keeper?.noteChange();
     offerDraftCopy();
