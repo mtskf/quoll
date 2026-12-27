@@ -204,10 +204,11 @@ describe("rule 3 — gated-on reference resolution", () => {
       "an inline code span",
       "gated on the host exporting `readSpan` before a second entry needs it",
     ],
-    [
-      "several clauses",
-      "gated on the profiler showing `rebuild` on the hot path, and on a third consumer (the list widget) landing; until then this entry stays parked",
-    ],
+    ["a semicolon", "gated on a third consumer landing; until then this entry stays parked"],
+    ["a colon", "gated on a third consumer landing: this entry stays parked"],
+    ["an opening bracket", "gated on a third consumer (one more entry needs it"],
+    ["a closing bracket", "(gated on a third consumer) so this entry waits"],
+    ["a dash", "gated on a third consumer — this entry stays parked"],
   ])("does not read a condition that runs past %s as a reference", (_boundary, prose) => {
     const doc = `### 🐛 Bugs
 
