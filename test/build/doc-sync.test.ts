@@ -7,7 +7,10 @@
 // planted-drift case are caught — plus that doc-side extraction excludes
 // non-message backtick tokens (paths, camelCase symbols).
 //
-// Why in-memory (never the real .claude/CLAUDE.md or protocol.ts): CLAUDE.md
+// The dead-link pass is pinned further down against a temporary docs tree,
+// because whether a link resolves is a question about files on disk.
+//
+// Why fixtures (never the real .claude/CLAUDE.md or protocol.ts): CLAUDE.md
 // lives under `.claude/`, which is git-ignored and absent from CI checkouts,
 // so reading it here would fail in CI. "Passes on current tree" is pinned
 // separately by the local `pnpm check:doc-sync` run, not by this suite.
@@ -15,7 +18,12 @@
 // The .mjs import below is untyped, so it carries a line-scoped
 // `@ts-expect-error`; everything this file itself authors stays checked by
 // `test/build/tsconfig.json` under `pnpm compile`.
-import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 // Namespace import so the module specifier — where TS7016 is reported — stays on
 // the same line as the directive; a named import wide enough for all three
@@ -23,7 +31,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error — plain .mjs with no bundled types; vitest transpiles it.
 import * as docSync from "../../scripts/check-doc-sync.mjs";
 
-const { extractCodeMessageTypes, extractDocMessageNames, findDrift } = docSync;
+const { extractCodeMessageTypes, extractDocMessageNames, findDeadLinks, findDrift } = docSync;
 
 // A minimal protocol.ts shaped like the real one: message types declare their
 // discriminant via a `type: "…"` field; a builder repeats a literal (dedup);
@@ -130,5 +138,134 @@ describe("check-doc-sync — backstop decision inputs", () => {
   it("bulletFound is false when the Message protocol bullet is absent", () => {
     const { bulletFound } = findDrift(PROTOCOL, "## Nothing\n\n- **Other**: text.\n");
     expect(bulletFound).toBe(false);
+  });
+});
+
+const SCRIPT = fileURLToPath(new URL("../../scripts/check-doc-sync.mjs", import.meta.url));
+
+describe("check-doc-sync — dead relative links", () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "quoll-doc-sync-"));
+    write(".claude/CLAUDE.md", CLAUDE_MD);
+    write(".claude/docs/SPEC.md", "# Spec\n");
+    write("src/foo.ts", "");
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  function write(path: string, text: string) {
+    const abs = join(root, path);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, text);
+  }
+
+  /** Dead links as `file:line target`, with file relative to the fixture root. */
+  function dead(): string[] {
+    const { deadLinks } = findDeadLinks(
+      join(root, ".claude/CLAUDE.md"),
+      join(root, ".claude/docs")
+    );
+    return deadLinks.map(
+      (d: { file: string; line: number; target: string }) =>
+        `${d.file.slice(root.length + 1)}:${d.line} ${d.target}`
+    );
+  }
+
+  it("reports every dead link across CLAUDE.md and nested docs in one run", () => {
+    write(".claude/CLAUDE.md", `${CLAUDE_MD}\n[gone](docs/GONE.md)\n`);
+    write(".claude/docs/SPEC.md", "# Spec\n\n[a](../../src/a.ts) and [b](b.md)\n\n![c](c.png)\n");
+    write(".claude/docs/learning/x.md", "| h |\n| --- |\n| [d](../d.md) |\n\n[ref]: ./e.md\n");
+    expect(dead()).toEqual([
+      ".claude/CLAUDE.md:6 docs/GONE.md",
+      ".claude/docs/SPEC.md:3 ../../src/a.ts",
+      ".claude/docs/SPEC.md:3 b.md",
+      ".claude/docs/SPEC.md:5 c.png",
+      ".claude/docs/learning/x.md:3 ../d.md",
+      ".claude/docs/learning/x.md:5 ./e.md",
+    ]);
+  });
+
+  it.each([
+    ["a file", "[x](../../src/foo.ts)"],
+    ["a directory", "[x](../../src/)"],
+    ["a path#fragment whose path exists", "[x](../../src/foo.ts#L3)"],
+    ["a percent-encoded name", "[x](with%20space.md)"],
+    ["an angle-bracketed name", "[x](<with space.md>)"],
+    ["a bare fragment", "[x](#heading)"],
+    ["a web URL", "[x](https://example.com/a.md)"],
+    ["a mail address", "[x](mailto:a@example.com)"],
+    ["an absolute path", "[x](/nowhere/a.md)"],
+    ["a code span", "`[x](gone.md)`"],
+    ["a fenced block", "```md\n[x](gone.md)\n```"],
+  ])("does not report %s", (_name, markdown) => {
+    write(".claude/docs/with space.md", "");
+    write(".claude/docs/SPEC.md", `${markdown}\n`);
+    expect(dead()).toEqual([]);
+  });
+
+  it("checks the path part of a path#fragment link", () => {
+    write(".claude/docs/SPEC.md", "[x](gone.md#part)\n");
+    expect(dead()).toEqual([".claude/docs/SPEC.md:1 gone.md#part"]);
+  });
+
+  it("looks a path:N destination up as written, with or without a leading ./", () => {
+    // foo.ts exists next to the doc; foo.ts:12 does not.
+    write(".claude/docs/foo.ts", "");
+    write(".claude/docs/SPEC.md", "[x](./foo.ts:12)\n[y](foo.ts:12)\n[z](./foo.ts)\n");
+    expect(dead()).toEqual([
+      ".claude/docs/SPEC.md:1 ./foo.ts:12",
+      ".claude/docs/SPEC.md:2 foo.ts:12",
+    ]);
+  });
+
+  it("skips past records but covers the live docs beside them", () => {
+    for (const record of [
+      "TODO-archive.md",
+      "TODO-audit-2026-01-02.md",
+      "review-2026-01-02-scope.md",
+      "security-audit/2026-01-02-scope.md",
+      "a11y/2026-01-02-scope.md",
+      "a11y-audit/2026-01-02-scope.md",
+    ]) {
+      write(`.claude/docs/${record}`, "[x](gone.md)\n");
+    }
+    expect(dead()).toEqual([]);
+
+    write(".claude/docs/security-audit/README.md", "[x](gone.md)\n");
+    write(".claude/docs/TODO.md", "[x](gone.md)\n");
+    expect(dead()).toEqual([
+      ".claude/docs/TODO.md:1 gone.md",
+      ".claude/docs/security-audit/README.md:1 gone.md",
+    ]);
+  });
+
+  describe("command line", () => {
+    function run() {
+      write("src/shared/protocol.ts", PROTOCOL);
+      return spawnSync(process.execPath, [SCRIPT], { cwd: root, encoding: "utf8" });
+    }
+
+    it("exits 1 listing stale message names and dead links together", () => {
+      write(".claude/CLAUDE.md", CLAUDE_MD.replace("open-link", "open-gone"));
+      write(".claude/docs/SPEC.md", "[a](a.md)\n\n[b](b.md)\n");
+      const { status, stderr } = run();
+      expect(status).toBe(1);
+      expect(stderr).toContain("`open-gone`");
+      expect(stderr).toContain(".claude/docs/SPEC.md:1 → a.md");
+      expect(stderr).toContain(".claude/docs/SPEC.md:3 → b.md");
+    });
+
+    it("exits 0 when names and links are all in sync", () => {
+      write(".claude/docs/SPEC.md", "[a](../../src/foo.ts)\n");
+      const { status, stderr } = run();
+      expect(stderr).toBe("");
+      expect(status).toBe(0);
+    });
+
+    it("exits 2 rather than pass when no relative link is found at all", () => {
+      expect(run().status).toBe(2);
+    });
   });
 });
