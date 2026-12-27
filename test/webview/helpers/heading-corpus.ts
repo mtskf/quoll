@@ -101,6 +101,20 @@ export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
     slug: "see-aı",
     lintInput: "See [a][ı]",
   },
+  {
+    name: "undefined reference, space at the start of the label",
+    doc: "# See [a][ Caf&eacute;]",
+    display: "See [a][ Caf&eacute;]",
+    slug: "see-a-café",
+    lintInput: "See [a][ Caf&eacute;]",
+  },
+  {
+    name: "undefined reference, a no-break space is not a space",
+    doc: "# See [a][my ref]\n\n[my\u00a0ref]: https://example.com",
+    display: "See [a][my ref]",
+    slug: "see-amy-ref",
+    lintInput: "See [a][my ref]",
+  },
   // The label is the visible text here.
   {
     name: "shortcut reference",

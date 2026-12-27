@@ -152,9 +152,11 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *  `URL` and `LinkLabel` are conditional and must NEVER be dropped by name alone —
  *  see the destination and definition gates in headingSlugSource.
  *
- *  Known divergence: Lezer pairs `[a][b]` without looking `b` up, so in
- *  `[a][b][ref]` with only `ref` defined it reads `[ref]` as its own link, and
- *  the slug keeps `ref` where GitHub links `[b][ref]` and drops it. */
+ *  Known divergences: Lezer's `Entity` stops at 30 characters after the `&`, which
+ *  leaves one HTML name literal, `&CounterClockwiseContourIntegral;`. And Lezer
+ *  pairs `[a][b]` without looking `b` up, so in `[a][b][ref]` with only `ref`
+ *  defined it reads `[ref]` as its own link, and the slug keeps `ref` where GitHub
+ *  links `[b][ref]` and drops it. */
 const SLUG_EXCLUDED_NODES = new Set([
   "HeaderMark",
   "LinkMark",
@@ -177,13 +179,15 @@ function labelText(state: EditorState, label: SyntaxNode): string {
     text += `${state.doc.sliceString(cursor, mark.from)} `;
     cursor = mark.to;
   }
-  return (text + state.doc.sliceString(cursor, label.to - 1)).trim().replace(/\s+/g, " ");
+  return (text + state.doc.sliceString(cursor, label.to - 1)).replace(/\n/g, " ");
 }
 
-/** Case folding as CommonMark matches labels. Lower then upper makes `ß` and `SS`
- *  meet; dotless `ı` is left alone, because its upper case is that of `i`. */
+/** A label's text as CommonMark matches it. Only spaces and tabs are trimmed and
+ *  collapsed: a no-break space is an ordinary character. Lower then upper case makes
+ *  `ß` and `SS` meet; dotless `ı` is left alone, because its upper case is that of `i`. */
 function foldLabel(text: string): string {
-  return text.replace(/[^ı]+/g, (run) => run.toLowerCase().toUpperCase());
+  const spaced = text.replace(/[ \t]+/g, " ").replace(/^ | $/g, "");
+  return spaced.replace(/[^ı]+/g, (run) => run.toLowerCase().toUpperCase());
 }
 
 /** The link reference definitions that a tree shows. */
@@ -296,10 +300,11 @@ export function headingSlugSource(
       }
       if (node.name === "LinkLabel") {
         const label = labelText(state, node.node);
+        const key = foldLabel(label);
         text += state.doc.sliceString(cursor, node.from);
         cursor = node.to;
         // `[a][]` has an empty label: `a` names the definition and is the text.
-        if (label !== "" && !labels.defined.has(foldLabel(label))) {
+        if (key !== "" && !labels.defined.has(key)) {
           undecided ||= !labels.complete;
           text += undefinedLabelSource(label, labels);
         }
