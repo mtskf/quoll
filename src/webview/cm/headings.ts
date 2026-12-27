@@ -81,10 +81,11 @@ export function collectHeadings(state: EditorState, tree: Tree): Heading[] {
  *  Closing run first: in an empty heading like `# #` the single space is what makes
  *  the trailing hash a closing sequence, so stripping the opener first would
  *  consume it and leave a stray `#`. CommonMark needs whitespace before a closing
- *  run, so "C#" keeps its hash. Total. */
+ *  run, so "C#" keeps its hash. The lookbehind keeps a long whitespace run linear:
+ *  without it the match is retried from every space in the run. Total. */
 export function atxHeadingText(raw: string): string {
   return raw
-    .replace(/[ \t]+#+[ \t]*$/, "")
+    .replace(/(?<![ \t])[ \t]+#+[ \t]*$/, "")
     .replace(/^#{1,6}(?:[ \t]+|$)/, "")
     .trim();
 }
@@ -115,7 +116,11 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
     },
   });
   text += state.doc.sliceString(cursor, to);
-  return text.replace(/[ \t]*\n[ \t]*/g, " ").trim();
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .join(" ")
+    .trim();
 }
 
 /** Inline nodes dropped before slugging. The contract is GITHUB PARITY — the

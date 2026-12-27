@@ -72,6 +72,24 @@ describe("extractOutline", () => {
     expect(out[0].text).toBe("Indented");
   });
 
+  it.each([
+    ["ATX", (text: string) => `# ${text}`],
+    ["Setext", (text: string) => `${text}\n===`],
+  ])("reads a very long whitespace run in linear time (%s)", (_, heading) => {
+    // Quadratic backtracking takes seconds here; linear work, a few milliseconds.
+    const text = `A${" ".repeat(100_000)}B`;
+    const state = EditorState.create({
+      doc: heading(text),
+      extensions: [quollMarkdownLanguage()],
+    });
+    const tree = fullTree(state);
+    const start = performance.now();
+    const [row] = extractOutline(state, tree);
+    const elapsed = performance.now() - start;
+    expect(row.text === text).toBe(true);
+    expect(elapsed).toBeLessThan(1000);
+  });
+
   it("returns an empty array when there are no headings", () => {
     expect(outline("just text\n\nmore text\n")).toEqual([]);
   });
