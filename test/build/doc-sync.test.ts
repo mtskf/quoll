@@ -161,12 +161,13 @@ describe("check-doc-sync — dead relative links", () => {
     writeFileSync(abs, text);
   }
 
+  function check() {
+    return findDeadLinks(join(root, ".claude/CLAUDE.md"), join(root, ".claude/docs"));
+  }
+
   /** Dead links as `file:line target`, with file relative to the fixture root. */
   function dead(): string[] {
-    const { deadLinks } = findDeadLinks(
-      join(root, ".claude/CLAUDE.md"),
-      join(root, ".claude/docs")
-    );
+    const { deadLinks } = check();
     return deadLinks.map(
       (d: { file: string; line: number; target: string }) =>
         `${d.file.slice(root.length + 1)}:${d.line} ${d.target}`
@@ -187,22 +188,37 @@ describe("check-doc-sync — dead relative links", () => {
     ]);
   });
 
+  // linkCount separates "checked and found" from "never looked at".
   it.each([
     ["a file", "[x](../../src/foo.ts)"],
     ["a directory", "[x](../../src/)"],
-    ["a path#fragment whose path exists", "[x](../../src/foo.ts#L3)"],
+    ["a path#fragment", "[x](../../src/foo.ts#L3)"],
     ["a percent-encoded name", "[x](with%20space.md)"],
     ["an angle-bracketed name", "[x](<with space.md>)"],
+    ["backslash-escaped punctuation", "[x](foo\\(1\\).md)"],
+    ["character references", "[x](foo&#40;1&#41;.md)"],
+  ])("resolves %s", (_name, markdown) => {
+    write(".claude/docs/with space.md", "");
+    write(".claude/docs/foo(1).md", "");
+    write(".claude/docs/SPEC.md", `${markdown}\n`);
+    expect(check()).toEqual({ deadLinks: [], linkCount: 1 });
+  });
+
+  const NOT_CHECKED = [
     ["a bare fragment", "[x](#heading)"],
     ["a web URL", "[x](https://example.com/a.md)"],
     ["a mail address", "[x](mailto:a@example.com)"],
     ["an absolute path", "[x](/nowhere/a.md)"],
     ["a code span", "`[x](gone.md)`"],
     ["a fenced block", "```md\n[x](gone.md)\n```"],
-  ])("does not report %s", (_name, markdown) => {
-    write(".claude/docs/with space.md", "");
+    ["a host name as link text", "[www.example.com](https://www.example.com)"],
+    ["a mail address as link text", "[a@example.com](mailto:a@example.com)"],
+    ["a package version as link text", "[pkg@1.2.3](https://example.com)"],
+  ];
+
+  it.each(NOT_CHECKED)("does not count %s as a relative link", (_name, markdown) => {
     write(".claude/docs/SPEC.md", `${markdown}\n`);
-    expect(dead()).toEqual([]);
+    expect(check()).toEqual({ deadLinks: [], linkCount: 0 });
   });
 
   it("checks the path part of a path#fragment link", () => {
@@ -242,10 +258,17 @@ describe("check-doc-sync — dead relative links", () => {
   });
 
   describe("command line", () => {
-    function run() {
+    function run(...args: string[]) {
       write("src/shared/protocol.ts", PROTOCOL);
-      return spawnSync(process.execPath, [SCRIPT], { cwd: root, encoding: "utf8" });
+      return spawnSync(process.execPath, [SCRIPT, ...args], { cwd: root, encoding: "utf8" });
     }
+
+    it("exits 1 on a dead link alone, in the docs directory it was given", () => {
+      write("other/A.md", "[x](gone.md)\n");
+      const { status, stderr } = run("src/shared/protocol.ts", ".claude/CLAUDE.md", "other");
+      expect(status).toBe(1);
+      expect(stderr).toContain("other/A.md:1 → gone.md");
+    });
 
     it("exits 1 listing stale message names and dead links together", () => {
       write(".claude/CLAUDE.md", CLAUDE_MD.replace("open-link", "open-gone"));
@@ -264,8 +287,20 @@ describe("check-doc-sync — dead relative links", () => {
       expect(status).toBe(0);
     });
 
-    it("exits 2 rather than pass when no relative link is found at all", () => {
-      expect(run().status).toBe(2);
+    it("exits 2 when no relative link is found, still listing stale names", () => {
+      write(".claude/CLAUDE.md", CLAUDE_MD.replace("open-link", "open-gone"));
+      write(".claude/docs/SPEC.md", NOT_CHECKED.map(([, markdown]) => markdown).join("\n\n"));
+      const { status, stderr } = run();
+      expect(status).toBe(2);
+      expect(stderr).toContain("`open-gone`");
+    });
+
+    it("exits 2 when the message bullet is missing, still listing dead links", () => {
+      write(".claude/CLAUDE.md", "# No bullet\n");
+      write(".claude/docs/SPEC.md", "[a](a.md)\n");
+      const { status, stderr } = run();
+      expect(status).toBe(2);
+      expect(stderr).toContain(".claude/docs/SPEC.md:1 → a.md");
     });
   });
 });

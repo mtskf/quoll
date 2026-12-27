@@ -4,7 +4,7 @@
 // Pin the `.claude/` docs to the code, by machine instead of by judgement — the
 // third of the repo's local-only doc/code linters (siblings:
 // check-todo-hygiene.mjs, check-stale-todo-markers.mjs). Two passes, both
-// always reported in one run:
+// always run and reported, even when the other one fails:
 //   1. MESSAGE NAMES — the names in CLAUDE.md's "Message protocol" bullet still
 //      exist in protocol.ts.
 //   2. DEAD LINKS — every relative Markdown link in the live docs points at
@@ -97,7 +97,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { GFM, parser } from "@lezer/markdown";
+import { parser, Table } from "@lezer/markdown";
+import { decodeMarkdownDestination } from "../src/markdown/url-decode.ts";
 
 export const DEFAULT_PROTOCOL = "src/shared/protocol.ts";
 export const DEFAULT_CLAUDE_MD = ".claude/CLAUDE.md";
@@ -165,37 +166,42 @@ export function findDrift(protocolText, claudeMdText) {
   return { orphans, docNames, codeCount: codeTypes.size, bulletFound };
 }
 
-const markdownParser = parser.configure(GFM);
+// Table only, not the GFM bundle: its Autolink extension also puts URL nodes in
+// link TEXT (`[pkg@1.2.3](https://…)`), where they read as destinations.
+const markdownParser = parser.configure(Table);
 
 // Destinations that are not relative on-disk targets. Schemes are listed rather
 // than matched by shape, because `foo.ts:12` is shaped like one.
 const NOT_RELATIVE = /^(?:https?:|mailto:|#|\/)/i;
 
-/** Every relative link destination in a Markdown text, as written, with its
- *  1-based line: inline links, images and reference definitions. */
+/** Every relative link destination in a Markdown text (inline links, images and
+ *  reference definitions), with its 1-based line. `target` is the destination as
+ *  written, `path` the on-disk path it names. */
 export function extractRelativeLinks(markdown) {
   const links = [];
   markdownParser.parse(markdown).iterate({
     enter(node) {
-      // A URL node elsewhere is an autolink or bare URL, never a relative path.
+      // A URL node elsewhere is an `<https://…>` autolink, never a relative path.
       if (
         node.name !== "URL" ||
         !["Link", "Image", "LinkReference"].includes(node.node.parent.name)
       ) {
         return;
       }
-      const target = markdown.slice(node.from, node.to).replace(/^<(.*)>$/, "$1");
-      if (target !== "" && !NOT_RELATIVE.test(target)) {
-        links.push({ line: markdown.slice(0, node.from).split("\n").length, target });
+      const target = markdown.slice(node.from, node.to);
+      const href = decodeMarkdownDestination(target);
+      if (href !== "" && !NOT_RELATIVE.test(href)) {
+        const line = markdown.slice(0, node.from).split("\n").length;
+        links.push({ line, target, path: linkPath(href) });
       }
     },
   });
   return links;
 }
 
-/** The on-disk path a destination names: fragment dropped, `%20` etc. decoded. */
-function linkPath(target) {
-  const path = target.split("#", 1)[0];
+/** The on-disk path an href names: fragment dropped, `%20` etc. decoded. */
+function linkPath(href) {
+  const path = href.split("#", 1)[0];
   try {
     return decodeURIComponent(path);
   } catch {
@@ -210,10 +216,10 @@ export function findDeadLinks(claudeMdPath, docsDir) {
     .sort();
   const deadLinks = [];
   let linkCount = 0;
-  for (const file of [claudeMdPath, ...docs.map((path) => join(docsDir, path))]) {
-    for (const { line, target } of extractRelativeLinks(readFileSync(file, "utf8"))) {
+  for (const file of [claudeMdPath, ...docs.map((doc) => join(docsDir, doc))]) {
+    for (const { line, target, path } of extractRelativeLinks(readFileSync(file, "utf8"))) {
       linkCount++;
-      if (!existsSync(resolve(dirname(file), linkPath(target)))) {
+      if (!existsSync(resolve(dirname(file), path))) {
         deadLinks.push({ file, line, target });
       }
     }
@@ -221,27 +227,16 @@ export function findDeadLinks(claudeMdPath, docsDir) {
   return { deadLinks, linkCount };
 }
 
-function main() {
-  const protocolPath = process.argv[2] ?? DEFAULT_PROTOCOL;
-  const claudeMdPath = process.argv[3] ?? DEFAULT_CLAUDE_MD;
-  const docsDir = process.argv[4] ?? DEFAULT_DOCS_DIR;
-
-  let protocolText;
-  let claudeMdText;
+/** Pass 1. Prints its result and returns its exit code. */
+function checkMessageNames(protocolPath, claudeMdPath) {
+  let drift;
   try {
-    protocolText = readFileSync(protocolPath, "utf8");
+    drift = findDrift(readFileSync(protocolPath, "utf8"), readFileSync(claudeMdPath, "utf8"));
   } catch (err) {
-    console.error(`check-doc-sync: cannot read ${protocolPath}: ${err.message}`);
-    process.exit(2);
+    console.error(`check-doc-sync: cannot check message names: ${err.message}`);
+    return 2;
   }
-  try {
-    claudeMdText = readFileSync(claudeMdPath, "utf8");
-  } catch (err) {
-    console.error(`check-doc-sync: cannot read ${claudeMdPath}: ${err.message}`);
-    process.exit(2);
-  }
-
-  const { orphans, docNames, codeCount, bulletFound } = findDrift(protocolText, claudeMdText);
+  const { orphans, docNames, codeCount, bulletFound } = drift;
 
   // Non-vacuity backstops — a broken extraction fails loud, never green.
   if (codeCount < MIN_CODE_MESSAGE_TYPES) {
@@ -250,14 +245,14 @@ function main() {
         `(expected ≥ ${MIN_CODE_MESSAGE_TYPES}). The \`type: "…"\` extraction likely broke — ` +
         "refusing to pass vacuously."
     );
-    process.exit(2);
+    return 2;
   }
   if (!bulletFound) {
     console.error(
       `check-doc-sync: could not find the "- **Message protocol**" bullet in ${claudeMdPath}. ` +
         "The guardrail prose moved or was reworded — refusing to pass vacuously."
     );
-    process.exit(2);
+    return 2;
   }
   if (docNames.length === 0) {
     console.error(
@@ -265,23 +260,7 @@ function main() {
         "names (expected e.g. `open-external`). It was reworded past recognition — refusing to " +
         "pass vacuously."
     );
-    process.exit(2);
-  }
-
-  let deadLinks;
-  let linkCount;
-  try {
-    ({ deadLinks, linkCount } = findDeadLinks(claudeMdPath, docsDir));
-  } catch (err) {
-    console.error(`check-doc-sync: cannot read the docs under ${docsDir}: ${err.message}`);
-    process.exit(2);
-  }
-  if (linkCount === 0) {
-    console.error(
-      `check-doc-sync: no relative link found in ${claudeMdPath} or ${docsDir}. The link ` +
-        "extraction likely broke — refusing to pass vacuously."
-    );
-    process.exit(2);
+    return 2;
   }
 
   if (orphans.length === 0) {
@@ -289,30 +268,60 @@ function main() {
       `check-doc-sync: ${docNames.length} enumerated message name(s) in ${claudeMdPath} ` +
         `all present in ${protocolPath} — OK`
     );
-  } else {
-    console.error(`check-doc-sync: ${orphans.length} stale message name(s) in ${claudeMdPath}\n`);
-    for (const name of orphans) {
-      console.error(`  ✗ \`${name}\` is enumerated in the "Message protocol" bullet but no`);
-      console.error(`      \`type: "${name}"\` message exists in ${protocolPath}`);
-    }
-    console.error(
-      "\nRemediation: a message type was renamed/removed in protocol.ts, orphaning the\n" +
-        'CLAUDE.md guardrail prose. Update the "Message protocol" bullet to the current\n' +
-        "name(s), then re-run this check."
-    );
+    return 0;
   }
 
+  console.error(`check-doc-sync: ${orphans.length} stale message name(s) in ${claudeMdPath}\n`);
+  for (const name of orphans) {
+    console.error(`  ✗ \`${name}\` is enumerated in the "Message protocol" bullet but no`);
+    console.error(`      \`type: "${name}"\` message exists in ${protocolPath}`);
+  }
+  console.error(
+    "\nRemediation: a message type was renamed/removed in protocol.ts, orphaning the\n" +
+      'CLAUDE.md guardrail prose. Update the "Message protocol" bullet to the current\n' +
+      "name(s), then re-run this check."
+  );
+  return 1;
+}
+
+/** Pass 2. Prints its result and returns its exit code. */
+function checkLinks(claudeMdPath, docsDir) {
+  let result;
+  try {
+    result = findDeadLinks(claudeMdPath, docsDir);
+  } catch (err) {
+    console.error(`check-doc-sync: cannot check links: ${err.message}`);
+    return 2;
+  }
+  const { deadLinks, linkCount } = result;
+
+  if (linkCount === 0) {
+    console.error(
+      `check-doc-sync: no relative link found in ${claudeMdPath} or ${docsDir}. The link ` +
+        "extraction likely broke — refusing to pass vacuously."
+    );
+    return 2;
+  }
   if (deadLinks.length === 0) {
     console.log(`check-doc-sync: ${linkCount} relative link(s) all resolve — OK`);
-  } else {
-    console.error(`check-doc-sync: ${deadLinks.length} dead link(s) of ${linkCount} checked\n`);
-    for (const { file, line, target } of deadLinks) {
-      console.error(`  ✗ ${file}:${line} → ${target}`);
-    }
-    console.error("\nRemediation: point each link at the file's current path, or unlink it.");
+    return 0;
   }
 
-  process.exit(orphans.length + deadLinks.length > 0 ? 1 : 0);
+  console.error(`check-doc-sync: ${deadLinks.length} dead link(s) of ${linkCount} checked\n`);
+  for (const { file, line, target } of deadLinks) {
+    console.error(`  ✗ ${file}:${line} → ${target}`);
+  }
+  console.error("\nRemediation: point each link at the file's current path, or unlink it.");
+  return 1;
+}
+
+function main() {
+  const protocolPath = process.argv[2] ?? DEFAULT_PROTOCOL;
+  const claudeMdPath = process.argv[3] ?? DEFAULT_CLAUDE_MD;
+  const docsDir = process.argv[4] ?? DEFAULT_DOCS_DIR;
+  const nameStatus = checkMessageNames(protocolPath, claudeMdPath);
+  const linkStatus = checkLinks(claudeMdPath, docsDir);
+  process.exit(Math.max(nameStatus, linkStatus));
 }
 
 // Only run main when invoked directly (not when imported by the test suite).
