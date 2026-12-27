@@ -21,7 +21,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -169,7 +169,10 @@ describe("check-doc-sync — dead relative links", () => {
     const { deadLinks } = check();
     return deadLinks.map(
       (d: { file: string; line: number; target: string }) =>
-        `${d.file.slice(root.length + 1)}:${d.line} ${d.target}`
+        `${d.file
+          .slice(root.length + 1)
+          .split(sep)
+          .join("/")}:${d.line} ${d.target}`
     );
   }
 
@@ -285,20 +288,24 @@ describe("check-doc-sync — dead relative links", () => {
       expect(stderr).toContain(".claude/docs/SPEC.md:3 → b.md");
     });
 
-    it("prints the whole list even when the pipe is read late", () => {
-      // More than a pipe buffer holds, so an exit that does not wait loses lines.
-      const count = 5_000;
-      const links = Array.from({ length: count }, (_, i) => `[x](gone-${i}.md)\n`);
-      write("src/shared/protocol.ts", PROTOCOL);
-      write(".claude/docs/SPEC.md", links.join(""));
-      const { stdout } = spawnSync(
-        "sh",
-        ["-c", '"$0" "$1" 2>&1 | (sleep 1; cat)', process.execPath, SCRIPT],
-        { cwd: root, encoding: "utf8" }
-      );
-      expect(stdout.split(" → gone-").length - 1).toBe(count);
-      expect(stdout).toContain("Remediation: point each link");
-    });
+    // Needs a POSIX shell for the late reader.
+    it.skipIf(process.platform === "win32")(
+      "prints the whole list even when the pipe is read late",
+      () => {
+        // More than a pipe buffer holds, so an exit that does not wait loses lines.
+        const count = 5_000;
+        const links = Array.from({ length: count }, (_, i) => `[x](gone-${i}.md)\n`);
+        write("src/shared/protocol.ts", PROTOCOL);
+        write(".claude/docs/SPEC.md", links.join(""));
+        const { stdout } = spawnSync(
+          "sh",
+          ["-c", '"$0" "$1" 2>&1 | (sleep 1; cat)', process.execPath, SCRIPT],
+          { cwd: root, encoding: "utf8" }
+        );
+        expect(stdout.split(" → gone-").length - 1).toBe(count);
+        expect(stdout).toContain("Remediation: point each link");
+      }
+    );
 
     it("exits 0 when names and links are all in sync", () => {
       write(".claude/docs/SPEC.md", "[a](../../src/foo.ts)\n");

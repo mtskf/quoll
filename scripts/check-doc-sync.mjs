@@ -95,7 +95,7 @@
 // broke.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parser, Table } from "@lezer/markdown";
 import { decodeMarkdownDestination } from "../src/markdown/url-decode.ts";
@@ -212,11 +212,12 @@ function linkPath(href) {
 /** Check every relative link in CLAUDE.md and the live docs. */
 export function findDeadLinks(claudeMdPath, docsDir) {
   const docs = readdirSync(docsDir, { recursive: true })
+    .map((path) => path.split(sep).join("/"))
     .filter((path) => path.endsWith(".md") && !EXCLUDED_DOCS.some((re) => re.test(path)))
     .sort();
   const deadLinks = [];
   let linkCount = 0;
-  for (const file of [claudeMdPath, ...docs.map((doc) => join(docsDir, doc))]) {
+  for (const file of [claudeMdPath, ...docs.map((doc) => `${docsDir}/${doc}`)]) {
     for (const { line, target, path } of extractRelativeLinks(readFileSync(file, "utf8"))) {
       linkCount++;
       if (!existsSync(resolve(dirname(file), path))) {
