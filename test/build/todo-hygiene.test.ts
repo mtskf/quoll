@@ -178,7 +178,7 @@ describe("rule 3 — gated-on reference resolution", () => {
 
   it("ignores a matching phrase inside inline code (the rule's own docs)", () => {
     // The backticked phrase WOULD match the regex (it has the `entry` trigger
-    // and resolves to nothing), so this genuinely exercises stripInlineCode:
+    // and resolves to nothing), so this genuinely exercises collapseInlineCode:
     // backticked → suppressed, un-backticked → a violation (asserted next).
     const doc = `### 🐛 Bugs
 
@@ -195,6 +195,37 @@ describe("rule 3 — gated-on reference resolution", () => {
   - Done when: done.
 `;
     expect(lintGatedRefs(doc)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a comma", "gated on the release run being clean, so that one more entry can follow"],
+    ["a sentence end", "gated on the parser rewrite landing. The next entry reuses it"],
+    [
+      "an inline code span",
+      "gated on the host exporting `readSpan` before a second entry needs it",
+    ],
+    [
+      "several clauses",
+      "gated on the profiler showing `rebuild` on the hot path, and on a third consumer (the list widget) landing; until then this entry stays parked",
+    ],
+  ])("does not read a condition that runs past %s as a reference", (_boundary, prose) => {
+    const doc = `### 🐛 Bugs
+
+- [ ] 🐛 [LOW] **Conditional work** — ${prose}.
+  - Done when: done.
+`;
+    expect(lintGatedRefs(doc)).toEqual([]);
+  });
+
+  it("still catches an unresolved reference that follows a long condition on the same line", () => {
+    const doc = `### 🐛 Bugs
+
+- [ ] 🐛 [LOW] **Conditional work** — gated on \`rebuild\` being hot, and gated on the phantom v1.2 entry.
+  - Done when: done.
+`;
+    const v = lintGatedRefs(doc);
+    expect(v).toHaveLength(1);
+    expect(v[0].message).toContain("phantom v1.2 entry");
   });
 
   it("emits one violation per unresolved reference on a single line", () => {

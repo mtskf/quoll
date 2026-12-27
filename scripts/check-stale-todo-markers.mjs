@@ -4,7 +4,7 @@
 // Catch stale in-flight (🚧) markers in the TODO file.
 //
 // Why this exists: active work in .claude/docs/TODO.md is marked
-//   `- [ ] ... 🚧 ... (branch: X)`. /merge-pr's post-merge sync removes that
+//   `- [ ] 🚧 ... (branch: X)`. /merge-pr's post-merge sync removes that
 // marker when the PR lands, moving the entry into TODO-archive.md. But a merge
 // done via the GitHub web UI or `gh pr merge` bypasses /merge-pr, so the 🚧
 // marker survives — and /next-todo then proposes work that already shipped.
@@ -119,10 +119,11 @@ export function ghExec(args, exec = execFileSync) {
   }
 }
 
-// An ACTIVE in-flight entry is an unchecked task line carrying the 🚧 glyph.
-// Checked (`- [x]`) lines are done and never in-flight, so they are skipped.
+// An ACTIVE in-flight entry is an unchecked task line with 🚧 right after the
+// checkbox; a 🚧 later in the line is prose that mentions the glyph. Checked
+// (`- [x]`) lines are done and never in-flight, so they are skipped.
 export function parseInflight(text) {
-  return text.split("\n").filter((line) => /^\s*-\s*\[ \]/.test(line) && line.includes("🚧"));
+  return text.split("\n").filter((line) => /^\s*-\s*\[ \]\s+🚧/.test(line));
 }
 
 // Extract the branch and/or PR number from one entry line. Both the modern

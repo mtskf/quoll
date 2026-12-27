@@ -363,4 +363,7 @@ describe("parseInflight — selects only unchecked 🚧 lines, excludes the rest
   it("excludes an unchecked line WITHOUT the 🚧 glyph", () => {
     expect(parseInflight("- [ ] **A** (branch: x)")).toHaveLength(0);
   });
+  it("excludes an unclaimed entry that only mentions 🚧 in its text", () => {
+    expect(parseInflight("- [ ] 🐛 **Clean up a stale 🚧 marker** (branch: x)")).toHaveLength(0);
+  });
 });
