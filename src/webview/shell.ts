@@ -163,8 +163,10 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   // dismiss (edit-sync latches too; `stormNoticeShown` is the display-side
   // half). Discard is NOT latched — every discard the user has not already been
   // told about is a fresh loss — but a repeat discard while the notice is still
-  // on screen is AGGREGATED: the DOM and the text are left untouched, because
-  // re-rendering an identical notice reads as a new, second loss. Hold has NO
+  // on screen is AGGREGATED into the same element. Its text changes in place only
+  // when a different draft replaces the held one, which can then no longer be
+  // copied (DRAFT_REPLACED_TEXT); the same draft lost again leaves it as it is.
+  // Hold has NO
   // display-side latch: edit-sync stops firing it for the readonly episode once
   // showHoldNotice reports it shown, which is also why a dismissed hold notice
   // stays dismissed. Unsaved (a refused Edit) is NOT latched either: each
@@ -257,7 +259,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   // decline. showHoldNotice forwards it; the other writers ignore it.
   function showNotice(kind: NoticeKind): boolean {
     if (noticeKind === kind) {
-      return true; // aggregate: the slot already says exactly this
+      return true; // aggregate: the slot already carries this kind
     }
     // Choke point for NOTICE_PRIORITY: every writer (showDiscardNotice,
     // showHoldNotice, showStormNotice's deferred render, the onEditRefused
