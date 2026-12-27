@@ -129,6 +129,22 @@ export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
     slug: "see-aeacute-b",
     lintInput: null,
   },
+  // A destination cannot hold a line break, so `<1\n.>` is text.
+  {
+    name: "Setext, undefined reference beside a destination broken over two lines",
+    doc: "> - [a][b] [x](<1\n>   .>)\n>   ===",
+    display: "[a][b] [x](<1 .>)",
+    slug: "ab-x1",
+    lintInput: null,
+  },
+  // Four spaces in, a `#` line continues the paragraph.
+  {
+    name: "Setext, undefined reference above an indented `#` line",
+    doc: "- [a][b] x\n      # y\n  ===",
+    display: "[a][b] x # y",
+    slug: "ab-x-y",
+    lintInput: null,
+  },
   // `[a][b]` is no link, so `b` is the text of the next one.
   {
     name: "undefined reference before a defined one",

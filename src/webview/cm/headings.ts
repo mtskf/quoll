@@ -92,17 +92,9 @@ export function atxHeadingText(raw: string): string {
     .trim();
 }
 
-/** The heading's SOURCE text on one line, as an outline row shows it: without the
- *  heading syntax, but with inline markup as typed.
- *
- *  A Setext heading needs the tree: its underline is a `HeaderMark`, and inside a
- *  blockquote each continuation line carries a `QuoteMark` within the heading's
- *  span. Its lines are joined with a single space. */
-export function headingDisplayText(state: EditorState, tree: Tree, heading: Heading): string {
-  const { kind, from, to } = heading;
-  if (kind === "atx") {
-    return atxHeadingText(state.doc.sliceString(from, to));
-  }
+/** The lines of a Setext heading as typed, without its underline and the `QuoteMark`
+ *  that each continuation line carries within the span inside a blockquote. */
+function setextLines(state: EditorState, tree: Tree, { from, to }: Heading): string {
   let text = "";
   let cursor = from;
   tree.iterate({
@@ -117,8 +109,18 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
       }
     },
   });
-  text += state.doc.sliceString(cursor, to);
-  return text
+  return text + state.doc.sliceString(cursor, to);
+}
+
+/** The heading's SOURCE text on one line, as an outline row shows it: without the
+ *  heading syntax, but with inline markup as typed.
+ *
+ *  The lines of a Setext heading are joined with a single space. */
+export function headingDisplayText(state: EditorState, tree: Tree, heading: Heading): string {
+  if (heading.kind === "atx") {
+    return atxHeadingText(state.doc.sliceString(heading.from, heading.to));
+  }
+  return setextLines(state, tree, heading)
     .split("\n")
     .map((line) => line.trim())
     .join(" ")
@@ -311,7 +313,12 @@ export function headingSlugSource(
   if (!labels.complete) {
     return null;
   }
-  let doc = `# ${headingDisplayText(state, tree, heading)}`;
+  // Line breaks and indentation stay: both can decide how the text is read. The
+  // underline is written anew, because its own indentation belongs to the container.
+  let doc =
+    heading.kind === "atx"
+      ? state.doc.sliceString(from, to)
+      : `${setextLines(state, tree, heading).trimEnd()}\n===`;
   for (let round = 1; ; round += 1) {
     const line = EditorState.create({ doc });
     const lineTree = gfmParser.parse(doc);
@@ -391,8 +398,9 @@ function withoutMarkup(state: EditorState, tree: Tree, from: number, to: number)
  *
  *  "STYLE", not "compatible", and the distinction is load-bearing. This is not
  *  a github-slugger port: no transliteration, `A & B` is `a-b` where GitHub keeps
- *  a hyphen per space (`a--b`), and a tab or no-break space becomes a hyphen where
- *  GitHub drops it. It also makes no claim about WHAT it is handed — it slugs whatever string arrives. Feeding it raw source would
+ *  a hyphen per space (`a--b`), and a tab, a no-break space or a line break becomes a
+ *  hyphen where GitHub drops it. It also makes no claim about WHAT it is handed: it
+ *  slugs whatever string arrives. Feeding it raw source would
  *  leak a link's destination (`A [link](b)` → `a-linkb` where GitHub says
  *  `a-link`); that is why the fragment-link resolver feeds it headingSlugSource
  *  (markup nodes removed) and not headingDisplayText.
