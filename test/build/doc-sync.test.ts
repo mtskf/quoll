@@ -123,11 +123,10 @@ describe("check-doc-sync — drift contract (doc ⊆ code)", () => {
   });
 });
 
-// The non-vacuity backstops in main() exit 2 rather than pass green when
-// extraction breaks. main()'s process.exit wiring is not unit-testable via the
-// pure functions, but its DECISION INPUTS (codeCount, bulletFound) are exported
-// on findDrift — pin them so a regressed threshold / bullet-detection cannot
-// silently start passing.
+// The message-name backstops exit 2 rather than pass green when extraction
+// breaks. The command-line cases below pin the exit status; these pin the
+// DECISION INPUTS (codeCount, bulletFound) that findDrift exports, so a regressed
+// threshold / bullet-detection cannot silently start passing.
 describe("check-doc-sync — backstop decision inputs", () => {
   it("codeCount falls below the exit-2 floor when the type regex extracts nothing", () => {
     const { codeCount } = findDrift("no message types here", CLAUDE_MD);
@@ -313,6 +312,24 @@ describe("check-doc-sync — dead relative links", () => {
       write(".claude/docs/SPEC.md", NOT_CHECKED.map(([, markdown]) => markdown).join("\n\n"));
       const { status, stderr } = run();
       expect(status).toBe(2);
+      expect(stderr).toContain("`open-gone`");
+    });
+
+    it("exits 2 when protocol.ts cannot be read, still listing dead links", () => {
+      write(".claude/docs/SPEC.md", "[x](gone.md)\n");
+      const { status, stderr } = run("missing.ts");
+      expect(status).toBe(2);
+      expect(stderr).toContain("cannot check message names");
+      expect(stderr).toContain("missing.ts");
+      expect(stderr).toContain(".claude/docs/SPEC.md:1 → gone.md");
+    });
+
+    it("exits 2 when the docs directory cannot be read, still listing stale names", () => {
+      write(".claude/CLAUDE.md", CLAUDE_MD.replace("open-link", "open-gone"));
+      const { status, stderr } = run("src/shared/protocol.ts", ".claude/CLAUDE.md", "missing-dir");
+      expect(status).toBe(2);
+      expect(stderr).toContain("cannot check links");
+      expect(stderr).toContain("missing-dir");
       expect(stderr).toContain("`open-gone`");
     });
 
