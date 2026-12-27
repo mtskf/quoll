@@ -30,6 +30,8 @@
 //   (3) GATED-REF — every `gated on the <name> entry` cross-reference
 //       resolves: `<name>` must appear in some OTHER entry title (**bold**)
 //       or heading in the file. Catches a dangling gate after a rename/delete.
+//       `<name>` stays within one clause and holds no inline code; a longer
+//       `gated on …` condition is prose, not a reference.
 //   (4) NON-CHECKBOX-BULLET — a top-level `- ` bullet that is NOT a
 //       `- [ ]`/`- [x]` checkbox may appear only under sections allowed to
 //       hold history/decisions (§ Deferred decisions, Cross-cutting
@@ -94,11 +96,12 @@ function headingMatches(heading, keys) {
   return keys.some((k) => norm.includes(k));
 }
 
-// Strip inline-code spans so backticked prose (e.g. the rule text
-// `gated on X`, or `Done when:` mentioned in a headline) never triggers a
-// rule. Fenced code blocks are handled separately by the fence tracker.
-function stripInlineCode(line) {
-  return line.replace(/`[^`]*`/g, "");
+// Collapse each inline-code span to a lone backtick so backticked prose (e.g.
+// the rule text `gated on X`) never triggers a rule, while a pattern can still
+// see that a span was there. Fenced code blocks are handled separately by the
+// fence tracker.
+function collapseInlineCode(line) {
+  return line.replace(/`[^`]*`/g, "`");
 }
 
 // Walk the file once, producing per-line metadata: the enclosing heading, an
@@ -246,14 +249,17 @@ export function lintGatedRefs(text, analyzed = analyzeTodo(text)) {
     referents.push({ line: e.line, norm: normalizeHeading(e.title) });
   }
 
-  const gatedRe = /gated on (?:the )?(.+?) entry\b/gi;
+  // A name ends at clause punctuation, a sentence end or a collapsed code span,
+  // so a long condition does not run on to an unrelated later "entry". A dot
+  // inside a word (`v1.2`) is part of the name.
+  const gatedRe = /gated on (?:the )?((?:(?!\.\s)[^`,;:()—])+?) entry\b/gi;
   for (let i = 0; i < analyzed.meta.length; i++) {
     const m = analyzed.meta[i];
     if (m.inFence) {
       continue;
     }
     const line = i + 1;
-    const scan = stripInlineCode(m.text);
+    const scan = collapseInlineCode(m.text);
     for (const match of scan.matchAll(gatedRe)) {
       const name = normalizeHeading(match[1]);
       if (!name) {
