@@ -435,7 +435,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
   // ONE definition on purpose, because both readers must agree byte for byte:
   // edit-sync's buffers are this function's output, and `applyDocument` compares
   // its result against the host's content. Two separately written conversions
-  // could drift, and then every host echo looks foreign — a reseed on every ack.
+  // could drift. If their TEXT differed, the ack fold would no longer recognise
+  // the held bytes and an ack would rewind newer keystrokes; if only their line
+  // endings differed, a matching Document would be diffed for nothing.
   // Reads `view.state` at call time, so a call made BEFORE a reseed dispatch sees
   // the OLD EOL (docEolComp is reconfigured inside that dispatch); never hoist
   // the facet read out of this closure.

@@ -863,12 +863,13 @@ describe("editor — a superseded in-flight Edit is reported once (d4)", () => {
 //     a wrong-EOL getDoc no longer shows up as a rewind — it shows up on the WIRE:
 //     the posted Edit carries the wrong separator. Hence this test asserts the
 //     posted bytes literally.
-//   - `liveDoc` feeds ONLY `aheadOfHost` (editor.ts, `applyDocument`:
-//     `const aheadOfHost = liveDoc !== content`). An LF-only liveDoc is
-//     benign while the editor is ahead; it shows up instead as a FALSE
-//     aheadOfHost on an identical snapshot, which enters the reseed branch and
-//     collapses a multi-range selection to its main range.
-// Hence one test per side.
+//   - `liveDoc` feeds `aheadOfHost` (editor.ts, `applyDocument`:
+//     `const aheadOfHost = liveDoc !== content`) and the same EOL-insensitive
+//     fold. An LF-only liveDoc gives a FALSE aheadOfHost on an identical
+//     snapshot, but nothing visible follows: the diff against that snapshot is
+//     empty, and `replaceViewText` treats an empty change as no reseed. No test
+//     here goes red for that fault; the second test pins the outcome (the
+//     selection survives), not the comparison.
 describe("editor — the outbound serializer pairing (getDoc / liveDoc)", () => {
   it("an ok-ack on a CRLF document folds instead of rewinding (getDoc side)", () => {
     vi.useFakeTimers();
@@ -921,10 +922,11 @@ describe("editor — the outbound serializer pairing (getDoc / liveDoc)", () => 
       selection: EditorSelection.create([EditorSelection.range(0, 1), EditorSelection.range(4, 5)]),
     });
     expect(view.state.selection.ranges).toHaveLength(2);
-    // Byte-identical host snapshot. With `liveDoc` serialized correctly this is
-    // NOT ahead of the host, so applyDocument takes no reseed branch and leaves
-    // the selection alone. An LF-only `liveDoc` would compare "a\nb\nc" against
-    // "a\r\nb\r\nc", enter the reseed branch, and restore only prevMain.
+    // Byte-identical host snapshot: no text is replaced, so the selection is left
+    // alone. An LF-only `liveDoc` alone does not turn this red (the empty-change
+    // check in `replaceViewText` still stops the reseed). Restoring the main range
+    // when no text was replaced does, and so does an LF-only `liveDoc` with that
+    // check removed.
     handle.applyDocument({
       content: "a\r\nb\r\nc",
       eol: "\r\n",
