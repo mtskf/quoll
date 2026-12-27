@@ -212,6 +212,8 @@ describe("check-doc-sync — dead relative links", () => {
     ["a web URL", "[x](https://example.com/a.md)"],
     ["a mail address", "[x](mailto:a@example.com)"],
     ["an absolute path", "[x](/nowhere/a.md)"],
+    ["a Windows drive path", "[x](C:/nowhere/a.md)"],
+    ["a Windows network path", "[x](\\\\\\\\server\\\\a.md)"],
     ["a code span", "`[x](gone.md)`"],
     ["a fenced block", "```md\n[x](gone.md)\n```"],
     ["a host name as link text", "[www.example.com](https://www.example.com)"],

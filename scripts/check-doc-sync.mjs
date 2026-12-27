@@ -95,7 +95,7 @@
 // broke.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, resolve, sep } from "node:path";
+import { dirname, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parser, Table } from "@lezer/markdown";
 import { decodeMarkdownDestination } from "../src/markdown/url-decode.ts";
@@ -170,9 +170,12 @@ export function findDrift(protocolText, claudeMdText) {
 // link TEXT (`[pkg@1.2.3](https://…)`), where they read as destinations.
 const markdownParser = parser.configure(Table);
 
-// Destinations that are not relative on-disk targets. Schemes are listed rather
-// than matched by shape, because `foo.ts:12` is shaped like one.
-const NOT_RELATIVE = /^(?:https?:|mailto:|#|\/)/i;
+/** Whether an href is a relative on-disk target. Schemes are listed rather than
+ *  matched by shape, because `foo.ts:12` is shaped like one. The win32 rule
+ *  covers `/x` as well as `C:/x` and `\\host`, on every platform. */
+function isRelativePath(href) {
+  return href !== "" && !/^(?:https?:|mailto:|#)/i.test(href) && !win32.isAbsolute(href);
+}
 
 /** Every relative link destination in a Markdown text (inline links, images and
  *  reference definitions), with its 1-based line. `target` is the destination as
@@ -190,7 +193,7 @@ export function extractRelativeLinks(markdown) {
       }
       const target = markdown.slice(node.from, node.to);
       const href = decodeMarkdownDestination(target);
-      if (href !== "" && !NOT_RELATIVE.test(href)) {
+      if (isRelativePath(href)) {
         const line = markdown.slice(0, node.from).split("\n").length;
         links.push({ line, target, path: linkPath(href) });
       }
