@@ -27,8 +27,8 @@
 // accident of the empty-slug branch, not a contract. The guard is what this
 // paragraph's claim actually rests on.) Everything else here is tree walk +
 // string + Map work, plus the two small parses of heading text that
-// headingSlugSource documents (a named entity through DOMParser, and an undefined
-// reference label through Lezer). Building the index therefore needs a DOM.
+// headingSlugSource documents (a named entity through DOMParser, and a heading with
+// an undefined reference through Lezer). Building the index therefore needs a DOM.
 //
 // NO-URL POLICY: `slug` is href-derived. Look it up, never log it.
 
@@ -92,7 +92,8 @@ const SLUG_INDEX_CACHE = new WeakMap<Tree, SlugIndex>();
 function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
   const bySlug = new Map<string, number>();
   const labels = referenceLabels(state, tree);
-  for (const { from, to } of collectHeadings(state, tree)) {
+  for (const heading of collectHeadings(state, tree)) {
+    const { from, to } = heading;
     // TOTALITY GUARD (see the header): `tree` is an independent argument, so it
     // may be stale relative to a SHORTENED `state.doc`, and `doc.lineAt(from)`
     // below throws RangeError for a position past the end — inside a
@@ -113,7 +114,7 @@ function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
     // nodes so `# A [link](b)` is addressable as `#a-link` — the anchor GitHub
     // produces. It follows GitHub, not the Quoll rendering; see its contract for
     // where the two differ.
-    const source = headingSlugSource(state, tree, from, to, labels);
+    const source = headingSlugSource(state, tree, heading, labels);
     if (source === null) {
       break;
     }

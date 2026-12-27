@@ -116,6 +116,35 @@ export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
     lintInput: "See [a][my ref]",
   },
   {
+    name: "undefined reference, inline code across the end of the label",
+    doc: "# See [a][`&eacute;]`]",
+    display: "See [a][`&eacute;]`]",
+    slug: "see-aeacute",
+    lintInput: "See [a][`&eacute;]`]",
+  },
+  {
+    name: "Setext, undefined reference with inline code over two quoted lines",
+    doc: "> See [a][`&eacute;]\n> b`]\n> ===",
+    display: "See [a][`&eacute;] b`]",
+    slug: "see-aeacute-b",
+    lintInput: null,
+  },
+  // `[a][b]` is no link, so `b` is the text of the next one.
+  {
+    name: "undefined reference before a defined one",
+    doc: "# See [a][b][ref] c\n\n[ref]: https://example.com",
+    display: "See [a][b][ref] c",
+    slug: "see-ab-c",
+    lintInput: "See [a][b][ref] c",
+  },
+  {
+    name: "chain of references, the middle one defined",
+    doc: "# See [a][b][c][d]\n\n[c]: https://example.com",
+    display: "See [a][b][c][d]",
+    slug: "see-abd",
+    lintInput: "See [a][b][c][d]",
+  },
+  {
     name: "whitespace-only label is text",
     doc: "# See [a][ ]b",
     display: "See [a][ ]b",

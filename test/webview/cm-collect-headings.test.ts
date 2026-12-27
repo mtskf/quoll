@@ -2,6 +2,7 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it, vi } from "vitest";
+import { gfmParser } from "../../src/markdown/gfm-parser.js";
 import {
   atxHeadingText,
   collectHeadings,
@@ -112,9 +113,7 @@ describe("headingSlugSource", () => {
     const [heading] = collectHeadings(state, tree);
     expect(heading).toBeDefined();
     const labels = referenceLabels(state, tree);
-    return slugifyHeadingText(
-      headingSlugSource(state, tree, heading.from, heading.to, labels) ?? ""
-    );
+    return slugifyHeadingText(headingSlugSource(state, tree, heading, labels) ?? "");
   }
 
   it("drops the ATX marks without a regex — HeaderMark covers opener and closer", () => {
@@ -164,6 +163,14 @@ describe("headingSlugSource", () => {
       /^alt-httpsxtest0-.*httpsxtest49$/
     );
     expect(linkDestination).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays fast on a long chain of undefined references", () => {
+    // One parse per pair would be 5,000 parses of this heading.
+    const parse = vi.spyOn(gfmParser, "parse");
+    expect(slugOf(`# ${"[a]".repeat(10_000)}`)).toBe("a".repeat(10_000));
+    expect(parse.mock.calls.length).toBeLessThan(5);
+    parse.mockRestore();
   });
 
   it("drops a link title — a tooltip is never rendered text", () => {
@@ -232,8 +239,9 @@ describe("headingSlugSource", () => {
     const state = stateOf("# Alpha");
     const tree = fullTree(state);
     const labels = referenceLabels(state, tree);
-    expect(headingSlugSource(state, tree, 0, state.doc.length + 50, labels)).toBe("");
-    expect(headingSlugSource(state, tree, -1, 3, labels)).toBe("");
-    expect(headingSlugSource(state, tree, 5, 2, labels)).toBe("");
+    const span = (from: number, to: number) => ({ kind: "atx", level: 1, from, to }) as const;
+    expect(headingSlugSource(state, tree, span(0, state.doc.length + 50), labels)).toBe("");
+    expect(headingSlugSource(state, tree, span(-1, 3), labels)).toBe("");
+    expect(headingSlugSource(state, tree, span(5, 2), labels)).toBe("");
   });
 });
