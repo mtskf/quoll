@@ -206,6 +206,7 @@ describe("check-doc-sync — dead relative links", () => {
 
   const NOT_CHECKED = [
     ["a bare fragment", "[x](#heading)"],
+    ["an encoded fragment", "[x](&#35;heading)"],
     ["a web URL", "[x](https://example.com/a.md)"],
     ["a mail address", "[x](mailto:a@example.com)"],
     ["an absolute path", "[x](/nowhere/a.md)"],
@@ -224,6 +225,11 @@ describe("check-doc-sync — dead relative links", () => {
   it("checks the path part of a path#fragment link", () => {
     write(".claude/docs/SPEC.md", "[x](gone.md#part)\n");
     expect(dead()).toEqual([".claude/docs/SPEC.md:1 gone.md#part"]);
+  });
+
+  it("prints a dead destination in its source spelling", () => {
+    write(".claude/docs/SPEC.md", "[x](<gone&#40;1&#41;.md>)\n");
+    expect(dead()).toEqual([".claude/docs/SPEC.md:1 <gone&#40;1&#41;.md>"]);
   });
 
   it("looks a path:N destination up as written, with or without a leading ./", () => {
@@ -278,6 +284,21 @@ describe("check-doc-sync — dead relative links", () => {
       expect(stderr).toContain("`open-gone`");
       expect(stderr).toContain(".claude/docs/SPEC.md:1 → a.md");
       expect(stderr).toContain(".claude/docs/SPEC.md:3 → b.md");
+    });
+
+    it("prints the whole list even when the pipe is read late", () => {
+      // More than a pipe buffer holds, so an exit that does not wait loses lines.
+      const count = 5_000;
+      const links = Array.from({ length: count }, (_, i) => `[x](gone-${i}.md)\n`);
+      write("src/shared/protocol.ts", PROTOCOL);
+      write(".claude/docs/SPEC.md", links.join(""));
+      const { stdout } = spawnSync(
+        "sh",
+        ["-c", '"$0" "$1" 2>&1 | (sleep 1; cat)', process.execPath, SCRIPT],
+        { cwd: root, encoding: "utf8" }
+      );
+      expect(stdout.split(" → gone-").length - 1).toBe(count);
+      expect(stdout).toContain("Remediation: point each link");
     });
 
     it("exits 0 when names and links are all in sync", () => {

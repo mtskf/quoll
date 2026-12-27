@@ -321,7 +321,8 @@ function main() {
   const docsDir = process.argv[4] ?? DEFAULT_DOCS_DIR;
   const nameStatus = checkMessageNames(protocolPath, claudeMdPath);
   const linkStatus = checkLinks(claudeMdPath, docsDir);
-  process.exit(Math.max(nameStatus, linkStatus));
+  // Not process.exit(): it drops output still queued for a pipe, cutting the list.
+  process.exitCode = Math.max(nameStatus, linkStatus);
 }
 
 // Only run main when invoked directly (not when imported by the test suite).
