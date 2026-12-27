@@ -1,8 +1,9 @@
 // Companion extension of the restart rig. Reports the pid of the extension host it
-// runs in, so that the rig can stop exactly that process, and renames files.
+// runs in, so that the rig can stop exactly that process, renames files, and has a
+// custom editor that is not Quoll's.
 const { appendFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { commands, Uri, WorkspaceEdit, workspace } = require("vscode");
+const { commands, Uri, WorkspaceEdit, window, workspace } = require("vscode");
 
 /** As the Explorer does it, so that VS Code moves the open tabs along. */
 async function rename(...steps) {
@@ -20,4 +21,9 @@ exports.activate = () => {
   commands.registerCommand("restartRig.swap", () =>
     rename(["a.md", "tmp.md"], ["b.md", "a.md"], ["tmp.md", "b.md"])
   );
+  window.registerCustomEditorProvider("restartRig.other", {
+    resolveCustomTextEditor(_document, { webview }) {
+      webview.html = '<!doctype html><textarea id="restart-rig-other"></textarea>';
+    },
+  });
 };
