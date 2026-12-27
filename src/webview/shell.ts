@@ -163,8 +163,10 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   // dismiss (edit-sync latches too; `stormNoticeShown` is the display-side
   // half). Discard is NOT latched — every discard the user has not already been
   // told about is a fresh loss — but a repeat discard while the notice is still
-  // on screen is AGGREGATED: the DOM and the text are left untouched, because
-  // re-rendering an identical notice reads as a new, second loss. Hold has NO
+  // on screen is AGGREGATED into the same element. Its text changes in place only
+  // when a different draft replaces the held one, which can then no longer be
+  // copied (DRAFT_REPLACED_TEXT); the same draft lost again leaves it as it is.
+  // Hold has NO
   // display-side latch: edit-sync stops firing it for the readonly episode once
   // showHoldNotice reports it shown, which is also why a dismissed hold notice
   // stays dismissed. Unsaved (a refused Edit) is NOT latched either: each
@@ -220,6 +222,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     "handoff-unsynced":
       "Quoll could not confirm that your latest edits were saved, so nothing was sent to the assistant. Try again — after your next edit if this repeats.",
   } as const;
+  // The discard notice once another draft took the place of the one it held.
+  const DRAFT_REPLACED_TEXT =
+    "Quoll discarded pending edits more than once while syncing this document. Copy draft copies only the latest draft; earlier drafts are no longer available. Review your recent changes and reapply anything missing; Undo cannot restore discarded edits.";
   type NoticeKind = keyof typeof NOTICE_TEXT;
   // Which claim wins the shared slot: higher is stronger. `Record<NoticeKind, …>`
   // is TOTAL, so adding a kind to NOTICE_TEXT without ranking it is a compile
@@ -245,14 +250,16 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   };
   let noticeKind: NoticeKind | null = null;
   let stormNoticeShown = false;
-  // The latest lost text stays available until the notice is dismissed.
+  // The latest lost text stays available until the notice is dismissed. Only the
+  // latest: each draft is a whole document, and `kept-text` has room for one. The
+  // notice says so when a different draft is replaced.
   let discardedDraft: string | null = null;
   let discardCopy: CopyDraftButton | null = null;
   // Returns whether the slot now carries `kind`: false only for the priority
   // decline. showHoldNotice forwards it; the other writers ignore it.
   function showNotice(kind: NoticeKind): boolean {
     if (noticeKind === kind) {
-      return true; // aggregate: the slot already says exactly this
+      return true; // aggregate: the slot already carries this kind
     }
     // Choke point for NOTICE_PRIORITY: every writer (showDiscardNotice,
     // showHoldNotice, showStormNotice's deferred render, the onEditRefused
@@ -305,6 +312,13 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   }
   function showDiscardNotice(draft: string): void {
     showNotice("discard");
+    if (discardedDraft !== null && discardedDraft !== draft) {
+      // In place, so that a focused Copy draft keeps its focus.
+      const text = noticeHost.querySelector(".quoll-notice-discard > span");
+      if (text !== null) {
+        text.textContent = DRAFT_REPLACED_TEXT;
+      }
+    }
     discardedDraft = draft;
     keeper?.noteChange();
     offerDraftCopy();

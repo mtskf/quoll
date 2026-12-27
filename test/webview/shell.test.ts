@@ -1545,6 +1545,43 @@ describe("shell — own-lineage Documents never rewind un-acked bytes", () => {
       expect(writeText).toHaveBeenLastCalledWith("theirsy");
     });
 
+    it("says that the earlier draft is gone once another one replaced it, until dismissed", async () => {
+      const text = () =>
+        (container as HTMLElement).querySelector(".quoll-notice-discard span")?.textContent;
+      const gone = "earlier drafts are no longer available";
+      const host = await startWithReplacedDraft();
+      expect(text()).not.toContain(gone);
+      replaceSecondDraft(host);
+      expect(text()).toContain(gone);
+      (
+        (container as HTMLElement).querySelector(".quoll-resync-notice-dismiss") as HTMLElement
+      ).click();
+      // The dismissed draft was given up knowingly: the next loss is a first one.
+      typeAtEnd("z");
+      vi.advanceTimersByTime(300);
+      host.lose();
+      host.externalWrite("theirs at last");
+      host.pump();
+      expect(text()).toContain("discarded pending edits");
+      expect(text()).not.toContain(gone);
+    });
+
+    it("the same draft lost twice is still there to copy, so nothing is called gone", async () => {
+      const host = await startWithReplacedDraft();
+      // Type the first draft again, over the text that replaced it.
+      host.externalWrite("a\nb");
+      host.pump();
+      typeAtEnd("x");
+      vi.advanceTimersByTime(300);
+      host.lose();
+      host.externalWrite("theirs again");
+      host.pump();
+      const notice = (container as HTMLElement).querySelector(".quoll-notice-discard");
+      expect(notice?.textContent).not.toContain("no longer available");
+      copyButton().click();
+      expect(writeText).toHaveBeenLastCalledWith("a\nbx");
+    });
+
     it("dismiss clears the draft before a later loss", async () => {
       const host = await startWithReplacedDraft();
       const first = copyButton();
