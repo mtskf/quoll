@@ -65,6 +65,42 @@ export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
     slug: "see-anope",
     lintInput: "See [a][nope]",
   },
+  // Being literal text, the label is read like the rest of the heading.
+  {
+    name: "undefined reference, inline markup in the label",
+    doc: "# See [a][_b_ Caf&eacute; `&eacute;`]",
+    display: "See [a][_b_ Caf&eacute; `&eacute;`]",
+    slug: "see-ab-café-eacute",
+    lintInput: "See [a][_b_ Caf&eacute; `&eacute;`]",
+  },
+  {
+    name: "defined reference, definition label over two quoted lines",
+    doc: "# See [a][my ref]\n\n> [my\n> ref]: https://example.com",
+    display: "See [a][my ref]",
+    slug: "see-a",
+    lintInput: "See [a][my ref]",
+  },
+  {
+    name: "Setext, defined reference label over two quoted lines",
+    doc: "> See [a][my\n> ref]\n> ===\n\n[my ref]: https://example.com",
+    display: "See [a][my ref]",
+    slug: "see-a",
+    lintInput: null,
+  },
+  {
+    name: "defined reference, `ß` and `SS` are one label",
+    doc: "# See [a][SS]\n\n[ß]: https://example.com",
+    display: "See [a][SS]",
+    slug: "see-a",
+    lintInput: "See [a][SS]",
+  },
+  {
+    name: "undefined reference, dotless `ı` is not `i`",
+    doc: "# See [a][ı]\n\n[i]: https://example.com",
+    display: "See [a][ı]",
+    slug: "see-aı",
+    lintInput: "See [a][ı]",
+  },
   // The label is the visible text here.
   {
     name: "shortcut reference",

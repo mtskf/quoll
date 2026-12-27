@@ -35,8 +35,8 @@ import type { EditorState, Text } from "@codemirror/state";
 
 import {
   collectHeadings,
-  definedReferenceLabels,
   headingSlugSource,
+  referenceLabels,
   slugifyHeadingText,
 } from "./headings.js";
 import type { LinkTarget } from "./link-target.js";
@@ -81,10 +81,15 @@ const SLUG_INDEX_CACHE = new WeakMap<Tree, SlugIndex>();
  *
  *  A heading whose text slugs to the empty string (a bare `#`, a symbols-only
  *  heading) contributes NO entry — it has no anchor to link to, and
- *  classifyLinkTarget never emits an empty slug. */
+ *  classifyLinkTarget never emits an empty slug.
+ *
+ *  A partial tree ends the index at the first heading whose slug hangs on a
+ *  definition not parsed yet. Later headings go too, because that slug can renumber
+ *  them. So every entry keeps its slug when the parse completes, which is what
+ *  stops the pointer and the completion list from promising a dead fragment. */
 function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
   const bySlug = new Map<string, number>();
-  const definedLabels = definedReferenceLabels(state, tree);
+  const labels = referenceLabels(state, tree);
   for (const { from, to } of collectHeadings(state, tree)) {
     // TOTALITY GUARD (see the header): `tree` is an independent argument, so it
     // may be stale relative to a SHORTENED `state.doc`, and `doc.lineAt(from)`
@@ -106,7 +111,11 @@ function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
     // nodes so `# A [link](b)` is addressable as `#a-link` — the anchor GitHub
     // produces. It follows GitHub, not the Quoll rendering; see its contract for
     // where the two differ.
-    const base = slugifyHeadingText(headingSlugSource(state, tree, from, to, definedLabels));
+    const source = headingSlugSource(state, tree, from, to, labels);
+    if (source === null) {
+      break;
+    }
+    const base = slugifyHeadingText(source);
     if (base === "") {
       continue;
     }
@@ -132,8 +141,7 @@ function slugIndex(state: EditorState, tree: Tree): ReadonlyMap<string, number> 
 
 /** Slugs in document order from the same map as findHeadingBySlug, so every
  *  listed slug resolves. A partial tree covers a parse prefix and yields the
- *  headings in it; one with a reference link keeps the label in its slug while the
- *  definition is still unparsed. */
+ *  corresponding prefix of the list, or a shorter one (see buildSlugIndex). */
 export function headingSlugs(state: EditorState, tree: Tree): string[] {
   return [...slugIndex(state, tree).keys()];
 }
@@ -144,8 +152,8 @@ export function headingSlugs(state: EditorState, tree: Tree): string[] {
  *  `#my-section` and `#My%20Section` all arrive as `my-section`).
  *
  *  Only sees what `tree` covers — a partial tree cannot report a heading below
- *  its end, nor drop a reference label whose definition is below it. Callers that must not miss one pass a complete tree; see
- *  `resolveLinkTarget`'s `reach`. */
+ *  its end, nor one past an undecided reference (see buildSlugIndex). Callers that
+ *  must not miss one pass a complete tree; see `resolveLinkTarget`'s `reach`. */
 // Exported for tests.
 export function findHeadingBySlug(state: EditorState, tree: Tree, slug: string): number | null {
   if (slug === "") {

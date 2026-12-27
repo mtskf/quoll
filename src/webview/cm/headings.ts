@@ -20,8 +20,9 @@
 // decorations/types.ts).
 
 import type { syntaxTree } from "@codemirror/language";
-import type { EditorState } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
 import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
+import { gfmParser } from "../../markdown/gfm-parser.js";
 import { decodeNumericEntity } from "../../markdown/numeric-entity.js";
 import { leadingFrontmatterEnd } from "./frontmatter/detect.js";
 import { linkDestination } from "./link-destination.js";
@@ -167,31 +168,60 @@ const SLUG_EXCLUDED_NODES = new Set([
   "ProcessingInstruction",
 ]);
 
-/** A `[label]` as CommonMark matches it: whitespace runs collapsed, case folded
- *  (lower then upper, so that `ß` and `SS` meet). */
-function normalizeLabel(raw: string): string {
-  return raw.slice(1, -1).trim().replace(/\s+/g, " ").toLowerCase().toUpperCase();
+/** The text between the brackets of a `LinkLabel`, on one line. A label continued
+ *  inside a blockquote has the next line's `QuoteMark` within its span. */
+function labelText(state: EditorState, label: SyntaxNode): string {
+  let text = "";
+  let cursor = label.from + 1;
+  for (const mark of label.getChildren("QuoteMark")) {
+    text += `${state.doc.sliceString(cursor, mark.from)} `;
+    cursor = mark.to;
+  }
+  return (text + state.doc.sliceString(cursor, label.to - 1)).trim().replace(/\s+/g, " ");
 }
 
-/** The normalised labels of the link reference definitions in `tree`, for
- *  headingSlugSource. Leading frontmatter is skipped, as in collectHeadings.
- *  Definitions are blocks, so inline content is not walked. Total: `sliceString`
- *  clamps a stale tree's span. */
-export function definedReferenceLabels(state: EditorState, tree: Tree): Set<string> {
+/** Case folding as CommonMark matches labels. Lower then upper makes `ß` and `SS`
+ *  meet; dotless `ı` is left alone, because its upper case is that of `i`. */
+function foldLabel(text: string): string {
+  return text.replace(/[^ı]+/g, (run) => run.toLowerCase().toUpperCase());
+}
+
+/** The link reference definitions that a tree shows. */
+export type ReferenceLabels = {
+  readonly defined: ReadonlySet<string>;
+  /** False when the tree stops short of the document's end, so that a label not in
+   *  `defined` may still be defined further down. */
+  readonly complete: boolean;
+};
+
+/** Read them once per tree, for headingSlugSource. Leading frontmatter is skipped, as
+ *  in collectHeadings. Definitions are blocks, so inline content is not walked.
+ *  Total: `sliceString` clamps a stale tree's span. */
+export function referenceLabels(state: EditorState, tree: Tree): ReferenceLabels {
   const bodyStart = leadingFrontmatterEnd(state);
-  const labels = new Set<string>();
+  const defined = new Set<string>();
   tree.iterate({
     enter: (node) => {
       if (node.name === "LinkReference" && node.from >= bodyStart) {
         const label = node.node.getChild("LinkLabel");
         if (label) {
-          labels.add(normalizeLabel(state.doc.sliceString(label.from, label.to)));
+          defined.add(foldLabel(labelText(state, label)));
         }
       }
       return node.type.isTop || node.type.is("BlockContext");
     },
   });
-  return labels;
+  return { defined, complete: tree.length >= state.doc.length };
+}
+
+/** The slug source of an undefined reference's label. Lezer stores a label as one
+ *  opaque node, but GitHub renders this one as ordinary text, so it is read as a
+ *  heading of its own. A label holds no brackets, so this does not nest. */
+function undefinedLabelSource(text: string, labels: ReferenceLabels): string {
+  const opener = "# ";
+  const state = EditorState.create({ doc: opener + text });
+  const tree = gfmParser.parse(state.doc.toString());
+  return headingSlugSource(state, tree, opener.length, state.doc.length, labels) ?? "";
 }
 
 /** The heading at `[from, to)` with its inline MARKUP ranges removed and the
@@ -205,11 +235,14 @@ export function definedReferenceLabels(state: EditorState, tree: Tree): Set<stri
  *  outline shows the source text.
  *
  *  "Markup" means SLUG_EXCLUDED_NODES plus two gates below: a link's destination,
- *  and the label of a reference whose definition is in `definedLabels`
- *  (definedReferenceLabels). GitHub renders an UNDEFINED reference literally, so
- *  its label is content. Read that set's contract before adding to it. It is GitHub parity, not "what Quoll
- *  conceals"; the two diverge on raw HTML and on numeric references Quoll leaves
- *  visible as source.
+ *  and the label of a reference that `labels` (referenceLabels) has a definition
+ *  for. GitHub renders an UNDEFINED reference literally, so its label is content.
+ *  Read SLUG_EXCLUDED_NODES's contract before adding to it. It is GitHub parity,
+ *  not "what Quoll conceals"; the two diverge on raw HTML and on numeric references
+ *  Quoll leaves visible as source.
+ *
+ *  Returns null when a label is undefined in an incomplete tree: its definition may
+ *  be further down, so the slug is not known yet.
  *
  *  Returns the stitched text unslugged and untrimmed — the caller pipes it
  *  through slugifyHeadingText, which trims and collapses the whitespace the
@@ -225,8 +258,8 @@ export function headingSlugSource(
   tree: Tree,
   from: number,
   to: number,
-  definedLabels: ReadonlySet<string>
-): string {
+  labels: ReferenceLabels
+): string | null {
   if (from < 0 || to > state.doc.length || from > to) {
     return "";
   }
@@ -234,6 +267,7 @@ export function headingSlugSource(
   let cursor = from;
   // Collected on entering each link, so that every URL is a lookup, not a scan.
   const destinations = new Set<number>();
+  let undecided = false;
   tree.iterate({
     from,
     to,
@@ -260,10 +294,18 @@ export function headingSlugSource(
         }
         return;
       }
-      const isDefinedLabel =
-        node.name === "LinkLabel" &&
-        definedLabels.has(normalizeLabel(state.doc.sliceString(node.from, node.to)));
-      if (!isDefinedLabel && !SLUG_EXCLUDED_NODES.has(node.name)) {
+      if (node.name === "LinkLabel") {
+        const label = labelText(state, node.node);
+        text += state.doc.sliceString(cursor, node.from);
+        cursor = node.to;
+        // `[a][]` has an empty label: `a` names the definition and is the text.
+        if (label !== "" && !labels.defined.has(foldLabel(label))) {
+          undecided ||= !labels.complete;
+          text += undefinedLabelSource(label, labels);
+        }
+        return;
+      }
+      if (!SLUG_EXCLUDED_NODES.has(node.name)) {
         return;
       }
       // `URL` is markup ONLY as a link/image destination. GFM autolinks inside
@@ -285,7 +327,7 @@ export function headingSlugSource(
   if (cursor < to) {
     text += state.doc.sliceString(cursor, to);
   }
-  return text;
+  return undecided ? null : text;
 }
 
 /** GitHub-STYLE anchor slug for a heading's text: lowercase, drop everything
@@ -295,9 +337,9 @@ export function headingSlugSource(
  *  than to the empty string, which is what GitHub does.
  *
  *  "STYLE", not "compatible", and the distinction is load-bearing. This is not
- *  a github-slugger port: no transliteration, and `A & B` is `a-b` where GitHub
- *  keeps a hyphen per space (`a--b`). It also makes no claim about WHAT
- *  it is handed — it slugs whatever string arrives. Feeding it raw source would
+ *  a github-slugger port: no transliteration, `A & B` is `a-b` where GitHub keeps
+ *  a hyphen per space (`a--b`), and a tab or no-break space becomes a hyphen where
+ *  GitHub drops it. It also makes no claim about WHAT it is handed — it slugs whatever string arrives. Feeding it raw source would
  *  leak a link's destination (`A [link](b)` → `a-linkb` where GitHub says
  *  `a-link`); that is why the fragment-link resolver feeds it headingSlugSource
  *  (markup nodes removed) and not headingDisplayText.

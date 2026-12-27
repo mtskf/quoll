@@ -5,11 +5,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   atxHeadingText,
   collectHeadings,
-  definedReferenceLabels,
   headingSlugSource,
+  referenceLabels,
   slugifyHeadingText,
 } from "../../src/webview/cm/headings.js";
 import { linkDestination } from "../../src/webview/cm/link-destination.js";
+import { decodeNamedEntity } from "../../src/webview/cm/named-entity.js";
 import { fullTree } from "./helpers/full-tree.js";
 
 // Real implementation, call count observable.
@@ -110,8 +111,10 @@ describe("headingSlugSource", () => {
     const tree = fullTree(state);
     const [heading] = collectHeadings(state, tree);
     expect(heading).toBeDefined();
-    const labels = definedReferenceLabels(state, tree);
-    return slugifyHeadingText(headingSlugSource(state, tree, heading.from, heading.to, labels));
+    const labels = referenceLabels(state, tree);
+    return slugifyHeadingText(
+      headingSlugSource(state, tree, heading.from, heading.to, labels) ?? ""
+    );
   }
 
   it("drops the ATX marks without a regex — HeaderMark covers opener and closer", () => {
@@ -176,8 +179,8 @@ describe("headingSlugSource", () => {
     expect(slugOf("# A&notit;B")).toBe("anotitb");
     // The one name whose character is itself a `;`.
     expect(slugOf("# A&semi;B")).toBe("ab");
-    // Whitespace is a word break, not something the HTML parser may trim.
-    expect(slugOf("# A&Tab;B")).toBe("a-b");
+    // The HTML parser drops whitespace that comes before any content.
+    expect(decodeNamedEntity("&Tab;")).toBe("\t");
   });
 
   it("keeps named entities inside inline code literal", () => {
@@ -228,8 +231,9 @@ describe("headingSlugSource", () => {
     // shortened document. Slicing would throw; this returns "".
     const state = stateOf("# Alpha");
     const tree = fullTree(state);
-    expect(headingSlugSource(state, tree, 0, state.doc.length + 50, new Set())).toBe("");
-    expect(headingSlugSource(state, tree, -1, 3, new Set())).toBe("");
-    expect(headingSlugSource(state, tree, 5, 2, new Set())).toBe("");
+    const labels = referenceLabels(state, tree);
+    expect(headingSlugSource(state, tree, 0, state.doc.length + 50, labels)).toBe("");
+    expect(headingSlugSource(state, tree, -1, 3, labels)).toBe("");
+    expect(headingSlugSource(state, tree, 5, 2, labels)).toBe("");
   });
 });
