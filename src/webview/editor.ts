@@ -812,11 +812,11 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // quollFoldKeymap). Fold ranges come from two places: heading sections via
         // Quoll's own re-implementation of lang-markdown's headerIndent
         // foldService (in cm/markdown.ts — re-implemented to avoid the markdown()
-        // wrapper's HTML language stack), and list items + GFM tables via
+        // wrapper's HTML language stack), and list items and other blocks via
         // lang-markdown's foldNodeProp on markdownLanguage.parser, MINUS the
-        // Blockquote/Paragraph/code-block subtraction (nonFoldableBlocks, also in
-        // cm/markdown.ts) so those show no chevron — both dormant until codeFolding
-        // mounts.
+        // Blockquote/Paragraph/code-block/Table subtraction (nonFoldableBlocks,
+        // also in cm/markdown.ts) so those show no chevron — both dormant until
+        // codeFolding mounts.
         // Auto-unfold on caret/edit is
         // native (foldState clears folds under the selection head). View-layer
         // only — folds are foldState decorations, byte-identical round-trip.
