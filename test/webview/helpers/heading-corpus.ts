@@ -115,6 +115,36 @@ export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
     slug: "see-amy-ref",
     lintInput: "See [a][my ref]",
   },
+  {
+    name: "whitespace-only label is text",
+    doc: "# See [a][ ]b",
+    display: "See [a][ ]b",
+    slug: "see-a-b",
+    lintInput: "See [a][ ]b",
+  },
+  {
+    name: "collapsed reference",
+    doc: "# See [a][]b\n\n[a]: https://example.com",
+    display: "See [a][]b",
+    slug: "see-ab",
+    lintInput: "See [a][]b",
+  },
+  // The CommonMark spec rejects a destination that leaves a `(` open; GitHub, like
+  // Lezer, accepts it.
+  {
+    name: "defined reference, unclosed parenthesis in the destination",
+    doc: "# See [a][ref]\n\n[ref]: broken(",
+    display: "See [a][ref]",
+    slug: "see-a",
+    lintInput: "See [a][ref]",
+  },
+  {
+    name: "defined reference, balanced and escaped parentheses in the destination",
+    doc: "# See [a][one] [b][two] [c][three]\n\n[one]: x(y)\n[two]: x\\(\n[three]: <x(>",
+    display: "See [a][one] [b][two] [c][three]",
+    slug: "see-a-b-c",
+    lintInput: "See [a][one] [b][two] [c][three]",
+  },
   // The label is the visible text here.
   {
     name: "shortcut reference",

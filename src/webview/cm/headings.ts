@@ -253,10 +253,14 @@ function undefinedLabelSource(text: string, labels: ReferenceLabels): string {
  *  removed marks leave behind.
  *
  *  TOTAL BY CONTRACT — reachable from a decoration provider via link-resolve.ts.
- *  `sliceString` is the only throwing primitive here, so a span that is not
- *  fully inside `state.doc` (a stale tree over a shortened document — the same
- *  hazard link-resolve.ts's index guard exists for) returns "" rather than
- *  slicing. `tree.iterate` over an out-of-document range does not throw. */
+ *  `sliceString` is the only primitive here that a bad span can make throw, so a
+ *  span that is not fully inside `state.doc` (a stale tree over a shortened
+ *  document — the same hazard link-resolve.ts's index guard exists for) returns ""
+ *  rather than slicing. `tree.iterate` over an out-of-document range does not
+ *  throw. Nor do the two parses of heading text: decodeNamedEntity's DOMParser
+ *  (an HTML parse has no error result, and the webview always has the global; a
+ *  test needs a DOM environment) and undefinedLabelSource's Lezer parse, which
+ *  accepts any string. */
 export function headingSlugSource(
   state: EditorState,
   tree: Tree,
@@ -303,8 +307,10 @@ export function headingSlugSource(
         const key = foldLabel(label);
         text += state.doc.sliceString(cursor, node.from);
         cursor = node.to;
-        // `[a][]` has an empty label: `a` names the definition and is the text.
-        if (key !== "" && !labels.defined.has(key)) {
+        if (key === "") {
+          // `[]` or `[ ]` names no definition; only its whitespace can matter.
+          text += label;
+        } else if (!labels.defined.has(key)) {
           undecided ||= !labels.complete;
           text += undefinedLabelSource(label, labels);
         }

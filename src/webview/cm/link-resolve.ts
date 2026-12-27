@@ -26,7 +26,9 @@
 // because `Text.sliceString` clamps rather than throwing — but that is an
 // accident of the empty-slug branch, not a contract. The guard is what this
 // paragraph's claim actually rests on.) Everything else here is tree walk +
-// string + Map work.
+// string + Map work, plus the two small parses of heading text that
+// headingSlugSource documents (a named entity through DOMParser, and an undefined
+// reference label through Lezer). Building the index therefore needs a DOM.
 //
 // NO-URL POLICY: `slug` is href-derived. Look it up, never log it.
 
