@@ -17,6 +17,12 @@ export async function runPastePlainCommand(
 ) {
   const target = getActivePanelPost();
   if (target === null) {
+    showSafely(
+      window.showInformationMessage(
+        "Quoll: open a Markdown file in the Quoll editor to paste as plain text."
+      ),
+      "showInformationMessage"
+    );
     return;
   }
   let text: string;

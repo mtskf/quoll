@@ -91,7 +91,8 @@ describe("runPastePlainCommand", () => {
     expect(postB).not.toHaveBeenCalled();
   });
 
-  it("posts nothing when the active panel is cleared during the read", async () => {
+  it("silently posts nothing when the active panel is cleared during the read", async () => {
+    const info = vi.spyOn(window, "showInformationMessage");
     const post = vi.fn();
     setActivePanelPost(post);
     const read = deferredRead();
@@ -102,6 +103,7 @@ describe("runPastePlainCommand", () => {
     await pending;
 
     expect(post).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
   });
 
   it("posts nothing for empty clipboard text", async () => {
@@ -116,11 +118,14 @@ describe("runPastePlainCommand", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("does not read the clipboard when no panel is active", async () => {
+  it("explains itself without reading the clipboard when no panel is active", async () => {
+    const info = vi.spyOn(window, "showInformationMessage");
     const readText = vi.fn(() => Promise.resolve("never"));
 
     await runPastePlainCommand(readText);
 
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(String(info.mock.calls[0]?.[0])).toMatch(/to paste as plain text/);
     expect(readText).not.toHaveBeenCalled();
   });
 
