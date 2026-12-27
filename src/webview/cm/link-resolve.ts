@@ -65,7 +65,9 @@ type SlugIndex = {
  *  stale offsets across an equal-length edit — `# Alpha` → `# Gamma`. */
 const SLUG_INDEX_CACHE = new WeakMap<Tree, SlugIndex>();
 
-/** Build the slug → line-start map in document order.
+/** Build the slug → line-start map in document order. Every heading kind counts,
+ *  a nascent Setext heading included: the contract is GitHub parity, and GitHub
+ *  gives it an anchor.
  *
  *  Duplicate heading text follows github-slugger: the first occurrence takes the
  *  bare slug, and a later one steps through `-1`, `-2`, … until it finds a slug
@@ -78,7 +80,7 @@ const SLUG_INDEX_CACHE = new WeakMap<Tree, SlugIndex>();
  *  classifyLinkTarget never emits an empty slug. */
 function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
   const bySlug = new Map<string, number>();
-  for (const { from, to } of collectHeadings(tree)) {
+  for (const { from, to } of collectHeadings(state, tree)) {
     // TOTALITY GUARD (see the header): `tree` is an independent argument, so it
     // may be stale relative to a SHORTENED `state.doc`, and `doc.lineAt(from)`
     // below throws RangeError for a position past the end — inside a
@@ -93,7 +95,7 @@ function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
       continue;
     }
     // Node span, NOT line.text: a heading nested in a blockquote / list item
-    // has its container marks ("> ", "- ") OUTSIDE [from, to).
+    // has its first line's container marks ("> ", "- ") OUTSIDE [from, to).
     //
     // Slug source, not raw source: headingSlugSource drops the inline markup
     // nodes so `# A [link](b)` is addressable as `#a-link` — the anchor GitHub

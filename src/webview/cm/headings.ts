@@ -1,45 +1,72 @@
-// Single ATX-heading collector shared by the outline builder and the
-// fragment-link resolver. The heading-increment / duplicate-heading-text lint
-// rules need a pausable walk (lint/heading-scan.ts) and share the per-node match,
-// `headingAt`. Consumers add their own per-heading work (text slice, ancestor-depth
-// stack) on top of the returned {level, from, to} list. The Tree type is derived
-// from syntaxTree's return type per repo convention (avoids widening the
-// @lezer/common direct-dep import surface — see decorations/types.ts).
+// The heading model: what counts as a heading, and the text each consumer reads
+// from one. `headingAt` is the only place that reads heading node names. Every
+// heading carries its `kind`, and each consumer states which kinds it takes, so
+// that adding a kind for one never widens another by accident:
 //
-// Also owns the heading-TEXT primitives: headingText (strip the ATX syntax from
-// a raw slice — the outline's reader), headingSlugSource (the heading's text with
-// markup nodes removed and numeric Entity nodes decoded, as GitHub slugs it — the
-// fragment-link resolver's reader) and slugifyHeadingText (GitHub-style anchor
-// slug, applied to either). All three are total; only headingSlugSource needs the
-// tree and the document.
+//   - fragment links (link-resolve.ts): every kind, because GitHub gives each an
+//     anchor.
+//   - outline, section folds, rhythm padding: every kind except "setext-nascent".
+//   - heading-increment / duplicate-heading-text (lint/heading-scan.ts) and the
+//     `#` reveal: "atx".
+//
+// The text differs per consumer too: headingDisplayText (the source text without
+// the heading syntax) for the outline, headingSlugSource + slugifyHeadingText for
+// anchors, and atxHeadingText plus the rule's own whitespace collapsing for lint.
+// The intended differences are pinned row by row in
+// test/webview/helpers/heading-corpus.ts.
+//
+// The Tree type is derived from syntaxTree's return type per repo convention
+// (avoids widening the @lezer/common direct-dep import surface; see
+// decorations/types.ts).
 
 import type { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
+import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 import { decodeNumericEntity } from "../../markdown/numeric-entity.js";
+import { leadingFrontmatterEnd } from "./frontmatter/detect.js";
 
 type Tree = ReturnType<typeof syntaxTree>;
 
-/** Matches Lezer `ATXHeading1`..`ATXHeading6`, capturing the level digit.
- *  Module-private: consumers import `collectHeadings` or `headingAt`. */
-const ATX_HEADING = /^ATXHeading([1-6])$/;
+/** Lezer's heading node names, capturing the syntax and the level digit. */
+const HEADING_NODE = /^(ATX|Setext)Heading([1-6])$/;
 
-type Heading = { level: number; from: number; to: number };
+/** "setext-nascent" is a Setext heading whose underline is a SINGLE `-`/`=`: the
+ *  shape a user types en route to a bullet list, NOT an intentional multi-char
+ *  `---`/`===` heading. Quoll shows it as a paragraph; see
+ *  decorations/setext-nascent-reveal.ts for the full rationale. */
+type HeadingKind = "atx" | "setext" | "setext-nascent";
 
-/** The heading `node` is, or null when it is not an ATX heading. */
-export function headingAt(node: { name: string; from: number; to: number }): Heading | null {
-  const m = ATX_HEADING.exec(node.name);
-  return m ? { level: Number(m[1]), from: node.from, to: node.to } : null;
+export type Heading = { kind: HeadingKind; level: number; from: number; to: number };
+
+/** The heading `node` is, or null when it is not a heading. */
+export function headingAt(node: SyntaxNodeRef): Heading | null {
+  const m = HEADING_NODE.exec(node.name);
+  if (!m) {
+    return null;
+  }
+  const kind = m[1] === "ATX" ? "atx" : setextKind(node.node);
+  return { kind, level: Number(m[2]), from: node.from, to: node.to };
 }
 
-/** Walk `tree` for ATX headings in document order, returning each heading's
- *  level (1..6) and node span `[from, to)`. Descends into every block so
- *  headings nested in blockquotes / list items are included. */
-export function collectHeadings(tree: Tree): Heading[] {
+/** The underline is a Setext heading's last child and its only HeaderMark. The
+ *  mark excludes trailing whitespace, so a mid-typing `Foo\n- ` is still nascent. */
+function setextKind(node: SyntaxNode): HeadingKind {
+  const mark = node.lastChild;
+  return mark?.name === "HeaderMark" && mark.to - mark.from === 1 ? "setext-nascent" : "setext";
+}
+
+/** Walk `tree` for the headings of `state`'s document, in document order.
+ *  Descends into every block so headings nested in blockquotes / list items are
+ *  included. Leading frontmatter is skipped: Lezer does not know it, so its last
+ *  key and closing fence (`title: x` / `---`) parse as a Setext heading, and a
+ *  `# comment` line as an ATX one. */
+export function collectHeadings(state: EditorState, tree: Tree): Heading[] {
+  const bodyStart = leadingFrontmatterEnd(state);
   const headings: Heading[] = [];
   tree.iterate({
     enter: (node) => {
       const heading = headingAt(node);
-      if (heading) {
+      if (heading && heading.from >= bodyStart) {
         headings.push(heading);
       }
     },
@@ -47,36 +74,47 @@ export function collectHeadings(tree: Tree): Heading[] {
   return headings;
 }
 
-/** Strip the ATX opener (`#`..`######` and following spaces/tabs) and an
- *  optional closing `#` run from a heading's node-span text, then trim.
- *  Sole consumer: outline/build-outline.ts, which wants the heading's SOURCE
- *  text — an outline row shows the Markdown the user typed. The fragment-link
- *  resolver deliberately does NOT share it; it reads the markup-stripped,
- *  numeric-reference-decoded text via headingSlugSource below (see that function
- *  for why the two must differ).
- *  It still lives here rather than in build-outline.ts because it is the
- *  string half of this module's heading vocabulary.
+/** The text of an ATX heading's node span: the closing `#` run and the opener
+ *  removed, then trimmed. Inline markup and internal whitespace stay as typed.
  *
- *  Moved VERBATIM from build-outline.ts, order included: opener first, then the
- *  closing run. lint/rules/duplicate-heading-text.ts keeps its own copy with the
- *  opposite order (and whitespace collapsing, and no `^[ \t]*` indent tolerance)
- *  for a documented CommonMark reason. TWO of those differences are behavioural,
- *  not merely textual: a `# #`-shaped empty heading yields "#" here and "" there,
- *  and an internal whitespace run survives here (`# A  B` → "A  B") while that
- *  copy collapses it to one space. Both are inert as things stand only because
- *  the copies have DISJOINT consumers — an outline row shows the source as typed,
- *  and the lint rule compares its own outputs to each other — so "inert" is a
- *  property of the call sites, not of the strings. The `^[ \t]*` difference never
- *  fires at all: a Lezer ATXHeading span starts at the `#` (measured: `   # X`
- *  spans from offset 3), so the slice carries no leading indentation. Unifying
- *  the copies is a separate change; do not "fix" the order in passing.
- *
- *  Pure string work: total by contract (see slugifyHeadingText). */
-export function headingText(raw: string): string {
+ *  Closing run first: in an empty heading like `# #` the single space is what makes
+ *  the trailing hash a closing sequence, so stripping the opener first would
+ *  consume it and leave a stray `#`. CommonMark needs whitespace before a closing
+ *  run, so "C#" keeps its hash. Total. */
+export function atxHeadingText(raw: string): string {
   return raw
-    .replace(/^[ \t]*#{1,6}(?:[ \t]+|$)/, "")
     .replace(/[ \t]+#+[ \t]*$/, "")
+    .replace(/^#{1,6}(?:[ \t]+|$)/, "")
     .trim();
+}
+
+/** The heading's SOURCE text on one line, as an outline row shows it: without the
+ *  heading syntax, but with inline markup as typed.
+ *
+ *  A Setext heading needs the tree: its underline is a `HeaderMark`, and inside a
+ *  blockquote each continuation line carries a `QuoteMark` within the heading's
+ *  span. Its lines are joined with a single space. */
+export function headingDisplayText(state: EditorState, tree: Tree, heading: Heading): string {
+  const { kind, from, to } = heading;
+  if (kind === "atx") {
+    return atxHeadingText(state.doc.sliceString(from, to));
+  }
+  let text = "";
+  let cursor = from;
+  tree.iterate({
+    from,
+    to,
+    enter: (node) => {
+      // `>= cursor`: iterate also visits a node that only touches `from`, such as
+      // the QuoteMark of `>Alpha`.
+      if ((node.name === "HeaderMark" || node.name === "QuoteMark") && node.from >= cursor) {
+        text += state.doc.sliceString(cursor, node.from);
+        cursor = node.to;
+      }
+    },
+  });
+  text += state.doc.sliceString(cursor, to);
+  return text.replace(/[ \t]*\n[ \t]*/g, " ").trim();
 }
 
 /** Inline nodes dropped before slugging. The contract is GITHUB PARITY — the
@@ -95,13 +133,14 @@ export function headingText(raw: string): string {
  *  whose references Quoll leaves visible as source. Inline code stays literal.
  *
  *  Membership measured against the real Lezer GFM tree: `HeaderMark` covers the
- *  opener AND the closing `#` run (which is why headingSlugSource needs no ATX
- *  regex), `LinkMark` covers `[`, `]`, `(`, `)` and an image's `![`, `LinkTitle`
- *  is the `"tooltip"` tail of `[x](u "tooltip")`, and `Comment` /
+ *  opener, the closing `#` run and a Setext underline (which is why
+ *  headingSlugSource needs no heading regex), `LinkMark` covers `[`, `]`, `(`,
+ *  `)` and an image's `![`, `LinkTitle` is the `"tooltip"` tail of `[x](u "tooltip")`, and `Comment` /
  *  `ProcessingInstruction` are the raw-HTML forms (`<!-- … -->`, `<? … ?>`)
  *  GitHub omits from an anchor. Content-bearing wrappers (`Link`, `Image`, `StrongEmphasis`,
  *  `InlineCode`, `Autolink`, …) are absent on purpose: excluding a wrapper would
- *  delete the text it wraps.
+ *  delete the text it wraps. `QuoteMark` (the `>` of a quoted Setext heading's
+ *  continuation line) is absent because slugifyHeadingText drops it as punctuation.
  *
  *  `URL` is conditional and must NEVER be dropped by name alone — see the
  *  destination gate in headingSlugSource.
@@ -135,8 +174,8 @@ const URL_DESTINATION_PARENTS = new Set(["Link", "Image"]);
  *  resolver slugs, so `# A [link](b)` is addressable as `#a-link` (GitHub's
  *  answer, and also what a reader of a Quoll document sees once the syntax is
  *  hidden) instead of `#a-linkb`.
- *  headingText cannot do this job: markup removal is a TREE question, and the
- *  outline wants the source text anyway.
+ *  headingDisplayText cannot do this job: it keeps the inline markup, because the
+ *  outline shows the source text.
  *
  *  "Markup" means SLUG_EXCLUDED_NODES plus the parent gate below — read that
  *  set's contract before adding to it. It is GitHub parity, not "what Quoll
@@ -236,7 +275,7 @@ export function headingSlugSource(
  *  it is handed — it slugs whatever string arrives. Feeding it raw source would
  *  leak a link's destination (`A [link](b)` → `a-linkb` where GitHub says
  *  `a-link`); that is why the fragment-link resolver feeds it headingSlugSource
- *  (markup nodes removed) and not headingText.
+ *  (markup nodes removed) and not headingDisplayText.
  *
  *  The duplicate-heading counter is NOT here: it is positional, so it belongs
  *  to the index in link-resolve.ts, not to a per-string function.

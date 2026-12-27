@@ -2,9 +2,9 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import {
+  atxHeadingText,
   collectHeadings,
   headingSlugSource,
-  headingText,
   slugifyHeadingText,
 } from "../../src/webview/cm/headings.js";
 import { fullTree } from "./helpers/full-tree.js";
@@ -13,39 +13,33 @@ function stateOf(doc: string) {
   return EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
 }
 
-function treeOf(doc: string) {
-  return fullTree(stateOf(doc));
+function headingsOf(doc: string) {
+  const state = stateOf(doc);
+  return collectHeadings(state, fullTree(state));
 }
 
 describe("collectHeadings", () => {
   it("collects ATX headings in document order with level/from/to", () => {
-    const hs = collectHeadings(treeOf("# a\n\n### c\n\ntext\n"));
+    const hs = headingsOf("# a\n\n### c\n\ntext\n");
     expect(hs.map((h) => h.level)).toEqual([1, 3]);
     expect(hs[0].from).toBe(0);
     expect(hs.every((h) => h.to > h.from)).toBe(true);
   });
   it("ignores non-heading nodes (fenced code, plain text)", () => {
-    expect(
-      collectHeadings(treeOf("```\n# not a heading\n```\n\n## real\n")).map((h) => h.level)
-    ).toEqual([2]);
+    expect(headingsOf("```\n# not a heading\n```\n\n## real\n").map((h) => h.level)).toEqual([2]);
   });
 });
 
-describe("headingText", () => {
+describe("atxHeadingText", () => {
   it("strips the ATX opener and an optional closing run", () => {
-    expect(headingText("## Getting started")).toBe("Getting started");
-    expect(headingText("###   Spaced   ")).toBe("Spaced");
-    expect(headingText("## Closed ##")).toBe("Closed");
-    expect(headingText("#")).toBe("");
+    expect(atxHeadingText("## Getting started")).toBe("Getting started");
+    expect(atxHeadingText("###   Spaced   ")).toBe("Spaced");
+    expect(atxHeadingText("## Closed ##")).toBe("Closed");
+    expect(atxHeadingText("#")).toBe("");
   });
 
-  it("leaves `# #` as a stray hash — which slugs to nothing downstream", () => {
-    // Pins the KNOWN divergence from lint/rules/duplicate-heading-text.ts's
-    // copy, which strips the closing run FIRST and yields "". Both reach the
-    // same place for our purposes (second assertion), so the outline's
-    // long-standing behaviour is moved here unchanged rather than "fixed".
-    expect(headingText("# #")).toBe("#");
-    expect(slugifyHeadingText(headingText("# #"))).toBe("");
+  it("reads `# #` as empty: the second hash is a closing run", () => {
+    expect(atxHeadingText("# #")).toBe("");
   });
 });
 
@@ -82,7 +76,7 @@ describe("slugifyHeadingText", () => {
     // NOT a divergence pin any more: it is the statement that this function
     // makes no claim about its INPUT. Handed raw source it leaks the
     // destination, which is exactly why the fragment-link resolver feeds it
-    // headingSlugSource (below) rather than headingText.
+    // headingSlugSource (below) rather than headingDisplayText.
     expect(slugifyHeadingText("A [link](b)")).toBe("a-linkb");
   });
 
@@ -108,7 +102,7 @@ describe("headingSlugSource", () => {
   function slugOf(doc: string): string {
     const state = stateOf(doc);
     const tree = fullTree(state);
-    const [heading] = collectHeadings(tree);
+    const [heading] = collectHeadings(state, tree);
     expect(heading).toBeDefined();
     return slugifyHeadingText(headingSlugSource(state, tree, heading.from, heading.to));
   }

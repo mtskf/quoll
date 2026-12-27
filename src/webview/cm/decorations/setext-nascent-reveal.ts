@@ -18,10 +18,10 @@
 // heading the instant the caret moves away — which is more jarring than the bug.
 //
 // This provider owns the FONT half of the demotion; the SPACING/gutter/chevron
-// half is now shared. `isNascentLoneSetextHeading` (markdown.ts) is the single
-// predicate this file's gate expresses; heading-rhythm.ts (rhythm padding + fold-
+// half is now shared. The "setext-nascent" kind in headings.ts is the single
+// definition this file gates on; heading-rhythm.ts (rhythm padding + fold-
 // gutter row) and markdown.ts's heading foldService (fold chevron) consult the
-// SAME predicate, so a nascent setext loses every heading affordance in lock-step
+// SAME kind, so a nascent setext loses every heading affordance in lock-step
 // — not just its font. (Resolves the PR #119 follow-up.)
 //
 // Inline emphasis inside the paragraph (`Foo **bar** [x](u)` then `-`) is
@@ -48,7 +48,7 @@
 import { RangeSetBuilder } from "@codemirror/state";
 import { Decoration, type DecorationSet } from "@codemirror/view";
 
-import { isNascentLoneSetextHeading } from "../markdown.js";
+import { headingAt } from "../headings.js";
 import type { DecorationProvider } from "./types.js";
 
 /** CSS class applied to a de-styled nascent-setext heading node. The
@@ -69,9 +69,9 @@ export const setextNascentReveal: DecorationProvider = {
         enter: (node) => {
           // A lone-`-`/`=` setext underline (SINGLE marker; `--`/`---`/`===` are
           // multi-char, and a mid-typing `Foo\n- ` still reads as lone since the
-          // trailing space is not part of the mark) — the shared predicate all
-          // three heading affordances gate on (markdown.ts).
-          if (!isNascentLoneSetextHeading(node.node)) {
+          // trailing space is not part of the mark) — the shared kind all
+          // heading affordances gate on (headings.ts).
+          if (headingAt(node)?.kind !== "setext-nascent") {
             return;
           }
           // Viewport-edge guard (parity with heading-reveal): tree.iterate

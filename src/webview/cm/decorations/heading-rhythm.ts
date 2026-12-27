@@ -36,7 +36,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
-import { isNascentLoneSetextHeading } from "../markdown.js";
+import { headingAt } from "../headings.js";
 import { buildSortedRangeSet } from "../sorted-range-set.js";
 import { toCtx } from "./build-context.js";
 import { quollSyntaxExclusionZones } from "./orchestrator.js";
@@ -52,20 +52,13 @@ import type { BuildContext } from "./types.js";
 type Tree = BuildContext["tree"];
 type NodeRef = Parameters<NonNullable<Parameters<Tree["iterate"]>[0]["enter"]>>[0];
 
-/** ATX (`# …`) and Setext (`…\n===`) headings, levels 1-6. Same shape as
- *  fold/index.ts's HEADING_NODE but widened to `[1-6]` — rhythm covers every
- *  level, not just the H1-3 that inflate the gutter row. quollHighlightSpec
- *  styles Setext headings too (via the heading1/2 tags), and Setext only reaches
- *  level 2, so the `[3-6]` alternatives are ATX-only in practice. */
-const HEADING_NODE = /^(?:ATXHeading|SetextHeading)([1-6])$/;
-
 /** The shared eligibility predicate: returns the heading's level (1-6) for a
  *  rhythm-eligible heading, else `null`. Used by BOTH the content ViewPlugin
  *  (below) and the fold-gutter StateField (cm/fold/index.ts) so the two halves
  *  cannot drift. Applies the locked design decisions in order:
- *   1. Level match — non-headings (and a malformed level) drop out.
+ *   1. Level match — non-headings drop out.
  *   1b. Nascent lone setext — a lone-`-`/`=` underline reads as a bullet list in
- *      progress, not a heading (isNascentLoneSetextHeading, markdown.ts). Its
+ *      progress, not a heading ("setext-nascent" in headings.ts). Its
  *      FONT is already demoted (setext-nascent-reveal.ts); suppress rhythm padding
  *      + the fold-gutter row in lock-step so the paragraph keeps no heading
  *      spacing affordance. Multi-char `---`/`===` stay real headings.
@@ -99,14 +92,10 @@ export function headingRhythmLevel(
   node: NodeRef,
   zones: readonly { from: number; to: number }[]
 ): number | null {
-  const m = HEADING_NODE.exec(node.name);
-  if (!m) {
-    return null;
+  const heading = headingAt(node);
+  if (!heading || heading.kind === "setext-nascent") {
+    return null; // a nascent list gets no rhythm padding / fold-gutter row
   }
-  if (isNascentLoneSetextHeading(node.node)) {
-    return null; // lone-`-`/`=` nascent list — no rhythm padding / fold-gutter row
-  }
-  const level = Number(m[1]); // 1..6 by the regex
   if (node.node.parent?.type !== tree.topNode.type) {
     return null; // top-level only (parent is Document)
   }
@@ -117,7 +106,7 @@ export function headingRhythmLevel(
   if (pointInExclusionZone(line.from, zones)) {
     return null; // frontmatter etc.
   }
-  return level;
+  return heading.level;
 }
 
 /** True when a ViewUpdate must trigger a rhythm rebuild. Extracted + exported so

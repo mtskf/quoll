@@ -1,26 +1,14 @@
-import { collectHeadingSteps } from "../heading-scan.js";
+import { atxHeadingText } from "../../headings.js";
+import { collectAtxHeadingSteps } from "../heading-scan.js";
 import type { Steps } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
-// Reduce an ATX heading line to its comparable text: drop an optional
-// space-preceded closing `#` sequence FIRST, then the opening `#` marker (and its
-// required following space, or end-of-line for an empty heading), then trim and
-// collapse internal whitespace. Closing-before-opening matters for empty headings
-// like `# #` / `## ##`: the single space there is what makes the trailing hashes a
-// CommonMark closing sequence, so it must be stripped before the opener regex
-// consumes it — otherwise the result is a stray `#`/`##` rather than "" (which
-// would mis-flag two empty headings as duplicates). CommonMark only treats a `#`
-// run as a CLOSING sequence when whitespace precedes it, so "C#" (no preceding
-// space) keeps its hash. This is TEXTUAL normalization only — inline markup
-// (emphasis, links, code) is NOT resolved — so it is a heuristic for "the same
-// heading", deliberately kept pure and dependency-free; the message below is
-// hedged to match.
-function headingText(raw: string): string {
-  return raw
-    .replace(/[ \t]+#+[ \t]*$/, "")
-    .replace(/^#{1,6}(?:[ \t]+|$)/, "")
-    .trim()
-    .replace(/[ \t]+/g, " ");
+// The text two headings are compared by: atxHeadingText with whitespace runs
+// collapsed. This is TEXTUAL normalization only — inline markup (emphasis, links,
+// code) is NOT resolved — so it is a heuristic for "the same heading"; the message
+// below is hedged to match.
+function comparableText(raw: string): string {
+  return atxHeadingText(raw).replace(/[ \t]+/g, " ");
 }
 
 // MD024-equivalent: flag a heading whose text repeats an earlier heading's text.
@@ -35,9 +23,9 @@ export const duplicateHeadingText: LintRule = function* (
 ): Steps<LintDiagnostic[]> {
   const seen = new Set<string>();
   const diagnostics: LintDiagnostic[] = [];
-  for (const h of yield* collectHeadingSteps(ctx.tree)) {
+  for (const h of yield* collectAtxHeadingSteps(ctx.tree)) {
     yield;
-    const text = headingText(ctx.text.slice(h.from, h.to));
+    const text = comparableText(ctx.text.slice(h.from, h.to));
     if (text === "") {
       continue; // empty heading: nothing to compare
     }
