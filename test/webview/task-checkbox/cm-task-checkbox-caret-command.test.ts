@@ -5,8 +5,7 @@
 // (Chromium/VS Code skips it), so a caret command is the keyboard toggle. These
 // tests pin that command directly (behaviour) plus the chord constant + keymap
 // registration — the Mod-chord itself is NOT exercised via runScopeHandlers,
-// which is platform-flaky under happy-dom (memory
-// [[quoll-cm-keymap-test-runscopehandlers-platform-flaky]]).
+// which is platform-flaky under happy-dom.
 
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";

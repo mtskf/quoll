@@ -2,7 +2,7 @@
 // editor). vscode.openWith opens the TARGET as a second tab beside the source
 // and never replaces it (E2E-probed 2026-07-10), so the source tab must be
 // closed explicitly. Closing a DIRTY source tab reverts the shared working copy
-// (CustomEditorInput.matches gap — memory quoll-custom-editor-close-reverts-shared-doc)
+// (CustomEditorInput.matches gap)
 // and pops a save dialog, so we SAVE first (user-approved save-then-swap): a
 // clean tab closes with no revert and no dialog. If the doc can't be made clean
 // we DO NOT close (both-open, never data loss).

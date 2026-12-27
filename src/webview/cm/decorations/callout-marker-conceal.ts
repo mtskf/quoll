@@ -47,7 +47,7 @@ type Marker = Zone & { hidesLine: boolean };
  *  [markerFrom, markerTo) + `hidesLine` are `calloutConcealSpan`'s result (a titled
  *  indented row's `markerFrom` sits past the indent); `blockTo` is the block's last
  *  CONTENT line end (`doc.lineAt(node.to - 1).to`,
- *  robust to a Lezer `to` overshoot per [[quoll-lezer-table-to-overshoots-trailing-line]]).
+ *  robust to a Lezer `to` overshoot).
  *  The selection-dependent conceal decision is applied later in `deriveMarkers`. */
 interface CalloutRecord {
   blockFrom: number;

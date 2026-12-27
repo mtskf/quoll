@@ -73,8 +73,8 @@ function mountDoc(doc: string, extra: readonly unknown[] = []): EditorView {
 // CPU starvation a >20ms preemption mid-parse makes CM `takeTree()` TRUNCATE the
 // post-edit tree (treeLen < doc.length). The field then correctly falls back to a full
 // rebuild, but the tree-completeness check reads false and a node the edit was meant to
-// reveal can still be missing — the historical load-sensitive flake (memory
-// [[quoll-fold-bounded-equals-full-tests-flaky-under-load]], docs/LEARNING.md). Settling
+// reveal can still be missing — the historical load-sensitive flake
+// (.claude/docs/learning/test-infrastructure.md, 2026-07-23). Settling
 // is a no-op once the tree completed within budget (the common, unloaded case), so the
 // bounded recompute path stays exercised there while a red strictly means a
 // bounded-vs-full contract breach, not a parse-timing race.
@@ -972,9 +972,9 @@ describe("structural guard under Quoll's production language (quollMarkdownLangu
 describe("quollFoldKeymap — the four fold commands are wired into the keymap", () => {
   it("binds foldCode/unfoldCode/foldAll/unfoldAll to their expected key strings", () => {
     // Pin the wiring CONTRACT via the binding TABLE, not runScopeHandlers: happy-dom's
-    // platform detection makes single-variant Mod- chord tests flaky (memory
-    // quoll-cm-keymap-test-runscopehandlers-platform-flaky). A silent drop of
-    // fold-all/unfold-all — the exact regression the task guards against — turns this red.
+    // platform detection makes single-variant Mod- chord tests flaky.
+    // A silent drop of fold-all/unfold-all — the exact regression the task guards
+    // against — turns this red.
     const byCommand = new Map(quollFoldKeymap.map((b) => [b.run, b]));
     expect(quollFoldKeymap.length).toBe(4);
     expect(byCommand.get(foldCode)?.key).toBe("Ctrl-Shift-[");
@@ -996,8 +996,8 @@ describe("quollFoldKeymap — the four fold commands are wired into the keymap",
     // gap by reference-equality: the exact keymap extension object must appear in the
     // composed fold extension. `keymap.of(...)` returns a single extension value, so
     // flattening the returned array and checking identity is non-vacuous and avoids
-    // synthetic keydown (flaky in happy-dom — memory
-    // quoll-cm-keymap-test-runscopehandlers-platform-flaky). Cast to `unknown[]`
+    // synthetic keydown (flaky in happy-dom).
+    // Cast to `unknown[]`
     // before `.flat(Infinity)`: CM's `Extension` is a self-recursive type, and
     // `FlatArray<Extension, Infinity>` blows tsc's instantiation-depth limit (TS2589);
     // `unknown` terminates the FlatArray recursion while the runtime flatten is identical.

@@ -226,7 +226,8 @@ export type EditorHandle = {
    *  debounced caret-report to the host immediately. Wired by the shell to
    *  visibilitychange:hidden / pagehide / blur so a close cannot silently drop
    *  the last keystrokes OR strand the final caret inside its debounce window.
-   *  Single-flight-safe (delegates to edit-sync's flush → trySend). */
+   *  Delegates to edit-sync's `flush`, which posts even while an Edit is in
+   *  flight and then keeps a copy for the next ack to replay. */
   flushPending(): void;
   /** Switch to the text editor once every edit has settled on the host; a no-op
    *  while a switch is already in flight or the host is lost. Never rejects. */

@@ -11,8 +11,7 @@ import { tableBlockField } from "../../src/webview/cm/table/index.js";
 // ONLY from a StateField — a ViewPlugin throws at runtime. That runtime throw is
 // the sole enforcement today; nothing fails at CI time if one of these fields is
 // rewritten as a ViewPlugin. This test pins the shape so the rule is caught
-// statically. See CLAUDE.md "Block widgets MUST be StateFields, not ViewPlugins"
-// and memory [[quoll-cm-block-widgets-must-be-statefield]].
+// statically. See CLAUDE.md "Block widgets MUST be StateFields, not ViewPlugins".
 
 /**
  * A block-widget field must be a StateField and must NOT be a ViewPlugin.

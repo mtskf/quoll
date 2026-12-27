@@ -353,15 +353,13 @@ type FoldGutterFieldSpec =
  *  `false` (the `spec.zoneAware &&` short-circuit means the facet is NEVER read), so it
  *  never takes a facet-flip rebuild branch — reproducing the H1–H3 field's exact
  *  pre-factory behaviour (it had no facet term at all). This keeps the bounded≡full
- *  invariant intact per field (memory
- *  `[[quoll-fold-bounded-equals-full-tests-flaky-under-load]]`). The `spec.zoneAware &&`
- *  MUST stay first so a non-zone-aware field skips the facet read entirely. The flag ↔
+ *  invariant intact per field. The `spec.zoneAware &&` MUST stay first so a
+ *  non-zone-aware field skips the facet read entirely. The flag ↔
  *  `collect`-arity pairing itself is compile-enforced by `FoldGutterFieldSpec` (see there).
  *
- *  Distinct concern from the deliberately-un-factored `defineBlockWidgetField`
- *  (LEARNING.md 2026-06-29): block widgets carry an ORDINAL contract that makes their
- *  two bound mechanisms heterogeneous. Gutter line-class fields have no ordinal — they
- *  are pure buildSortedRangeSet + map/update triples, so rule-of-three is satisfied. */
+ *  Kept apart from the block widgets' shared field (`structuralBlockWidgets` in
+ *  ../structural-blocks.ts): that one also owns block ranges, reveal and build
+ *  failures, none of which a gutter line class has. */
 function defineFoldGutterLineClass(spec: FoldGutterFieldSpec): StateField<RangeSet<GutterMarker>> {
   // Run the per-field eligibility walk over [rangeFrom, rangeTo], threading the
   // exclusion zones a zone-aware field needs and calling the matching arity (the
@@ -855,8 +853,7 @@ const quollFoldTheme = EditorView.theme({
   // A filled rounded-square (16×12, r=4px, NO border) holding a knocked-out Lucide
   // ellipsis — the dots are painted in the PAGE background (currentColor below) so
   // they read as holes punched out of the fill. Colours are theme-following so the
-  // marker tracks dark / light / HC automatically (memory
-  // quoll-hc-theme-maps-to-light-theme-class):
+  // marker tracks dark / light / HC automatically:
   //   - fill = --quoll-fold-fill (styles.css per-theme token): a subtle neutral
   //     overlay in dark (rgba(255,255,255,.15)) / light (rgba(0,0,0,.15)) and a
   //     SOLID foreground square in HC, so the borderless marker stays visible in

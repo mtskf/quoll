@@ -414,7 +414,7 @@ function contrastRatio(fg: Rgba, bg: Rgba): number {
 
 const stylesCss = readFileSync(new URL("../../src/webview/styles.css", import.meta.url), "utf8");
 // Comments stripped first: a commented-out declaration must not be mistaken for a
-// live one (the vacated-guard trap in memory `quoll-source-contract-grep-vacuated-by-comment-literal`).
+// live one (that would leave this guard checking nothing).
 const liveCss = stylesCss.replace(/\/\*[\s\S]*?\*\//g, "");
 
 /**

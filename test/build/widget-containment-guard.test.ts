@@ -13,8 +13,7 @@
 // reflow, and cannot tell source from a string literal or a comment. The roster
 // below is derived from the SAME walk for the same reason: a raw-text
 // `/extends\s+QuollWidget/` roster is vacuated by the phrase appearing in a
-// comment, which is a failure this repo has already shipped once (memory
-// [[quoll-source-contract-grep-vacuated-by-comment-literal]]).
+// comment, which is a failure this repo has already shipped once.
 //
 // KNOWN GAPS (syntactic — a full answer needs a TypeChecker, which is more than
 // a convention guard is worth):

@@ -9,8 +9,7 @@
 // The builder now emits a document-model `.quoll-fenced-code-outer-open` /
 // `-outer-close` on each panel's TRUE outer boundary and suppresses the SECOND
 // adjacent block's `-outer-open`, so exactly one 8px gap remains. This is a real-pixel
-// fact happy-dom cannot check (no layout; drops var()/calc() — memories
-// quoll-happy-dom-no-layout-cssom-drops-calc / quoll-webview-css-bug-real-browser-harness),
+// fact happy-dom cannot check (no layout; drops var()/calc()),
 // so it lives here. Measured as the vertical distance between the two panels' PAINTED
 // fills (each panel clips its fill to the padding box, so the gap is exactly the sum of
 // the transparent border(s) between them): single gap ⇒ ~8px, the pre-fix stacked bug

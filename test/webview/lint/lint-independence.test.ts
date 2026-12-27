@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -6,22 +6,15 @@ import { describe, expect, it } from "vitest";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../../../"); // test/webview/lint -> repo root
 
-const LINT_SOURCE_FILES = [
-  "src/webview/cm/lint/types.ts",
-  "src/webview/cm/lint/engine.ts",
-  "src/webview/cm/lint/steps.ts",
-  "src/webview/cm/lint/heading-scan.ts",
-  "src/webview/cm/lint/line-scan.ts",
-  "src/webview/cm/lint/rules/index.ts",
-  "src/webview/cm/lint/rules/heading-increment.ts",
-  "src/webview/cm/lint/rules/no-trailing-spaces.ts",
-  "src/webview/cm/lint/rules/no-multiple-blanks.ts",
-  "src/webview/cm/lint/rules/duplicate-heading-text.ts",
-  "src/webview/cm/lint/rules/table-column-count.ts",
-  "src/webview/cm/lint/rules/frontmatter-structure.ts",
-  "src/webview/cm/lint/extension.ts",
-  "src/webview/cm/lint/index.ts",
-];
+// Read from the folder, so a new lint file is covered without listing it here.
+const LINT_DIR = "src/webview/cm/lint";
+const LINT_SOURCE_FILES = readdirSync(path.join(ROOT, LINT_DIR), {
+  recursive: true,
+  encoding: "utf8",
+})
+  .filter((file) => file.endsWith(".ts"))
+  .map((file) => `${LINT_DIR}/${file.split(path.sep).join("/")}`)
+  .sort();
 
 const HOST_MODULE = /src\/extension\//;
 function importsHost(rel: string, mod: string): boolean {
@@ -52,6 +45,12 @@ function importedModules(src: string): string[] {
 }
 
 describe("lint layer is independent of the host", () => {
+  it("finds the lint sources, subfolders included", () => {
+    expect(LINT_SOURCE_FILES).toEqual(
+      expect.arrayContaining([`${LINT_DIR}/engine.ts`, `${LINT_DIR}/rules/index.ts`])
+    );
+  });
+
   it.each(LINT_SOURCE_FILES)("%s imports nothing from the host", (rel) => {
     const src = readFileSync(path.join(ROOT, rel), "utf8");
     for (const mod of importedModules(src)) {

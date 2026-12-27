@@ -42,8 +42,8 @@ function mountDoc(doc: string, extra: readonly unknown[] = []): EditorView {
 // CPU starvation a >20ms preemption mid-parse makes CM `takeTree()` TRUNCATE the
 // post-edit tree (treeLen < doc.length). The field then correctly falls back to a full
 // rebuild, but the tree-completeness check reads false and a node the edit was meant to
-// reveal can still be missing — the historical load-sensitive flake (memory
-// [[quoll-fold-bounded-equals-full-tests-flaky-under-load]], docs/LEARNING.md). Settling
+// reveal can still be missing — the historical load-sensitive flake
+// (.claude/docs/learning/test-infrastructure.md, 2026-07-23). Settling
 // is a no-op once the tree completed within budget (the common, unloaded case), so the
 // bounded recompute path stays exercised there while a red strictly means a
 // bounded-vs-full contract breach, not a parse-timing race.

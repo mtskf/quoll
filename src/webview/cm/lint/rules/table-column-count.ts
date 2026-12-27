@@ -17,9 +17,8 @@ import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 // ragged in a parsed table; the header is compared implicitly via the delimiter.
 //
 // A pipeless line that follows a table with no blank separator is a LEGITIMATE
-// 1-cell body row per GFM (spec §4.10, example 206) — NOT a Lezer overshoot to trim
-// (see memory quoll-lezer-table-to-overshoots-trailing-line). It is counted like any
-// row, so a genuinely ragged trailing line is correctly flagged.
+// 1-cell body row per GFM (spec §4.10, example 206) — NOT a Lezer overshoot to trim.
+// It is counted like any row, so a genuinely ragged trailing line is correctly flagged.
 //
 // `parseTable` returns null for a `Table` node it cannot model (a blockquote-nested
 // table whose continuation lines carry `>` markers); such nodes are skipped rather

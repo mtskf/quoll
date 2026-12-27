@@ -24,9 +24,12 @@ export type { DocumentEol };
  *  DOM phase, where an unwrapped widget `toDOM` can throw. So a cache written
  *  after `dispatch(...)` returns can be skipped while the document has already
  *  moved. A Compartment reconfigure is folded into the state that same
- *  installation commits, so there is no in-between. With a stale EOL every host
- *  echo fails the byte-exact ok-ack comparison, every ack looks foreign, and the
- *  keystroke-rewind race that fold exists to prevent comes back.
+ *  installation commits, so there is no in-between. With a stale EOL the text
+ *  stays safe (the ack fold and the host compare it with line endings ignored,
+ *  and the host writes its own EOL), but every Edit carries the wrong line
+ *  endings, the size limits count the wrong length, and a host echo of a
+ *  multi-line document no longer matches byte for byte, so it can be diffed for
+ *  nothing.
  *
  *  ⚠️ This is deliberately NOT `EditorState.lineSeparator`. That facet does two
  *  jobs at once: it renders `sliceDoc()` / clipboard output, AND it replaces the

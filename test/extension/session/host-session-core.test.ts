@@ -1537,7 +1537,7 @@ describe("host-session-core: settlementTransitionFailed (write-lock recovery)", 
   });
 
   // The webview's replay buffer still holds the bytes on the alive path
-  // (edit-sync.ts's forcePost RETAINS it under single-flight) and the ack below
+  // (edit-sync.ts's `flush` RETAINS it under single-flight) and the ack below
   // is the next ack that replays them — so the toast must claim NO loss here,
   // neither the definite one nor the hedge (`expectNoLossClaim` rules out both;
   // now that two clauses exist, checking only "dropped" would read the hedge as

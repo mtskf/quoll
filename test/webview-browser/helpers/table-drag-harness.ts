@@ -8,10 +8,10 @@
 // widget by hand — `widget.toDOM(stubView)` on a detached-then-appended <div>,
 // with a SCRIPTED CaretResolver — so nothing there observes the facts the
 // design actually rests on. happy-dom has no layout engine, so the production
-// `defaultCaretResolver` (caretPositionFromPoint / caretRangeFromPoint — memory
-// quoll-cm-destroys-widget-dom-selection) returns nothing and a pointer
-// coordinate cannot be mapped at all. Until this suite the premise rested on
-// one manual Chromium session (LEARNING.md, 2026-08-12).
+// `defaultCaretResolver` (caretPositionFromPoint / caretRangeFromPoint)
+// returns nothing and a pointer coordinate cannot be mapped at all. Until this
+// suite the premise rested on one manual Chromium session (LEARNING.md,
+// 2026-08-12).
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";

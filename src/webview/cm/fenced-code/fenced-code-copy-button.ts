@@ -160,8 +160,8 @@ function listMargins(doc: Text, chain: readonly SyntaxNode[]): number[] {
  *  This is CommonMark's reading, and commonmark.js is the test oracle.
  *
  *  The closing CodeMark bounds the rows so an oversized node.to cannot include a
- *  trailing line (quoll-lezer-table-to-overshoots-trailing-line); an unclosed
- *  fence runs to node.to, less the synthetic empty line after a final newline. */
+ *  trailing line; an unclosed fence runs to node.to, less the synthetic empty
+ *  line after a final newline. */
 // Exported for tests.
 export function fencedCodeBody(state: EditorState, node: FencedCodeNode): string {
   const doc = state.doc;
