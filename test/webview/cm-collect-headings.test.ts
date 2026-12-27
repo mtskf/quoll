@@ -173,6 +173,14 @@ describe("headingSlugSource", () => {
     parse.mockRestore();
   });
 
+  it("bounds the parses when each one exposes just one more undefined reference", () => {
+    // Every pair broken flips which backticks close the code spans after it.
+    const parse = vi.spyOn(gfmParser, "parse");
+    expect(slugOf(`# ${"[a][`] ` ".repeat(200)}`)).toMatch(/^a/);
+    expect(parse.mock.calls.length).toBeLessThan(10);
+    parse.mockRestore();
+  });
+
   it("drops a link title — a tooltip is never rendered text", () => {
     expect(slugOf('# A [link](b "Title")')).toBe("a-link");
   });

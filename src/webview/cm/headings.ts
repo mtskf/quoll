@@ -252,6 +252,11 @@ function undefinedLabelStarts(
  *  them. WORD JOINER, because slugifyHeadingText drops it. */
 const PAIR_BREAK = "\u2060";
 
+/** How often a heading is parsed again to break undefined pairs. A chain needs two
+ *  rounds. Only text built so that each break moves the code spans after it needs one
+ *  per pair, and the limit keeps that from costing quadratic time on each edit. */
+const MAX_BREAK_ROUNDS = 8;
+
 /** `heading` with its inline MARKUP ranges removed, the gaps stitched back together
  *  and the `Entity` nodes in the retained content decoded (unknown names, and references inside inline code, remain literal) —
  *  the text to slug. This, not the raw source, is what the fragment-link
@@ -267,7 +272,8 @@ const PAIR_BREAK = "\u2060";
  *  without looking `b` up, which hides the inline content of `b` and can take the
  *  `[b]` that belongs to `[b][ref]`. So the heading is parsed again with those pairs
  *  kept apart, until none is left. Breaking one pair can expose the next, and each
- *  round breaks every pair it sees, so a chain settles in a few rounds.
+ *  round breaks every pair it sees. A heading that still has one after
+ *  MAX_BREAK_ROUNDS loses that label, a divergence no real heading should reach.
  *  Read SLUG_EXCLUDED_NODES's contract before adding to it. It is GitHub parity,
  *  not "what Quoll conceals"; the two diverge on raw HTML and on numeric references
  *  Quoll leaves visible as source.
@@ -306,11 +312,11 @@ export function headingSlugSource(
     return null;
   }
   let doc = `# ${headingDisplayText(state, tree, heading)}`;
-  for (;;) {
+  for (let round = 1; ; round += 1) {
     const line = EditorState.create({ doc });
     const lineTree = gfmParser.parse(doc);
     breaks = undefinedLabelStarts(line, lineTree, 0, doc.length, labels.defined);
-    if (breaks.length === 0) {
+    if (breaks.length === 0 || round > MAX_BREAK_ROUNDS) {
       return withoutMarkup(line, lineTree, 0, doc.length);
     }
     const text = doc;
@@ -318,8 +324,8 @@ export function headingSlugSource(
   }
 }
 
-/** The text of `[from, to)` without its markup, once every reference label in it is
- *  known to be defined or blank. See headingSlugSource. */
+/** The text of `[from, to)` without its markup. Every reference label but a blank one
+ *  counts as markup: headingSlugSource has set the undefined ones apart first. */
 function withoutMarkup(state: EditorState, tree: Tree, from: number, to: number): string {
   let text = "";
   let cursor = from;
