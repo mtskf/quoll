@@ -1,13 +1,17 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   atxHeadingText,
   collectHeadings,
   headingSlugSource,
   slugifyHeadingText,
 } from "../../src/webview/cm/headings.js";
+import { linkDestination } from "../../src/webview/cm/link-destination.js";
 import { fullTree } from "./helpers/full-tree.js";
+
+// Real implementation, call count observable.
+vi.mock("../../src/webview/cm/link-destination.js", { spy: true });
 
 function stateOf(doc: string) {
   return EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
@@ -144,6 +148,16 @@ describe("headingSlugSource", () => {
     // apart. Gating on the parent alone erased both and left no anchor at all.
     expect(slugOf("# [https://example.com](dest)")).toBe("httpsexamplecom");
     expect(slugOf("# ![see https://alt.example](u.png)")).toBe("see-httpsaltexample");
+  });
+
+  it("looks a destination up once per link, however many URLs the heading has", () => {
+    // Each lookup scans the node's children, so one per URL would be quadratic.
+    const urls = Array.from({ length: 50 }, (_, i) => `https://x.test/${i}`).join(" ");
+    vi.mocked(linkDestination).mockClear();
+    expect(slugOf(`# [![alt](img) ${urls}](dest) ${urls}`)).toMatch(
+      /^alt-httpsxtest0-.*httpsxtest49$/
+    );
+    expect(linkDestination).toHaveBeenCalledTimes(2);
   });
 
   it("drops a link title — a tooltip is never rendered text", () => {

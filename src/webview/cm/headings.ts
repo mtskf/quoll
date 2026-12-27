@@ -199,6 +199,8 @@ export function headingSlugSource(
   }
   let text = "";
   let cursor = from;
+  // Collected on entering each link, so that every URL is a lookup, not a scan.
+  const destinations = new Set<number>();
   tree.iterate({
     from,
     to,
@@ -217,18 +219,21 @@ export function headingSlugSource(
         }
         return;
       }
+      if (node.name === "Link" || node.name === "Image") {
+        const destination = linkDestination(node.node, state.doc);
+        if (destination) {
+          destinations.add(destination.from);
+        }
+        return;
+      }
       if (!SLUG_EXCLUDED_NODES.has(node.name)) {
         return;
       }
       // `URL` is markup ONLY as a link/image destination. GFM autolinks inside
       // link text and alt text too, so `[https://x](dest)` has two `URL` children
       // and the first is visible text; a bare or `<…>` URL is content as well.
-      if (node.name === "URL") {
-        const { parent } = node.node;
-        const destination = parent && linkDestination(parent, state.doc);
-        if (destination?.from !== node.from) {
-          return;
-        }
+      if (node.name === "URL" && !destinations.has(node.from)) {
+        return;
       }
       if (node.from > cursor) {
         text += state.doc.sliceString(cursor, node.from);
