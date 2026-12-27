@@ -151,8 +151,9 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *  delete the text it wraps. `QuoteMark` (the `>` of a quoted Setext heading's
  *  continuation line) is absent because slugifyHeadingText drops it as punctuation.
  *
- *  `URL` and `LinkLabel` are conditional and must NEVER be dropped by name alone —
- *  see the destination and definition gates in headingSlugSource.
+ *  `URL` is conditional and must NEVER be dropped by name alone — see the
+ *  destination gate in withoutMarkup. `LinkLabel` is dropped by name only because
+ *  headingSlugSource first sets apart every pair that is not a reference.
  *
  *  Known divergences: Lezer's `Entity` stops at 30 characters after the `&`, which
  *  leaves one HTML name literal, `&CounterClockwiseContourIntegral;`. And Lezer
@@ -162,6 +163,7 @@ const SLUG_EXCLUDED_NODES = new Set([
   "HeaderMark",
   "LinkMark",
   "LinkTitle",
+  "LinkLabel",
   "URL",
   "CodeMark",
   "EmphasisMark",
@@ -171,16 +173,28 @@ const SLUG_EXCLUDED_NODES = new Set([
   "ProcessingInstruction",
 ]);
 
-/** The text between the brackets of a `LinkLabel`, on one line. A label continued
- *  inside a blockquote has the next line's `QuoteMark` within its span. */
-function labelText(state: EditorState, label: SyntaxNode): string {
+/** The text of `[from, to)` within `node`, on one line. In a blockquote, a line after
+ *  the first starts with a `QuoteMark` that is not part of the text. */
+function innerText(state: EditorState, node: SyntaxNode, from: number, to: number): string {
   let text = "";
-  let cursor = label.from + 1;
-  for (const mark of label.getChildren("QuoteMark")) {
-    text += `${state.doc.sliceString(cursor, mark.from)} `;
-    cursor = mark.to;
+  let cursor = from;
+  for (const mark of node.getChildren("QuoteMark")) {
+    if (mark.from >= cursor && mark.to <= to) {
+      text += `${state.doc.sliceString(cursor, mark.from)} `;
+      cursor = mark.to;
+    }
   }
-  return (text + state.doc.sliceString(cursor, label.to - 1)).replace(/\n/g, " ");
+  return (text + state.doc.sliceString(cursor, to)).replace(/\n/g, " ");
+}
+
+/** The label that a `LinkLabel` looks up: its own text, or in `[a][]` the link's. */
+function lookupKey(state: EditorState, label: SyntaxNode): string {
+  const link = label.parent;
+  if (label.to - label.from > 2 || link === null) {
+    return foldLabel(innerText(state, label, label.from + 1, label.to - 1));
+  }
+  const opener = link.name === "Image" ? 2 : 1;
+  return foldLabel(innerText(state, link, link.from + opener, label.from - 1));
 }
 
 /** A label's text as CommonMark matches it. Only spaces and tabs are trimmed and
@@ -210,19 +224,13 @@ export function referenceLabels(state: EditorState, tree: Tree): ReferenceLabels
       if (node.name === "LinkReference" && node.from >= bodyStart) {
         const label = node.node.getChild("LinkLabel");
         if (label) {
-          defined.add(foldLabel(labelText(state, label)));
+          defined.add(lookupKey(state, label));
         }
       }
       return node.type.isTop || node.type.is("BlockContext");
     },
   });
   return { defined, complete: tree.length >= state.doc.length };
-}
-
-/** Whether a `LinkLabel` holds only whitespace. `[a][]` and `[a][ ]` name no
- *  definition through it, so it is never looked up. */
-function isBlankLabel(state: EditorState, label: SyntaxNode): boolean {
-  return foldLabel(labelText(state, label)) === "";
 }
 
 /** Where the label of each reference in `[from, to)` starts that `defined` lacks. */
@@ -238,11 +246,7 @@ function undefinedLabelStarts(
     from,
     to,
     enter: (node) => {
-      if (
-        node.name === "LinkLabel" &&
-        !isBlankLabel(state, node.node) &&
-        !defined.has(foldLabel(labelText(state, node.node)))
-      ) {
+      if (node.name === "LinkLabel" && !defined.has(lookupKey(state, node.node))) {
         starts.push(node.from);
       }
     },
@@ -268,9 +272,9 @@ const MAX_BREAK_ROUNDS = 8;
  *  headingDisplayText cannot do this job: it keeps the inline markup, because the
  *  outline shows the source text.
  *
- *  "Markup" means SLUG_EXCLUDED_NODES plus two gates below: a link's destination,
- *  and the label of a reference that `labels` (referenceLabels) has a definition
- *  for. An UNDEFINED reference is ordinary text on GitHub, but Lezer pairs `[a][b]`
+ *  "Markup" means SLUG_EXCLUDED_NODES, with a gate for a link's destination. The
+ *  label of a reference is markup only when `labels` (referenceLabels) has its
+ *  definition. Otherwise `[a][b]` is ordinary text on GitHub, but Lezer pairs it
  *  without looking `b` up, which hides the inline content of `b` and can take the
  *  `[b]` that belongs to `[b][ref]`. So the heading is parsed again with those pairs
  *  kept apart, until none is left. Breaking one pair can expose the next, and each
@@ -313,12 +317,14 @@ export function headingSlugSource(
   if (!labels.complete) {
     return null;
   }
-  // Line breaks and indentation stay: both can decide how the text is read. The
-  // underline is written anew, because its own indentation belongs to the container.
-  let doc =
-    heading.kind === "atx"
-      ? state.doc.sliceString(from, to)
-      : `${setextLines(state, tree, heading).trimEnd()}\n===`;
+  let doc = state.doc.sliceString(from, to);
+  if (heading.kind !== "atx") {
+    // The content lines stay byte for byte, because their breaks and whitespace can
+    // decide how the text is read. The last line is only the underline's indentation,
+    // which belongs to the container, so the underline is written anew.
+    const lines = setextLines(state, tree, heading);
+    doc = `${lines.slice(0, lines.lastIndexOf("\n"))}\n===`;
+  }
   for (let round = 1; ; round += 1) {
     const line = EditorState.create({ doc });
     const lineTree = gfmParser.parse(doc);
@@ -331,8 +337,7 @@ export function headingSlugSource(
   }
 }
 
-/** The text of `[from, to)` without its markup. Every reference label but a blank one
- *  counts as markup: headingSlugSource has set the undefined ones apart first. */
+/** The text of `[from, to)` without its markup. See headingSlugSource. */
 function withoutMarkup(state: EditorState, tree: Tree, from: number, to: number): string {
   let text = "";
   let cursor = from;
@@ -364,8 +369,7 @@ function withoutMarkup(state: EditorState, tree: Tree, from: number, to: number)
         }
         return;
       }
-      const isLabel = node.name === "LinkLabel" && !isBlankLabel(state, node.node);
-      if (!isLabel && !SLUG_EXCLUDED_NODES.has(node.name)) {
+      if (!SLUG_EXCLUDED_NODES.has(node.name)) {
         return;
       }
       // `URL` is markup ONLY as a link/image destination. GFM autolinks inside

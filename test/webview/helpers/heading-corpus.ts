@@ -137,12 +137,20 @@ export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
     slug: "ab-x1",
     lintInput: null,
   },
-  // Four spaces in, a `#` line continues the paragraph.
+  // Four spaces in, a `>` line continues the paragraph, and so the code span.
   {
-    name: "Setext, undefined reference above an indented `#` line",
-    doc: "- [a][b] x\n      # y\n  ===",
-    display: "[a][b] x # y",
-    slug: "ab-x-y",
+    name: "Setext, undefined reference above an indented `>` line",
+    doc: "- [a][b] `x\n      >&eacute;`\n  ===",
+    display: "[a][b] `x >&eacute;`",
+    slug: "ab-x-eacute",
+    lintInput: null,
+  },
+  // The no-break space keeps `--` from being the underline.
+  {
+    name: "Setext, undefined reference above a line that is almost an underline",
+    doc: "[a][b]&#32;\n--\u00a0\n===",
+    display: "[a][b]&#32; --",
+    slug: "ab---",
     lintInput: null,
   },
   // `[a][b]` is no link, so `b` is the text of the next one.
@@ -166,6 +174,20 @@ export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
     display: "See [a][ ]b",
     slug: "see-a-b",
     lintInput: "See [a][ ]b",
+  },
+  {
+    name: "empty label after an undefined one is not a pair",
+    doc: "# See [a][][ref] [b][](u)\n\n[ref]: https://example.com",
+    display: "See [a][][ref] [b][](u)",
+    slug: "see-a-b",
+    lintInput: "See [a][][ref] [b][](u)",
+  },
+  {
+    name: "collapsed reference before another one",
+    doc: "# See [a][][ref]\n\n[a]: https://example.com\n[ref]: https://example.com",
+    display: "See [a][][ref]",
+    slug: "see-aref",
+    lintInput: "See [a][][ref]",
   },
   {
     name: "collapsed reference",
