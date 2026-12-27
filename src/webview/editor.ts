@@ -1073,7 +1073,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
           return synced;
         }),
         // Document outline navigator: a webview-native overlay panel (toggle
-        // button + Mod-Alt-o) listing the doc's ATX headings; clicking one
+        // button + Mod-Alt-o) listing the doc's headings; clicking one
         // dispatches a selection-only jump (byte-preserving) and focuses the
         // editor. View-only; rebuild is gated on the panel being open AND
         // debounced so the keystroke path is untouched. Present in read-only

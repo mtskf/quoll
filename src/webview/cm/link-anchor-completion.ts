@@ -13,7 +13,8 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorSelection, type EditorState, type Extension, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { SyntaxNode, Tree } from "@lezer/common";
-import { headingSlugs, linkDestination, resolveLinkTarget } from "./link-resolve.js";
+import { linkDestination } from "./link-destination.js";
+import { headingSlugs, resolveLinkTarget } from "./link-resolve.js";
 import { classifyLinkTarget } from "./link-target.js";
 
 // User-initiated like the click path, with a smaller budget for typing.

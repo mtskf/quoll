@@ -30,7 +30,8 @@ import { decodeMarkdownDestination } from "../../markdown/url-decode.js";
 import { MAX_HREF_LENGTH, PROTOCOL_VERSION, type WebviewToHost } from "../../shared/protocol.js";
 import { type PostMessageHost, safePostMessage } from "../safe-post-message.js";
 import { CODE_REF_OPEN_KEY } from "./code-ref/code-ref-handlers.js";
-import { linkDestination, resolveLinkTarget } from "./link-resolve.js";
+import { linkDestination } from "./link-destination.js";
+import { resolveLinkTarget } from "./link-resolve.js";
 import { classifyLinkTarget } from "./link-target.js";
 
 /** Forced-parse budget for activating a `#slug`. Same value and same

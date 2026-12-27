@@ -20,7 +20,7 @@ import {
 import { safePostMessage } from "../safe-post-message.js";
 import { quollResourceBaseUri, resolveAgainstBase } from "./image/resource-base.js";
 import { linkAtDestination, linkCompletionTree } from "./link-anchor-completion.js";
-import { linkDestination } from "./link-resolve.js";
+import { linkDestination } from "./link-destination.js";
 import { classifyLinkTarget } from "./link-target.js";
 
 const IMAGE_EXTENSIONS = new Set<string>(Object.values(IMAGE_EXTENSIONS_BY_KIND).flat());

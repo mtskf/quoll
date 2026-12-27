@@ -24,6 +24,7 @@ import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 import { decodeNumericEntity } from "../../markdown/numeric-entity.js";
 import { leadingFrontmatterEnd } from "./frontmatter/detect.js";
+import { linkDestination } from "./link-destination.js";
 
 type Tree = ReturnType<typeof syntaxTree>;
 
@@ -163,10 +164,6 @@ const SLUG_EXCLUDED_NODES = new Set([
   "ProcessingInstruction",
 ]);
 
-/** The two node names under which a `URL` is a link/image DESTINATION. Anywhere
- *  else a `URL` node is rendered content, not markup — see the parent gate. */
-const URL_DESTINATION_PARENTS = new Set(["Link", "Image"]);
-
 /** The heading at `[from, to)` with its inline MARKUP ranges removed and the
  *  gaps stitched back together and numeric `Entity` nodes in the retained content
  *  decoded (named entities, and references inside inline code, remain literal) —
@@ -177,7 +174,7 @@ const URL_DESTINATION_PARENTS = new Set(["Link", "Image"]);
  *  headingDisplayText cannot do this job: it keeps the inline markup, because the
  *  outline shows the source text.
  *
- *  "Markup" means SLUG_EXCLUDED_NODES plus the parent gate below — read that
+ *  "Markup" means SLUG_EXCLUDED_NODES plus the destination gate below — read that
  *  set's contract before adding to it. It is GitHub parity, not "what Quoll
  *  conceals"; the two diverge on raw HTML and on numeric references Quoll leaves
  *  visible as source.
@@ -223,28 +220,13 @@ export function headingSlugSource(
       if (!SLUG_EXCLUDED_NODES.has(node.name)) {
         return;
       }
-      // `URL` is markup ONLY as a link/image destination, and "destination" is
-      // a POSITIONAL fact, not a parental one. GFM emits `URL` for four things:
-      //   `[text](dest)`            destination  — parent Link,  prev `(`
-      //   `[https://x](dest)`       LINK TEXT    — parent Link,  prev `[`
-      //   `![https://x](u.png)`     ALT TEXT     — parent Image, prev `![`
-      //   `<https://x>` / bare      content      — parent Autolink / the heading
-      // Autolinking fires inside link text and alt text too, so the first two
-      // share a parent and only the preceding LinkMark tells them apart. Gating
-      // on the parent alone dropped the visible text of `# [https://x](dest)`
-      // along with its destination, leaving the empty slug — a heading with no
-      // anchor at all, which is precisely the regression this gate was added to
-      // close. Match on the `(` instead: everything else is content.
+      // `URL` is markup ONLY as a link/image destination. GFM autolinks inside
+      // link text and alt text too, so `[https://x](dest)` has two `URL` children
+      // and the first is visible text; a bare or `<…>` URL is content as well.
       if (node.name === "URL") {
-        const parent = node.node.parent;
-        const prev = node.node.prevSibling;
-        const isDestination =
-          parent !== null &&
-          URL_DESTINATION_PARENTS.has(parent.name) &&
-          prev !== null &&
-          prev.name === "LinkMark" &&
-          state.doc.sliceString(prev.from, prev.to) === "(";
-        if (!isDestination) {
+        const { parent } = node.node;
+        const destination = parent && linkDestination(parent, state.doc);
+        if (destination?.from !== node.from) {
           return;
         }
       }

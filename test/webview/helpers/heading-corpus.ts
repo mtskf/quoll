@@ -87,6 +87,14 @@ export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
     slug: "alpha-beta",
     lintInput: null,
   },
+  // The quote's `>` sits between the `(` and the destination in the tree.
+  {
+    name: "Setext, quoted link with its destination on the next line",
+    doc: "> [Alpha](\n> secret)\n> ===",
+    display: "[Alpha]( secret)",
+    slug: "alpha",
+    lintInput: null,
+  },
   // A lone `-` / `=` is shown as a paragraph (a list being typed), so the outline
   // skips it. GitHub renders it as a heading, so its fragment resolves.
   { name: "Setext, lone `-`", doc: "Alpha\n-", display: null, slug: "alpha", lintInput: null },

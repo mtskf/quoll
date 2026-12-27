@@ -130,7 +130,7 @@ describe("headingSlugSource", () => {
     // an autolink's inner text and for a bare URL literal, where those bytes are
     // what the reader sees — and what GitHub slugs. Dropping `URL` by name made
     // a heading that is nothing but a URL produce the empty slug, i.e. no anchor
-    // at all; these three pin the parent gate that fixed it.
+    // at all; these three pin the destination gate that fixed it.
     expect(slugOf("# See https://example.com bare")).toBe("see-httpsexamplecom-bare");
     expect(slugOf("# See <https://example.com>")).toBe("see-httpsexamplecom");
     expect(slugOf("# https://example.com/docs")).toBe("httpsexamplecomdocs");
