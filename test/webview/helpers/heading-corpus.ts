@@ -42,6 +42,68 @@ export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
   },
   { name: "quoted", doc: "> # Alpha", display: "Alpha", slug: "alpha", lintInput: "Alpha" },
 
+  // References. Each `slug` below is the anchor GitHub's own renderer gives.
+  {
+    name: "defined reference",
+    doc: "# See [a][ref]\n\n[ref]: https://example.com",
+    display: "See [a][ref]",
+    slug: "see-a",
+    lintInput: "See [a][ref]",
+  },
+  {
+    name: "defined reference, label matched by case and whitespace folding",
+    doc: "# See [a][ My \t REF ]\n\n> [my ref]: https://example.com",
+    display: "See [a][ My \t REF ]",
+    slug: "see-a",
+    lintInput: "See [a][ My REF ]",
+  },
+  // Not a link on GitHub, so its brackets are literal text and the label is read.
+  {
+    name: "undefined reference",
+    doc: "# See [a][nope]\n\n[ref]: https://example.com",
+    display: "See [a][nope]",
+    slug: "see-anope",
+    lintInput: "See [a][nope]",
+  },
+  // The label is the visible text here.
+  {
+    name: "shortcut reference",
+    doc: "# See [ref]\n\n[ref]: https://example.com",
+    display: "See [ref]",
+    slug: "see-ref",
+    lintInput: "See [ref]",
+  },
+
+  // Character references
+  {
+    name: "named entity, punctuation",
+    doc: "# AT&amp;T",
+    display: "AT&amp;T",
+    slug: "att",
+    lintInput: "AT&amp;T",
+  },
+  {
+    name: "named entity, letter",
+    doc: "# Caf&eacute;",
+    display: "Caf&eacute;",
+    slug: "café",
+    lintInput: "Caf&eacute;",
+  },
+  {
+    name: "unknown entity name is literal",
+    doc: "# A&bogus;B",
+    display: "A&bogus;B",
+    slug: "abogusb",
+    lintInput: "A&bogus;B",
+  },
+  {
+    name: "numeric entity",
+    doc: "# Caf&#233;",
+    display: "Caf&#233;",
+    slug: "café",
+    lintInput: "Caf&#233;",
+  },
+
   // Setext: never a lint input
   { name: "Setext h1", doc: "Alpha\n===", display: "Alpha", slug: "alpha", lintInput: null },
   { name: "Setext h2", doc: "Alpha\n---", display: "Alpha", slug: "alpha", lintInput: null },

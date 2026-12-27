@@ -25,6 +25,7 @@ import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 import { decodeNumericEntity } from "../../markdown/numeric-entity.js";
 import { leadingFrontmatterEnd } from "./frontmatter/detect.js";
 import { linkDestination } from "./link-destination.js";
+import { decodeNamedEntity } from "./named-entity.js";
 
 type Tree = ReturnType<typeof syntaxTree>;
 
@@ -132,11 +133,10 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *  GitHub has to resolve here. Numeric references Quoll leaves visible as source
  *  are the other case (below).
  *
- *  Parity is close, not exact: named entities are not decoded, so `# A &amp; B`
- *  slugs `a-amp-b` where GitHub resolves the entity first and drops the `&` as
- *  punctuation. Numeric references the parser sees as `Entity` nodes in retained
+ *  Named and numeric references the parser sees as `Entity` nodes in retained
  *  content are decoded, as on GitHub — including the controls and bidi marks
- *  whose references Quoll leaves visible as source. Inline code stays literal.
+ *  whose references Quoll leaves visible as source. Inline code stays literal,
+ *  and so does a name that HTML does not define.
  *
  *  Membership measured against the real Lezer GFM tree: `HeaderMark` covers the
  *  opener, the closing `#` run and a Setext underline (which is why
@@ -148,14 +148,12 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *  delete the text it wraps. `QuoteMark` (the `>` of a quoted Setext heading's
  *  continuation line) is absent because slugifyHeadingText drops it as punctuation.
  *
- *  `URL` is conditional and must NEVER be dropped by name alone — see the
- *  destination gate in headingSlugSource.
+ *  `URL` and `LinkLabel` are conditional and must NEVER be dropped by name alone —
+ *  see the destination and definition gates in headingSlugSource.
  *
- *  Known divergence: a reference link's label survives (`# [a][ref]` slugs
- *  `aref`, GitHub says `a`). Excluding `LinkLabel` would be wrong for an
- *  UNDEFINED reference, which GitHub renders — and slugs — literally, and
- *  telling the two apart means resolving the document's link definitions.
- *  Quoll shows the label either way, so the slug matches what is on screen. */
+ *  Known divergence: Lezer pairs `[a][b]` without looking `b` up, so in
+ *  `[a][b][ref]` with only `ref` defined it reads `[ref]` as its own link, and
+ *  the slug keeps `ref` where GitHub links `[b][ref]` and drops it. */
 const SLUG_EXCLUDED_NODES = new Set([
   "HeaderMark",
   "LinkMark",
@@ -169,9 +167,36 @@ const SLUG_EXCLUDED_NODES = new Set([
   "ProcessingInstruction",
 ]);
 
+/** A `[label]` as CommonMark matches it: whitespace runs collapsed, case folded
+ *  (lower then upper, so that `ß` and `SS` meet). */
+function normalizeLabel(raw: string): string {
+  return raw.slice(1, -1).trim().replace(/\s+/g, " ").toLowerCase().toUpperCase();
+}
+
+/** The normalised labels of the link reference definitions in `tree`, for
+ *  headingSlugSource. Leading frontmatter is skipped, as in collectHeadings.
+ *  Definitions are blocks, so inline content is not walked. Total: `sliceString`
+ *  clamps a stale tree's span. */
+export function definedReferenceLabels(state: EditorState, tree: Tree): Set<string> {
+  const bodyStart = leadingFrontmatterEnd(state);
+  const labels = new Set<string>();
+  tree.iterate({
+    enter: (node) => {
+      if (node.name === "LinkReference" && node.from >= bodyStart) {
+        const label = node.node.getChild("LinkLabel");
+        if (label) {
+          labels.add(normalizeLabel(state.doc.sliceString(label.from, label.to)));
+        }
+      }
+      return node.type.isTop || node.type.is("BlockContext");
+    },
+  });
+  return labels;
+}
+
 /** The heading at `[from, to)` with its inline MARKUP ranges removed and the
- *  gaps stitched back together and numeric `Entity` nodes in the retained content
- *  decoded (named entities, and references inside inline code, remain literal) —
+ *  gaps stitched back together and `Entity` nodes in the retained content
+ *  decoded (unknown names, and references inside inline code, remain literal) —
  *  the text to slug. This, not the raw source, is what the fragment-link
  *  resolver slugs, so `# A [link](b)` is addressable as `#a-link` (GitHub's
  *  answer, and also what a reader of a Quoll document sees once the syntax is
@@ -179,8 +204,10 @@ const SLUG_EXCLUDED_NODES = new Set([
  *  headingDisplayText cannot do this job: it keeps the inline markup, because the
  *  outline shows the source text.
  *
- *  "Markup" means SLUG_EXCLUDED_NODES plus the destination gate below — read that
- *  set's contract before adding to it. It is GitHub parity, not "what Quoll
+ *  "Markup" means SLUG_EXCLUDED_NODES plus two gates below: a link's destination,
+ *  and the label of a reference whose definition is in `definedLabels`
+ *  (definedReferenceLabels). GitHub renders an UNDEFINED reference literally, so
+ *  its label is content. Read that set's contract before adding to it. It is GitHub parity, not "what Quoll
  *  conceals"; the two diverge on raw HTML and on numeric references Quoll leaves
  *  visible as source.
  *
@@ -197,7 +224,8 @@ export function headingSlugSource(
   state: EditorState,
   tree: Tree,
   from: number,
-  to: number
+  to: number,
+  definedLabels: ReadonlySet<string>
 ): string {
   if (from < 0 || to > state.doc.length || from > to) {
     return "";
@@ -210,13 +238,14 @@ export function headingSlugSource(
     from,
     to,
     enter: (node) => {
-      // Decode a numeric `Entity` for GitHub parity, even one that
+      // Decode an `Entity` for GitHub parity, even a numeric one that
       // numeric-entity-reveal leaves visible as source (inline code has no
       // Entity nodes, so it stays literal). `node.from >= cursor` skips an
       // entity inside an already-dropped range (a link title or destination).
       if (node.name === "Entity") {
         if (node.from >= cursor && node.to <= to) {
-          const decoded = decodeNumericEntity(state.doc.sliceString(node.from, node.to));
+          const raw = state.doc.sliceString(node.from, node.to);
+          const decoded = decodeNumericEntity(raw) ?? decodeNamedEntity(raw);
           if (decoded !== null) {
             text += state.doc.sliceString(cursor, node.from) + decoded;
             cursor = node.to;
@@ -231,7 +260,10 @@ export function headingSlugSource(
         }
         return;
       }
-      if (!SLUG_EXCLUDED_NODES.has(node.name)) {
+      const isDefinedLabel =
+        node.name === "LinkLabel" &&
+        definedLabels.has(normalizeLabel(state.doc.sliceString(node.from, node.to)));
+      if (!isDefinedLabel && !SLUG_EXCLUDED_NODES.has(node.name)) {
         return;
       }
       // `URL` is markup ONLY as a link/image destination. GFM autolinks inside
@@ -263,7 +295,8 @@ export function headingSlugSource(
  *  than to the empty string, which is what GitHub does.
  *
  *  "STYLE", not "compatible", and the distinction is load-bearing. This is not
- *  a github-slugger port: no transliteration. It also makes no claim about WHAT
+ *  a github-slugger port: no transliteration, and `A & B` is `a-b` where GitHub
+ *  keeps a hyphen per space (`a--b`). It also makes no claim about WHAT
  *  it is handed — it slugs whatever string arrives. Feeding it raw source would
  *  leak a link's destination (`A [link](b)` → `a-linkb` where GitHub says
  *  `a-link`); that is why the fragment-link resolver feeds it headingSlugSource

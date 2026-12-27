@@ -33,7 +33,12 @@
 import { ensureSyntaxTree, type syntaxTree } from "@codemirror/language";
 import type { EditorState, Text } from "@codemirror/state";
 
-import { collectHeadings, headingSlugSource, slugifyHeadingText } from "./headings.js";
+import {
+  collectHeadings,
+  definedReferenceLabels,
+  headingSlugSource,
+  slugifyHeadingText,
+} from "./headings.js";
 import type { LinkTarget } from "./link-target.js";
 
 type Tree = ReturnType<typeof syntaxTree>;
@@ -79,6 +84,7 @@ const SLUG_INDEX_CACHE = new WeakMap<Tree, SlugIndex>();
  *  classifyLinkTarget never emits an empty slug. */
 function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
   const bySlug = new Map<string, number>();
+  const definedLabels = definedReferenceLabels(state, tree);
   for (const { from, to } of collectHeadings(state, tree)) {
     // TOTALITY GUARD (see the header): `tree` is an independent argument, so it
     // may be stale relative to a SHORTENED `state.doc`, and `doc.lineAt(from)`
@@ -100,7 +106,7 @@ function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
     // nodes so `# A [link](b)` is addressable as `#a-link` — the anchor GitHub
     // produces. It follows GitHub, not the Quoll rendering; see its contract for
     // where the two differ.
-    const base = slugifyHeadingText(headingSlugSource(state, tree, from, to));
+    const base = slugifyHeadingText(headingSlugSource(state, tree, from, to, definedLabels));
     if (base === "") {
       continue;
     }
@@ -126,7 +132,8 @@ function slugIndex(state: EditorState, tree: Tree): ReadonlyMap<string, number> 
 
 /** Slugs in document order from the same map as findHeadingBySlug, so every
  *  listed slug resolves. A partial tree covers a parse prefix and yields the
- *  corresponding prefix of the list. */
+ *  headings in it; one with a reference link keeps the label in its slug while the
+ *  definition is still unparsed. */
 export function headingSlugs(state: EditorState, tree: Tree): string[] {
   return [...slugIndex(state, tree).keys()];
 }
@@ -137,7 +144,7 @@ export function headingSlugs(state: EditorState, tree: Tree): string[] {
  *  `#my-section` and `#My%20Section` all arrive as `my-section`).
  *
  *  Only sees what `tree` covers — a partial tree cannot report a heading below
- *  its end. Callers that must not miss one pass a complete tree; see
+ *  its end, nor drop a reference label whose definition is below it. Callers that must not miss one pass a complete tree; see
  *  `resolveLinkTarget`'s `reach`. */
 // Exported for tests.
 export function findHeadingBySlug(state: EditorState, tree: Tree, slug: string): number | null {
