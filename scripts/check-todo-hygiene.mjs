@@ -25,7 +25,8 @@
 //       below for why some sections are exempt.
 //   (2) BRANCH-MARKER — every `🚧` in-flight entry names a `branch:`
 //       (`(branch: X)` or the legacy `<!-- branch: X -->` HTML form), i.e.
-//       an in-flight marker must say which branch it is in flight on.
+//       an in-flight marker must say which branch it is in flight on. Only a
+//       `🚧` right after the checkbox marks an entry as in flight.
 //   (3) GATED-REF — every `gated on the <name> entry` cross-reference
 //       resolves: `<name>` must appear in some OTHER entry title (**bold**)
 //       or heading in the file. Catches a dangling gate after a rename/delete.
@@ -172,7 +173,9 @@ export function analyzeTodo(text) {
       line: start + 1,
       heading,
       checked: cb[1].toLowerCase() === "x",
-      hasMarker: raw.includes("🚧"),
+      // Only a marker right after the checkbox claims the entry; one later in
+      // the line is prose that mentions the glyph.
+      hasMarker: cb[2].startsWith("🚧"),
       hasBranch: /\(branch:\s*[^)]+\)/.test(raw) || /<!--\s*branch:\s*.+?-->/.test(raw),
       title,
       block,

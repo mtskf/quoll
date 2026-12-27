@@ -115,6 +115,24 @@ describe("rule 2 — branch marker", () => {
     expect(v[0].line).toBe(3);
   });
 
+  it("catches a branchless claim whose 🚧 is not followed by a space", () => {
+    const doc = `### 🐛 Bugs
+
+- [ ] 🚧🐛 [LOW] **In flight, no branch named**
+  - Done when: shipped.
+`;
+    expect(lintBranchMarker(doc)).toHaveLength(1);
+  });
+
+  it("ignores an unclaimed entry that only mentions 🚧 in its text", () => {
+    const doc = `### 🐛 Bugs
+
+- [ ] 🐛 [LOW] **Clean up a stale 🚧 marker** — otherwise the 🚧 stays forever.
+  - Done when: shipped.
+`;
+    expect(lintBranchMarker(doc)).toEqual([]);
+  });
+
   it("accepts the modern (branch: …) form", () => {
     const doc = `### 🐛 Bugs
 
