@@ -91,6 +91,7 @@ import { type Interval, mergeIntervals } from "../bounded-recompute.js";
 import { headingRhythmLevel } from "../decorations/heading-rhythm.js";
 import { quollSyntaxExclusionZones } from "../decorations/orchestrator.js";
 import { pointInExclusionZone } from "../decorations/shared.js";
+import { headingAt } from "../headings.js";
 import { isRenderableListItem } from "../list/list-geometry.js";
 import { buildSortedRangeSet } from "../sorted-range-set.js";
 import { boundedRebuildPlan, expandChangedBlocks } from "../structural-guard.js";
@@ -205,10 +206,6 @@ export function foldPlaceholderDOM(view: EditorView, onclick: (event: Event) => 
 // quollHighlightSpec: H1 1.8em / H2 1.5em / H3 1.2em). H4–H6 render at body size,
 // so their gutter box is a normal row and they need no special cap.
 type HeadingLevel = 1 | 2 | 3;
-// ATX (`# …`) and Setext (`…\n===`) headings both carry the heading1/2/3 tags, so
-// both inflate the line box. Setext only reaches level 2; the [1-3] class is
-// harmless for it.
-const HEADING_NODE = /^(?:ATXHeading|SetextHeading)([1-3])$/;
 
 /** A gutter-line marker that ONLY adds a class (no `toDOM`). gutterLineClass
  *  applies it to the per-line gutter element across EVERY gutter — including the
@@ -249,8 +246,8 @@ function collectHeadingMarks(
     from: rangeFrom,
     to: rangeTo,
     enter: (node) => {
-      const match = HEADING_NODE.exec(node.name);
-      if (!match) {
+      const heading = headingAt(node);
+      if (!heading || heading.level > 3) {
         return;
       }
       // The marker rides a heading's FIRST line (the sole line for ATX, the title
@@ -263,7 +260,7 @@ function collectHeadingMarks(
         return;
       }
       lastLineFrom = lineFrom;
-      out.push({ from: lineFrom, marker: HEADING_GUTTER_MARKER[Number(match[1]) as HeadingLevel] });
+      out.push({ from: lineFrom, marker: HEADING_GUTTER_MARKER[heading.level as HeadingLevel] });
     },
   });
   return out;
@@ -923,15 +920,10 @@ export const quollFoldKeymap: readonly KeyBinding[] = [
 // Exported for tests.
 export const quollFoldKeymapExtension: Extension = keymap.of(quollFoldKeymap);
 
-// ATX (`# …`) or Setext (`…\n===`) heading node of ANY level 1–6 — the fold-
-// boundary constructs whose appearance INSIDE a mapped fold means a section was
-// split. Distinct from HEADING_NODE above (H1–H3 only, gutter row-scale).
-const ANY_HEADING_NODE = /^(?:ATXHeading|SetextHeading)[1-6]$/;
-
 /** True when a block-boundary LINE starts strictly inside `(lo, hi)` — i.e. the
  *  head line of a heading (any level) OR a list item, the two block kinds this
  *  reconcile clamps for (see the module header: headings fold via the headerIndent
- *  foldService, ListItem via foldNodeProp). Matched by node NAME, which
+ *  foldService, ListItem via foldNodeProp). Matched by node, which
  *  deliberately over-approximates `foldable()`: a heading or list item inside a
  *  blockquote never folds (`insideBlockquote` in cm/markdown.ts) but still counts
  *  as a boundary here. That only errs toward clamping the over-wide fold back to
@@ -963,7 +955,7 @@ function concealsFoldableBoundary(
       if (found) {
         return false;
       }
-      if (!ANY_HEADING_NODE.test(node.name) && node.name !== "ListItem") {
+      if (!headingAt(node) && node.name !== "ListItem") {
         return undefined;
       }
       const lineStart = state.doc.lineAt(node.from).from;

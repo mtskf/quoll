@@ -1,51 +1,49 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  atxHeadingText,
   collectHeadings,
   headingSlugSource,
-  headingText,
   slugifyHeadingText,
 } from "../../src/webview/cm/headings.js";
+import { linkDestination } from "../../src/webview/cm/link-destination.js";
 import { fullTree } from "./helpers/full-tree.js";
+
+// Real implementation, call count observable.
+vi.mock("../../src/webview/cm/link-destination.js", { spy: true });
 
 function stateOf(doc: string) {
   return EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
 }
 
-function treeOf(doc: string) {
-  return fullTree(stateOf(doc));
+function headingsOf(doc: string) {
+  const state = stateOf(doc);
+  return collectHeadings(state, fullTree(state));
 }
 
 describe("collectHeadings", () => {
   it("collects ATX headings in document order with level/from/to", () => {
-    const hs = collectHeadings(treeOf("# a\n\n### c\n\ntext\n"));
+    const hs = headingsOf("# a\n\n### c\n\ntext\n");
     expect(hs.map((h) => h.level)).toEqual([1, 3]);
     expect(hs[0].from).toBe(0);
     expect(hs.every((h) => h.to > h.from)).toBe(true);
   });
   it("ignores non-heading nodes (fenced code, plain text)", () => {
-    expect(
-      collectHeadings(treeOf("```\n# not a heading\n```\n\n## real\n")).map((h) => h.level)
-    ).toEqual([2]);
+    expect(headingsOf("```\n# not a heading\n```\n\n## real\n").map((h) => h.level)).toEqual([2]);
   });
 });
 
-describe("headingText", () => {
+describe("atxHeadingText", () => {
   it("strips the ATX opener and an optional closing run", () => {
-    expect(headingText("## Getting started")).toBe("Getting started");
-    expect(headingText("###   Spaced   ")).toBe("Spaced");
-    expect(headingText("## Closed ##")).toBe("Closed");
-    expect(headingText("#")).toBe("");
+    expect(atxHeadingText("## Getting started")).toBe("Getting started");
+    expect(atxHeadingText("###   Spaced   ")).toBe("Spaced");
+    expect(atxHeadingText("## Closed ##")).toBe("Closed");
+    expect(atxHeadingText("#")).toBe("");
   });
 
-  it("leaves `# #` as a stray hash — which slugs to nothing downstream", () => {
-    // Pins the KNOWN divergence from lint/rules/duplicate-heading-text.ts's
-    // copy, which strips the closing run FIRST and yields "". Both reach the
-    // same place for our purposes (second assertion), so the outline's
-    // long-standing behaviour is moved here unchanged rather than "fixed".
-    expect(headingText("# #")).toBe("#");
-    expect(slugifyHeadingText(headingText("# #"))).toBe("");
+  it("reads `# #` as empty: the second hash is a closing run", () => {
+    expect(atxHeadingText("# #")).toBe("");
   });
 });
 
@@ -82,7 +80,7 @@ describe("slugifyHeadingText", () => {
     // NOT a divergence pin any more: it is the statement that this function
     // makes no claim about its INPUT. Handed raw source it leaks the
     // destination, which is exactly why the fragment-link resolver feeds it
-    // headingSlugSource (below) rather than headingText.
+    // headingSlugSource (below) rather than headingDisplayText.
     expect(slugifyHeadingText("A [link](b)")).toBe("a-linkb");
   });
 
@@ -108,7 +106,7 @@ describe("headingSlugSource", () => {
   function slugOf(doc: string): string {
     const state = stateOf(doc);
     const tree = fullTree(state);
-    const [heading] = collectHeadings(tree);
+    const [heading] = collectHeadings(state, tree);
     expect(heading).toBeDefined();
     return slugifyHeadingText(headingSlugSource(state, tree, heading.from, heading.to));
   }
@@ -136,7 +134,7 @@ describe("headingSlugSource", () => {
     // an autolink's inner text and for a bare URL literal, where those bytes are
     // what the reader sees — and what GitHub slugs. Dropping `URL` by name made
     // a heading that is nothing but a URL produce the empty slug, i.e. no anchor
-    // at all; these three pin the parent gate that fixed it.
+    // at all; these three pin the destination gate that fixed it.
     expect(slugOf("# See https://example.com bare")).toBe("see-httpsexamplecom-bare");
     expect(slugOf("# See <https://example.com>")).toBe("see-httpsexamplecom");
     expect(slugOf("# https://example.com/docs")).toBe("httpsexamplecomdocs");
@@ -150,6 +148,16 @@ describe("headingSlugSource", () => {
     // apart. Gating on the parent alone erased both and left no anchor at all.
     expect(slugOf("# [https://example.com](dest)")).toBe("httpsexamplecom");
     expect(slugOf("# ![see https://alt.example](u.png)")).toBe("see-httpsaltexample");
+  });
+
+  it("looks a destination up once per link, however many URLs the heading has", () => {
+    // Each lookup scans the node's children, so one per URL would be quadratic.
+    const urls = Array.from({ length: 50 }, (_, i) => `https://x.test/${i}`).join(" ");
+    vi.mocked(linkDestination).mockClear();
+    expect(slugOf(`# [![alt](img) ${urls}](dest) ${urls}`)).toMatch(
+      /^alt-httpsxtest0-.*httpsxtest49$/
+    );
+    expect(linkDestination).toHaveBeenCalledTimes(2);
   });
 
   it("drops a link title — a tooltip is never rendered text", () => {

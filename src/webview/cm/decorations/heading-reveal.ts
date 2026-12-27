@@ -19,17 +19,9 @@
 import { RangeSetBuilder } from "@codemirror/state";
 import type { Decoration, DecorationSet } from "@codemirror/view";
 
+import { headingAt } from "../headings.js";
 import { absorbStructuralWhitespace, HIDE, intersectsAnySelection, REVEAL_MARK } from "./shared.js";
 import type { DecorationProvider } from "./types.js";
-
-const ATX_HEADING_PARENT = new Set([
-  "ATXHeading1",
-  "ATXHeading2",
-  "ATXHeading3",
-  "ATXHeading4",
-  "ATXHeading5",
-  "ATXHeading6",
-]);
 
 export const headingReveal: DecorationProvider = {
   build(ctx): DecorationSet {
@@ -39,7 +31,7 @@ export const headingReveal: DecorationProvider = {
         from: range.from,
         to: range.to,
         enter: (node) => {
-          if (!ATX_HEADING_PARENT.has(node.name)) {
+          if (headingAt(node)?.kind !== "atx") {
             return;
           }
           const line = ctx.state.doc.lineAt(node.from);

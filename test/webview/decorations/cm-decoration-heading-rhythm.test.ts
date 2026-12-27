@@ -109,7 +109,7 @@ describe("heading-rhythm provider — nascent lone setext (no heading affordance
   // A lone `-`/`=` typed under a paragraph parses as a SetextHeading but reads as
   // a bullet list in progress (see setext-nascent-reveal.ts). The font is demoted
   // there; rhythm padding must be suppressed in lock-step via the shared
-  // isNascentLoneSetextHeading predicate — else the paragraph keeps a heading's
+  // "setext-nascent" kind (headings.ts) — else the paragraph keeps a heading's
   // top spacing while looking like plain text.
   it("does NOT tag a lone `-` underline (nascent SetextHeading2)", () => {
     // "intro\n\nFoo\n-": SetextHeading2 [7,12], HeaderMark [11,12] "-" (lone).

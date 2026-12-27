@@ -53,7 +53,8 @@
 import { Decoration, type DecorationSet } from "@codemirror/view";
 
 import { decodeMarkdownDestination } from "../../../markdown/url-decode.js";
-import { isActionableLinkTarget, linkDestination, resolveLinkTarget } from "../link-resolve.js";
+import { linkDestination } from "../link-destination.js";
+import { isActionableLinkTarget, resolveLinkTarget } from "../link-resolve.js";
 import { classifyLinkTarget } from "../link-target.js";
 import { buildSortedRangeSet } from "../sorted-range-set.js";
 

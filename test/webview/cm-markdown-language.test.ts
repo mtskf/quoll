@@ -163,7 +163,7 @@ describe("re-implemented headerIndent folds byte-identically to upstream", () =>
   // line 0 returns null via the `node.from < start` parent-walk break guard.
   // Quoll-SPECIFIC divergence (NOT a parity oracle): a lone `-`/`=` setext
   // underline reads as a nascent bullet list, so quollLang suppresses its fold
-  // chevron via the shared isNascentLoneSetextHeading predicate — while upstream,
+  // chevron via the shared "setext-nascent" kind (headings.ts) — while upstream,
   // which has no such notion, still folds it as a heading.
   it("suppresses the fold chevron for a nascent lone `-`/`=` setext (diverges from upstream)", () => {
     for (const underline of ["-", "="]) {
@@ -211,11 +211,11 @@ describe("re-implemented headerIndent folds byte-identically to upstream", () =>
   it("a nascent lone setext mid-section is walked PAST, not treated as a same-level boundary (regression guard, diverges from upstream)", () => {
     // A nascent lone `-` sits between a level-2 `## A` section and a level-1 `# B`.
     // The nascent underline is Lezer-parsed as a SetextHeading2 (level 2). Because
-    // headingLevel() returns null for it (via isNascentLoneSetextHeading), sectionEnd
+    // headingLevel() returns null for the "setext-nascent" kind, sectionEnd
     // walks PAST it as non-boundary content and `## A` folds all the way to the line
     // before `# B`. The level-2 host section is deliberate: it makes the fixture
     // sensitive to the nascent guard itself. Revert-check: removing the
-    // isNascentLoneSetextHeading guard makes the `-` a real SetextHeading2 (level
+    // `kind !== "setext-nascent"` condition in headingLevel() makes the `-` a real SetextHeading2 (level
     // 2 <= 2) → an IMMEDIATE same-level boundary → `## A`'s section is empty →
     // foldHeadingRange returns null → this test reds. That is exactly why UPSTREAM,
     // which has no nascent notion, returns null here (asserted below as the

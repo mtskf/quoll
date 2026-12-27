@@ -1,0 +1,102 @@
+// The shared heading corpus: one heading per row, and what each consumer reads
+// from it. The three columns differ ON PURPOSE:
+//
+//   - `display`: the outline row. The heading's SOURCE text without its heading
+//     syntax: inline markup and internal whitespace stay as typed. A multi-line
+//     Setext heading is joined onto one line.
+//   - `slug`: the fragment that reaches the heading. Markup removed, GitHub style.
+//   - `lintInput`: the string `duplicate-heading-text` compares. The display text
+//     with whitespace runs collapsed, ATX headings only.
+//
+// `null` means that the consumer has nothing for this heading: the outline has no
+// row, no fragment reaches it, or the rule does not compare it.
+
+export type HeadingCorpusRow = {
+  readonly name: string;
+  readonly doc: string;
+  readonly display: string | null;
+  readonly slug: string | null;
+  readonly lintInput: string | null;
+};
+
+export const HEADING_CORPUS: readonly HeadingCorpusRow[] = [
+  // ATX
+  { name: "plain", doc: "# Alpha", display: "Alpha", slug: "alpha", lintInput: "Alpha" },
+  { name: "closing run", doc: "## Alpha ##", display: "Alpha", slug: "alpha", lintInput: "Alpha" },
+  { name: "empty with a closing run", doc: "# #", display: "", slug: null, lintInput: null },
+  { name: "indented", doc: "   # Alpha", display: "Alpha", slug: "alpha", lintInput: "Alpha" },
+  {
+    name: "internal whitespace run",
+    doc: "# A \t B",
+    display: "A \t B",
+    slug: "a-b",
+    lintInput: "A B",
+  },
+  { name: "content hash", doc: "# C#", display: "C#", slug: "c", lintInput: "C#" },
+  {
+    name: "inline markup",
+    doc: "# **Bold** [x](u)",
+    display: "**Bold** [x](u)",
+    slug: "bold-x",
+    lintInput: "**Bold** [x](u)",
+  },
+  { name: "quoted", doc: "> # Alpha", display: "Alpha", slug: "alpha", lintInput: "Alpha" },
+
+  // Setext: never a lint input
+  { name: "Setext h1", doc: "Alpha\n===", display: "Alpha", slug: "alpha", lintInput: null },
+  { name: "Setext h2", doc: "Alpha\n---", display: "Alpha", slug: "alpha", lintInput: null },
+  {
+    name: "Setext, indented",
+    doc: "   Alpha\n  ===",
+    display: "Alpha",
+    slug: "alpha",
+    lintInput: null,
+  },
+  {
+    name: "Setext, internal whitespace run",
+    doc: "A \t B\n===",
+    display: "A \t B",
+    slug: "a-b",
+    lintInput: null,
+  },
+  {
+    name: "Setext, hashes are content",
+    doc: "#Alpha #\n===",
+    display: "#Alpha #",
+    slug: "alpha",
+    lintInput: null,
+  },
+  {
+    name: "Setext, inline markup",
+    doc: "**Bold** [x](u)\n===",
+    display: "**Bold** [x](u)",
+    slug: "bold-x",
+    lintInput: null,
+  },
+  {
+    name: "Setext, multi-line",
+    doc: "Alpha\n  beta\n===",
+    display: "Alpha beta",
+    slug: "alpha-beta",
+    lintInput: null,
+  },
+  {
+    name: "Setext, multi-line in a quoted list item",
+    doc: "> - Alpha\n>   beta\n>   ---",
+    display: "Alpha beta",
+    slug: "alpha-beta",
+    lintInput: null,
+  },
+  // The quote's `>` sits between the `(` and the destination in the tree.
+  {
+    name: "Setext, quoted link with its destination on the next line",
+    doc: "> [Alpha](\n> secret)\n> ===",
+    display: "[Alpha]( secret)",
+    slug: "alpha",
+    lintInput: null,
+  },
+  // A lone `-` / `=` is shown as a paragraph (a list being typed), so the outline
+  // skips it. GitHub renders it as a heading, so its fragment resolves.
+  { name: "Setext, lone `-`", doc: "Alpha\n-", display: null, slug: "alpha", lintInput: null },
+  { name: "Setext, lone `=`", doc: "Alpha\n=", display: null, slug: "alpha", lintInput: null },
+];

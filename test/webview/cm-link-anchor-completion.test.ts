@@ -147,7 +147,8 @@ describe("linkAnchorCompletionSource", () => {
     const result = await linkAnchorCompletionSource(
       new CompletionContext(state, beforeCaret.length, false)
     );
-    expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
+    // The Setext heading being typed is itself a fragment target, as an ATX one is.
+    expect(result?.options.map(({ label }) => label)).toEqual(["notes", "see-x"]);
   });
 
   it("offers a slug after a 248-character typed prefix", async () => {
