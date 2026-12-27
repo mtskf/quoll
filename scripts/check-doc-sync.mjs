@@ -170,12 +170,9 @@ export function findDrift(protocolText, claudeMdText) {
 // link TEXT (`[pkg@1.2.3](https://…)`), where they read as destinations.
 const markdownParser = parser.configure(Table);
 
-/** Whether an href is a relative on-disk target. Schemes are listed rather than
- *  matched by shape, because `foo.ts:12` is shaped like one. The win32 rule
- *  covers `/x` as well as `C:/x` and `\\host`, on every platform. */
-function isRelativePath(href) {
-  return href !== "" && !/^(?:https?:|mailto:|#)/i.test(href) && !win32.isAbsolute(href);
-}
+// Hrefs that name no file. Schemes are listed rather than matched by shape,
+// because `foo.ts:12` is shaped like one.
+const NOT_A_PATH = /^(?:https?:|mailto:|#|$)/i;
 
 /** Every relative link destination in a Markdown text (inline links, images and
  *  reference definitions), with its 1-based line. `target` is the destination as
@@ -193,10 +190,15 @@ export function extractRelativeLinks(markdown) {
       }
       const target = markdown.slice(node.from, node.to);
       const href = decodeMarkdownDestination(target);
-      if (isRelativePath(href)) {
-        const line = markdown.slice(0, node.from).split("\n").length;
-        links.push({ line, target, path: linkPath(href) });
+      if (NOT_A_PATH.test(href)) {
+        return;
       }
+      const path = linkPath(href);
+      // The win32 rule covers `/x` as well as `C:/x` and `\\host`, on every platform.
+      if (win32.isAbsolute(path)) {
+        return;
+      }
+      links.push({ line: markdown.slice(0, node.from).split("\n").length, target, path });
     },
   });
   return links;
