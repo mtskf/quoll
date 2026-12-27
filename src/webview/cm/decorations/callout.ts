@@ -169,9 +169,8 @@ export function calloutTypeForOutermost(doc: Text, node: SyntaxNode): CalloutTyp
  *  the BLOCK-SCOPED reveal predicate (parity with fencedCodeBlockRevealed). A caret
  *  ANYWHERE in the block (the marker row OR any body line) reveals the editable
  *  `[!TYPE]` source; leaving the block conceals it. `node.to - 1` resolves the last
- *  CONTENT line even if a future Lezer overshoots node.to onto a trailing line
- *  (quoll-lezer-table-to-overshoots-trailing-line); boundary-inclusive via
- *  intersectsAnySelection. */
+ *  CONTENT line even if a future Lezer overshoots node.to onto a trailing line;
+ *  boundary-inclusive via intersectsAnySelection. */
 function calloutBlockRevealed(doc: Text, selection: EditorSelection, node: SyntaxNode): boolean {
   return intersectsAnySelection(selection, doc.lineAt(node.from).from, doc.lineAt(node.to - 1).to);
 }

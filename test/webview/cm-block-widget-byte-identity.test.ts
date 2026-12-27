@@ -498,8 +498,8 @@ describe("CRLF-seeded byte-identity: line-ending-aware widget anchors", () => {
     // Prose before the table + default cursor at 0 (in the prose) keeps the
     // caret off the table lines, so the field EMITS the widget rather than
     // revealing its source — otherwise the anchor loop below would be vacuous.
-    // A BLANK line separates the table from the trailer so Lezer's Table `.to`
-    // does not overshoot into it ([[quoll-lezer-table-to-overshoots-trailing-line]]).
+    // A BLANK line separates the table from the trailer so the trailer is
+    // not parsed as one more table row (GFM).
     const raw = `intro\r\n\r\n${rawTable}\r\n\r\ntrailer`;
     const parent = document.createElement("div");
     document.body.appendChild(parent);

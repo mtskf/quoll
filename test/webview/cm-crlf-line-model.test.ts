@@ -636,15 +636,17 @@ describe("editor — the document EOL comes from the wire, not from the content"
 });
 
 // The Done-when pin for "EOL on the protocol": a CRLF document with no line
-// break yet (every new .md on Windows). Inference read its EOL as LF, so the
-// first Enter posted "a\n"; the host canonicalised it to "a\r\n", the byte-exact
-// ack comparison failed, and the webview RESEEDED — visibly rewinding whatever
-// was typed while that Edit was in flight.
+// break yet (every new .md on Windows). History: inference read its EOL as LF, so
+// the first Enter posted "a\n"; the host canonicalised it to "a\r\n", the ack
+// comparison (byte-exact back then) failed, and the webview RESEEDED — visibly
+// rewinding whatever was typed while that Edit was in flight. The fold now ignores
+// line endings, so in this test a wrong EOL shows up only in the posted bytes.
 describe("editor — a no-newline CRLF document's first Enter folds its ack", () => {
   it("posts CRLF on the first Enter and folds the host echo instead of rewinding", () => {
     // Revert-check: derive the facet from the content again
     // (`quollDocumentEol.of(content.includes("\r\n") ? "\r\n" : "\n")`) → the
-    // first post is "a\n" and the echo reseeds, so both assertions below go red.
+    // posts are "a\n" and "a\nb", so both `content` assertions go red. The echo
+    // still folds, so the view assertion between them stays green.
     const G = 4242;
     vi.useFakeTimers();
     const { handle, view, commit } = mount();

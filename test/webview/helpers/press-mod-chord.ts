@@ -3,8 +3,7 @@ import { type EditorView, runScopeHandlers } from "@codemirror/view";
 /** Press a `Mod-` chord under BOTH platform normalisations of `Mod-` (Meta on mac,
  *  Ctrl elsewhere) and return how many presses were claimed. CM resolves `Mod-`
  *  once, from a platform probe that happy-dom answers non-deterministically, so a
- *  single-variant press is flaky (memory
- *  `[[quoll-cm-keymap-test-runscopehandlers-platform-flaky]]`). Exactly one variant
+ *  single-variant press is flaky. Exactly one variant
  *  matches on any platform — the caller's `toBe(1)` assertion pins that, so the pair
  *  can never silently degrade into "neither fired, nothing was tested".
  *

@@ -226,7 +226,8 @@ export type EditorHandle = {
    *  debounced caret-report to the host immediately. Wired by the shell to
    *  visibilitychange:hidden / pagehide / blur so a close cannot silently drop
    *  the last keystrokes OR strand the final caret inside its debounce window.
-   *  Single-flight-safe (delegates to edit-sync's flush → trySend). */
+   *  Delegates to edit-sync's `flush`, which posts even while an Edit is in
+   *  flight and then keeps a copy for the next ack to replay. */
   flushPending(): void;
   /** Switch to the text editor once every edit has settled on the host; a no-op
    *  while a switch is already in flight or the host is lost. Never rejects. */
@@ -434,7 +435,9 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
   // ONE definition on purpose, because both readers must agree byte for byte:
   // edit-sync's buffers are this function's output, and `applyDocument` compares
   // its result against the host's content. Two separately written conversions
-  // could drift, and then every host echo looks foreign — a reseed on every ack.
+  // could drift. If their TEXT differed, the ack fold would no longer recognise
+  // the held bytes and an ack would rewind newer keystrokes; if only their line
+  // endings differed, a matching Document would be diffed for nothing.
   // Reads `view.state` at call time, so a call made BEFORE a reseed dispatch sees
   // the OLD EOL (docEolComp is reconfigured inside that dispatch); never hoist
   // the facet read out of this closure.
@@ -809,11 +812,11 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // quollFoldKeymap). Fold ranges come from two places: heading sections via
         // Quoll's own re-implementation of lang-markdown's headerIndent
         // foldService (in cm/markdown.ts — re-implemented to avoid the markdown()
-        // wrapper's HTML language stack), and list items + GFM tables via
+        // wrapper's HTML language stack), and list items and other blocks via
         // lang-markdown's foldNodeProp on markdownLanguage.parser, MINUS the
-        // Blockquote/Paragraph/code-block subtraction (nonFoldableBlocks, also in
-        // cm/markdown.ts) so those show no chevron — both dormant until codeFolding
-        // mounts.
+        // Blockquote/Paragraph/code-block/Table subtraction (nonFoldableBlocks,
+        // also in cm/markdown.ts) so those show no chevron — both dormant until
+        // codeFolding mounts.
         // Auto-unfold on caret/edit is
         // native (foldState clears folds under the selection head). View-layer
         // only — folds are foldState decorations, byte-identical round-trip.

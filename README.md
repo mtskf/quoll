@@ -75,7 +75,7 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 - **Links that open** — click a link, or press `Ctrl/Cmd+Enter` with the caret in it, to open a workspace file, jump to a `#heading`, or open a code reference such as `src/foo.ts:42`.
 - **Rich blocks, rendered in place** — headings, lists, blockquotes, callouts (`[!TIP]`, `[!NOTE]`, …), images, and fenced code.
 - **Frontmatter panel** — YAML frontmatter renders as a metadata block.
-- **Folding** — fold a heading's section, a list item or a table from the chevron in the gutter.
+- **Folding** — fold a heading's section or a list item from the chevron in the gutter.
 - **Long blocks collapse** — long code blocks and blockquotes collapse behind a "Show more" bar, and code blocks get one-click copy. The fold keys expand or collapse the block at the caret; in a read-only document, Tab to the bar and press Enter.
 - **Heading-link suggestions** — type `#` inside a link destination, as in `[see](#`, to pick one of this document's headings; the suggested anchor is the one a click on the link jumps to.
 - **Workspace path suggestions** — type `](` to browse files relative to the document, or `![](` to browse images. Choose a folder to continue inside it.

@@ -13,12 +13,12 @@
 // every service returns null. The only seam that makes `foldable()` return null
 // on these lines is overriding the node's own `foldNodeProp` to return null.
 // Overriding `Paragraph` too is REQUIRED (the inner paragraph re-folds the
-// blockquote) and intended (a standalone multi-line paragraph is not in the
-// keep-foldable set). Code blocks are excluded by request — a code block does
+// blockquote) and intended (a standalone multi-line paragraph should not fold
+// either). Code blocks are excluded by request — a code block does
 // not need a fold affordance. A GFM table renders as a display-only block widget
 // (cm/table/), which is not a foldable construct, so a chevron on its rows is
-// meaningless — `Table` is subtracted too. The keep-foldable set is therefore
-// headings and lists; everything else is subtracted here.
+// meaningless — `Table` is subtracted too. Headings, lists and every Block type
+// not named here (HTMLBlock, CommentBlock, …) keep their fold.
 //
 // A NODE-TYPE subtraction on its own would leave anything else nested in a
 // blockquote foldable — the inner node owns that fold (a ListItem, a heading, or

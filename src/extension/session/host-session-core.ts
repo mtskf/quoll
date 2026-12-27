@@ -898,7 +898,8 @@ export function createHostSessionCore(context: HostSessionContext, deps: HostSes
         // epoch bump → replay-buffer drop, no corruption), needs a triple
         // coincidence to reach, and is strictly better than the pre-gate
         // behaviour, which posted the STORED label unconditionally. The durable
-        // fix is the liveness backstop tracked in the follow-up TODO entry.
+        // fix is the liveness backstop tracked in the .claude/docs/TODO.md entry
+        // 「version が読めないままの文書で、打った文字が host へ送られなくなる状態から抜ける」.
         const ackLabelObserved =
           event.settledVersion !== null ||
           (heldBase !== null && settled.lastAppliedDocVersion > heldBase);
@@ -936,7 +937,8 @@ export function createHostSessionCore(context: HostSessionContext, deps: HostSes
         //     spelled out for the neighbouring REFUSAL case below, where it makes
         //     that refusal a deterministic loss. On a document whose version never
         //     advances again the epoch stays put and the buffer is still replayed
-        //     (the quiet-document residual the follow-up TODO entry carries).
+        //     (the quiet-document residual that the TODO entry
+        //     「version が読めないままの文書で…」 carries).
         // Post-dispose no page replays it, which is why the branch below hands it
         // to rescueStash instead of dropping it. The page's own copy (webview/
         // kept-text.ts) waits for another Quoll page, which may never open.
@@ -966,7 +968,8 @@ export function createHostSessionCore(context: HostSessionContext, deps: HostSes
         // observing a version beyond `heldBase + ownContribution`. The cost is
         // then one spurious epoch bump — a replay-buffer drop, never corruption —
         // with the drained keystroke ALREADY on the document. Strictly shallower
-        // harm at a strictly deeper fault. Tracked in the follow-up TODO entry —
+        // harm at a strictly deeper fault. Tracked in the TODO entry
+        // 「version が読めないままの文書で…」 —
         // but NOT closed by that entry's ack-timeout / reseed-retry half, which
         // only unsticks a quiet document that can no longer post: the mis-scoring
         // happens inside the NEXT settlement's version-delta fallback above,

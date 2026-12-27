@@ -16,12 +16,12 @@
 // HOST→webview boundary — the reseed Document `post()` the harness records (the
 // exact signal the bug suppressed) carrying the on-disk content at a higher
 // docVersion. It does NOT assert the webview reducer then re-rendered: the E2E
-// host cannot observe the webview's applied state (memory
-// quoll-webview-focus-untestable-from-e2e-host), and the reducer's
+// host cannot observe the webview's applied state, and the reducer's
 // non-stale-Document application is already pinned by the webview unit suite
 // (src/webview/state.ts tests). Host post = correct coverage for THIS bug.
 //
-// SCOPE / boundary (see .claude/docs/LEARNING.md "External on-disk edits ..."):
+// SCOPE / boundary (see .claude/docs/learning/extension-host.md, 2026-07-04
+// "外部ディスク編集…"):
 // VS Code auto-reverts an externally-changed backing TextDocument ONLY when it
 // is NOT dirty — TextFileEditorModelManager skips the reload of dirty models to
 // avoid discarding unsaved edits. A dirty Quoll document (the user made unsaved

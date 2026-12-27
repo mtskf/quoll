@@ -1,6 +1,5 @@
 // Real-browser gate for the ChatGPT-style header bar on language-tagged fenced
-// blocks. happy-dom has no layout and drops calc()/var() (memories
-// quoll-happy-dom-no-layout-cssom-drops-calc / quoll-webview-css-bug-real-browser-harness),
+// blocks. happy-dom has no layout and drops calc()/var(),
 // so the header's REAL geometry — reserved top padding, the icon+language label on
 // the LEFT vs the copy button on the RIGHT, and their alignment ACROSS the
 // reveal/conceal migration (the two anchoring asymmetries the :has(+ …) + column-

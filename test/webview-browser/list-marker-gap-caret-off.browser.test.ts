@@ -26,7 +26,7 @@
 // the production bullet-reveal + bullet-marker theme, parks the caret OFF the
 // measured bullet line, sets a DISTINCTIVE gap, and asserts both halves consume
 // it in step. Real chromium only — happy-dom has no layout (coordsAtPos → null)
-// and drops var()/calc() from getComputedStyle (memory quoll-happy-dom-*).
+// and drops var()/calc() from getComputedStyle.
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";

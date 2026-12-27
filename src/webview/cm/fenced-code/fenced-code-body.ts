@@ -44,8 +44,7 @@ export type FencedCodeFenceLandmarks = {
  *  unclosed at EOF (body runs to the node's last content line — `node.to` is
  *  half-open so `node.to - 1` is the last content offset). Deriving the close
  *  line from the LAST CodeMark (NOT `node.to - 1`) keeps a Lezer `node.to` that
- *  overshoots a trailing line from drifting the close landmark
- *  (quoll-lezer-table-to-overshoots-trailing-line). */
+ *  overshoots a trailing line from drifting the close landmark. */
 export function fencedCodeFenceLandmarks(doc: Text, node: SyntaxNode): FencedCodeFenceLandmarks {
   const openLine = doc.lineAt(node.from);
   const marks = node.getChildren("CodeMark");
@@ -89,11 +88,11 @@ export function fencedCodeBodyLineSpan(
  *  collapse + blockquote edge migration) BOTH call this, so the two concealment
  *  surfaces can never disagree about which fences show. For a CLOSED block the
  *  span END comes from the closing fence's landmark line (derived from the LAST
- *  CodeMark, NOT node.to), so a Lezer node.to overshoot cannot drift it
- *  (quoll-lezer-table-to-overshoots-trailing-line). For an UNCLOSED block the
- *  fall-back `bodyEndLine` is node.to-derived — the SAME accepted contract
- *  `fencedCodeFenceLandmarks` already uses everywhere (the block-style panel span
- *  included), so this adds no new overshoot surface. Kept in this geometry module
+ *  CodeMark, NOT node.to), so a Lezer node.to overshoot cannot drift it. For
+ *  an UNCLOSED block the fall-back `bodyEndLine` is node.to-derived — the SAME
+ *  accepted contract `fencedCodeFenceLandmarks` already uses everywhere (the
+ *  block-style panel span included), so this adds no new overshoot
+ *  surface. Kept in this geometry module
  *  (rather than a separate visibility module) for cohesion — it is a thin function
  *  of the node's line span; a dedicated policy module is deferred until a second
  *  reveal-policy consumer appears (Codex #7). */

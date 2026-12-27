@@ -9,8 +9,8 @@ Why it exists: happy-dom has no layout engine and drops some CSS (e.g. negative
 `calc()` `text-indent`), so a whole class of bugs — proportional-font-measured
 list indent, block-widget geometry, scroll behaviour — is invisible in unit
 tests. This is the committed successor to the ephemeral scratchpad harness that
-had to be rebuilt every session. See the LEARNING.md entry _"real-browser preview
-harness"_ and the memory `[[quoll-webview-css-bug-real-browser-harness]]`.
+had to be rebuilt every session. See the entry _"real-browser preview
+harness"_ (2026-07-04) in `.claude/docs/learning/test-infrastructure.md`.
 
 No new dependencies: it uses Node built-ins plus the `esbuild` already in the
 repo, and reuses `createBuildConfigs` from `esbuild.config.mjs` so the served

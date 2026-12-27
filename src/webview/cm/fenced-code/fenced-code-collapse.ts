@@ -8,8 +8,7 @@
 // CodeMirror's native fold auto-unfold, so the caret can never be trapped).
 //
 // Block widgets MUST come from a StateField — CodeMirror throws on a ViewPlugin
-// `block: true` Decoration.replace (see CLAUDE.md block-widget invariant + memory
-// quoll-cm-block-widgets-must-be-statefield).
+// `block: true` Decoration.replace (see CLAUDE.md block-widget invariant).
 //
 // Display-only: decorations only, never a document change → byte-identical
 // round-trip, no `edit` posted (parity with every other fenced-code widget). The

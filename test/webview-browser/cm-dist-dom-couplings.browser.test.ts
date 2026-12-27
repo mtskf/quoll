@@ -2,7 +2,7 @@
 // theme/fold rules that reach into CM's *rendered* DOM structure (adjacency
 // combinators, CM-emitted gutter classes, a positioned gutter overlay). None are
 // checkable in happy-dom: it has no layout engine and drops the structural facts
-// these rules key on (see memory quoll-happy-dom-*). Each test renders the real
+// these rules key on. Each test renders the real
 // widget in headless Chromium and fails if a future CM bump silently changes the
 // DOM shape a shipped rule depends on. Cosmetic-only: a break here is a visual
 // regression, not a data-integrity one — hence the LOW-priority contract gate.
