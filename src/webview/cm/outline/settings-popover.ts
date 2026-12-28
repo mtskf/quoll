@@ -89,7 +89,7 @@ export type SettingsPopover = {
   /** Sync the active segments from current prefs (called by the outline right
    *  after it appends `el`, and again on every host echo). */
   syncFromState(): void;
-  /** Move focus into the dialog on open (ARIA APG modal-dialog convention).
+  /** Move focus into the dialog on open (the usual dialog convention).
    *  Lands on the first group's tabbable radio; the outline calls this right
    *  after it appends `el`. Focus-restore-to-trigger on close is the outline's
    *  job (it owns the trigger), so the popover only moves focus IN. */
@@ -104,7 +104,8 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
   const el = document.createElement("div");
   el.className = "quoll-settings-popover";
   el.setAttribute("role", "dialog");
-  el.setAttribute("aria-modal", "true");
+  // No aria-modal: the page behind stays usable while this is open. The outside
+  // press that closes it also acts on what it hit (outline-panel.ts openSettings).
   el.setAttribute("aria-label", "Editor settings");
 
   const buttonsByKey = new Map<EditorPrefKey, Map<string, HTMLButtonElement>>();
@@ -246,9 +247,9 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
   }
 
   // The dialog's tab stops are the roving-tabindex radios (one tabbable per
-  // group). aria-modal alone does not stop Tab from walking OUT to the page, so
-  // the trap below wraps at the boundaries to keep keyboard focus inside while
-  // the modal is open (ARIA APG modal-dialog).
+  // group). The dialog is non-modal, but Tab still wraps at the boundaries:
+  // the popover does not close itself on focus-out, so tabbing out of it could
+  // leave it open with focus elsewhere. Escape is the keyboard way out.
   function tabbableRadios(): HTMLButtonElement[] {
     return [...el.querySelectorAll<HTMLButtonElement>("[role='radio']")].filter(
       (r) => r.tabIndex === 0
@@ -270,7 +271,7 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
     }
     if (e.key === "Tab") {
       // Focus trap: wrap Tab/Shift+Tab at the first/last tab stop so focus never
-      // leaves the modal. Interior Tab moves fall through to native traversal
+      // leaves the popover. Interior Tab moves fall through to native traversal
       // between the roving groups. Stranding (focus sits on a radio that is NO
       // LONGER a tab stop) is not limited to the 2s no-echo fallback: a fast
       // second arrow-nav (guarded by activate()'s pending check, so it posts no
