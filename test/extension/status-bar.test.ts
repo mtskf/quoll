@@ -168,6 +168,67 @@ describe("countWords", () => {
     expect(countWords(`Intro\n${open}\ncode words\n${c.repeat(5)}\nOutro prose here`)).toBe(4);
   });
 
+  // Expected values below are commonmark.js's reading of the same input.
+  it("treats a marker line indented 4+ inside a fence as code, not a closer", () => {
+    expect(countWords("Intro\n~~~~\n    ~~~~\ncode words\n~~~~\nOutro prose here")).toBe(4);
+  });
+
+  it("does not open a backtick fence whose info string contains a backtick", () => {
+    expect(countWords("Intro\n```bad`info\nprose here")).toBe(4);
+    // An inline code span at the start of a line must not swallow the rest.
+    expect(countWords("```npm i``` installs it\n\nMore prose words here")).toBe(8);
+    // Tilde fences have no such restriction.
+    expect(countWords("Intro\n~~~ a`b\ncode words\n~~~\nOutro")).toBe(2);
+  });
+
+  it("excludes a fence that opens on a list marker line", () => {
+    expect(countWords("- ~~~\n  code words\n  ~~~\n\nOutro prose here")).toBe(3);
+    expect(countWords("1. ```js\r\n   code words\r\n   ```\r\n\r\nOutro prose here")).toBe(3);
+  });
+
+  it("measures fence indentation from the enclosing list item's content", () => {
+    // Indent 4 is a normal fence position inside a nested item...
+    expect(countWords("- a\n  - b\n\n    ```js\n    code words\n    ```\n\nOutro prose here")).toBe(
+      5
+    );
+    // ...but not at the top level, where it is indented code.
+    expect(countWords("Intro\n\n    ```\n\nOutro prose here")).toBe(4);
+  });
+
+  it("ends an unclosed fence where its list item ends", () => {
+    expect(countWords("- ~~~\n  code words\nOutro prose here")).toBe(3);
+  });
+
+  it("does not read a spaced thematic break as list items", () => {
+    expect(countWords("* * *\n\n  ```\ncode\n  ```\n\nOutro prose here")).toBe(3);
+    // Indented code after the break, not a fence inside a list.
+    expect(countWords("Intro\n\n- - -\n\n    ~~~\n    code words\n    ~~~\nOutro")).toBe(4);
+  });
+
+  it("measures tab indentation in 4-column tab stops", () => {
+    expect(countWords("Intro\n\n\t~~~\n\nOutro prose here")).toBe(4);
+    // The tab after `-` ends at column 4, so the fence closes at column 4.
+    expect(countWords("-\t~~~\n    code words\n    ~~~\nOutro")).toBe(1);
+    // ...and a line at column 2 is outside the item, which ends the fence.
+    expect(countWords("-\t~~~\n  prose here")).toBe(2);
+  });
+
+  it("does not take a non-breaking space for fence indentation or padding", () => {
+    expect(countWords("Intro\n~~~\n~~~\u00a0\ncode words\n~~~\nOutro")).toBe(2);
+    expect(countWords("Intro\n\u00a0~~~\nprose here")).toBe(3);
+  });
+
+  it("ends an empty list item at the blank line after it", () => {
+    expect(countWords("-\n\n  ```\ncode\n  ```\n\nOutro prose here")).toBe(3);
+    // Only the empty item ends; the one around it stays open.
+    expect(countWords("- a\n\n  -\n\n    ~~~\n    code words\n    ~~~\n\nOutro")).toBe(2);
+  });
+
+  it("reads 5+ spaces after a list marker as indented code, not a fence", () => {
+    expect(countWords("-     ~~~\n      code words\n      ~~~\nOutro")).toBe(3);
+    expect(countWords("-    ~~~\n     code words\n     ~~~\nOutro")).toBe(1);
+  });
+
   it("does not mistake a later `---` thematic break for frontmatter", () => {
     expect(countWords("Intro words\n\n---\n\nMore words")).toBe(4);
   });

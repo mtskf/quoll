@@ -89,15 +89,42 @@ export function formatLanguageLabel(languageId: string): string {
  *  editors; kept as a single named constant so the rule is greppable. */
 const READING_WPM = 200;
 
+/** The line without trailing padding (or the \r of a CRLF document), its tabs
+ *  expanded to CommonMark's 4-column tab stops so indentation can be compared
+ *  in columns. Only spaces and tabs count as padding: `trimEnd()` would also
+ *  drop a non-breaking space, which is content. */
+function normaliseLine(line: string): string {
+  let end = line.length;
+  while (end > 0 && " \t\r".includes(line[end - 1])) {
+    end--;
+  }
+  const trimmed = line.slice(0, end);
+  if (!trimmed.includes("\t")) {
+    return trimmed;
+  }
+  let out = "";
+  for (const char of trimmed) {
+    out += char === "\t" ? " ".repeat(4 - (out.length % 4)) : char;
+  }
+  return out;
+}
+
 /** Strip leading YAML frontmatter + fenced code blocks so neither inflates the
  *  prose word count / reading-time. Rule (line-based, no Markdown parse):
  *   - Frontmatter: only when the FIRST line is exactly `---`; stripped through
  *     the next `---` or `...` fence line. An unterminated opener is left intact
  *     (over-count beats swallowing the whole document).
- *   - Fenced code: a ``` or ~~~ opener (any indent / info string) through the
- *     first bare closing fence of the same marker char and at least the
- *     opener's length (CommonMark), so a shorter inner fence stays code; an
- *     unterminated fence runs to end-of-document. Fence lines are dropped too. */
+ *   - Fenced code: a ``` or ~~~ opener, on its own line or after list markers,
+ *     through the first bare closing fence of the same marker char and at least
+ *     the opener's length, so a shorter inner fence stays code. Both may be
+ *     indented at most 3 columns, and a backtick opener's info string holds no
+ *     backtick (that line is an inline code span). An unterminated fence runs to
+ *     the end of its list item, or of the document. Fence lines are dropped too.
+ *     Indentation counts from the enclosing list item's content, not from the
+ *     line start: a fence in a nested item normally sits 4+ columns in.
+ *  Known limitation: no paragraph state is kept, so lazy continuation lines and
+ *  a marker that cannot interrupt a paragraph (`2.` right after text) are read
+ *  as if they stood alone. */
 function stripNonProse(text: string): string {
   const lines = text.split("\n");
   let start = 0;
@@ -113,24 +140,80 @@ function stripNonProse(text: string): string {
   }
 
   const out: string[] = [];
+  // Content columns of the open list items, outermost first.
+  const items: number[] = [];
+  // Whether the previous line was a bare marker, leaving the innermost empty.
+  let emptyItem = false;
   // The open fence's marker run (e.g. "~~~~"); "" when outside a fence.
   let fence = "";
   for (let i = start; i < lines.length; i++) {
     const line = lines[i];
-    if (fence === "") {
-      const opener = /^\s*(```+|~~~+)/.exec(line);
-      if (opener) {
-        fence = opener[1];
-        continue;
+    const probe = normaliseLine(line);
+    let column = probe.search(/[^ ]/);
+    if (column === -1) {
+      // A blank line ends an item that has no content yet, but no other item
+      // and no fence.
+      if (emptyItem) {
+        items.pop();
+        emptyItem = false;
       }
-      out.push(line);
+      if (fence === "") {
+        out.push(line);
+      }
       continue;
     }
-    // Inside a fence: a bare fence line (no info string) of the same marker
-    // char and at least the opener's length closes it.
-    const closer = /^\s*(```+|~~~+)\s*\r?$/.exec(line);
-    if (closer && closer[1][0] === fence[0] && closer[1].length >= fence.length) {
+    emptyItem = false;
+    while (items.length > 0 && column < items[items.length - 1]) {
+      items.pop();
+      // No item opens inside a fence, so an open fence belongs to the innermost.
       fence = "";
+    }
+    let base = items[items.length - 1] ?? 0;
+
+    if (fence !== "") {
+      const closer = /^(`{3,}|~{3,})$/.exec(probe.slice(column));
+      if (column - base <= 3 && closer?.[1].startsWith(fence)) {
+        fence = "";
+      }
+      continue;
+    }
+
+    // Where a thematic break could start: the line's tail made of one repeated
+    // `-` or `*`. Found once per line, so a long marker run stays linear.
+    let breakStart = probe.length;
+    const last = probe[probe.length - 1];
+    while (
+      breakStart > column &&
+      (probe[breakStart - 1] === last || probe[breakStart - 1] === " ")
+    ) {
+      breakStart--;
+    }
+
+    // Step over list markers until a fence opener or other content.
+    while (column - base <= 3) {
+      const rest = probe.slice(column);
+      const opener = /^(?:(`{3,})[^`]*$|(~{3,}))/.exec(rest);
+      if (opener) {
+        fence = opener[1] ?? opener[2];
+        break;
+      }
+      // `* * *` is a thematic break, not three nested list items.
+      if (column >= breakStart && /^([-*])(?: *\1){2}/.test(rest)) {
+        break;
+      }
+      const marker = /^([-+*]|\d{1,9}[.)])( +|$)/.exec(rest);
+      if (!marker) {
+        break;
+      }
+      // 5+ spaces after a marker are one separator plus indented code.
+      const gap = marker[2].length > 4 ? 1 : Math.max(marker[2].length, 1);
+      base = column + marker[1].length + gap;
+      items.push(base);
+      column += marker[0].length;
+      emptyItem = column === probe.length;
+    }
+    if (fence === "") {
+      out.push(line);
     }
   }
   return out.join("\n");
