@@ -1526,6 +1526,34 @@ describe("quollOutline settings popover wiring", () => {
     expect(host.querySelector(".quoll-settings-popover")).toBeNull();
   });
 
+  it("an outside press closes the popover AND still reaches the heading behind it", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { view, host } = mount("# Alpha\n\nbody\n\n## Beta\n");
+    hoverToggle(host);
+    pinEl(host).click();
+    (host.querySelector(".quoll-outline-settings") as HTMLButtonElement).click();
+    const beta = host.querySelectorAll<HTMLElement>(".quoll-outline-item")[1];
+    const notCancelled = beta.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, cancelable: true })
+    );
+    expect(notCancelled).toBe(true);
+    expect(host.querySelector(".quoll-settings-popover")).toBeNull();
+    beta.click();
+    expect(view.state.selection.main.head).toBe(view.state.doc.line(5).from);
+  });
+
+  it("a press on the gear leaves the popover to the click, which closes it", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { host } = mount("# H1");
+    hoverToggle(host);
+    const gear = host.querySelector(".quoll-outline-settings") as HTMLButtonElement;
+    gear.click();
+    gear.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+    expect(host.querySelector(".quoll-settings-popover")).not.toBeNull();
+    gear.click();
+    expect(host.querySelector(".quoll-settings-popover")).toBeNull();
+  });
+
   it("closing the sidebar closes the popover", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { view, host } = mount("# H1");

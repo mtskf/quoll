@@ -475,12 +475,16 @@ class OutlinePanel implements PluginValue {
     this.footerEl.appendChild(popover.el); // footer is position:relative (styles.css)
     // The popover synced its active state at construction; no open() call.
     this.settingsToggleEl.setAttribute("aria-expanded", "true");
-    // Modal-dialog convention: move focus INTO the dialog on open (the popover
-    // traps Tab; closeSettings restores focus to this trigger). Do it after
+    // Dialog convention: move focus INTO the dialog on open (the popover wraps
+    // Tab; closeSettings restores focus to this trigger). Do it after
     // aria-expanded so ATs announce the expanded gear before the focus lands.
     popover.focusInitial();
     // Click-outside: a pointerdown outside the popover AND not on the gear closes
     // it. Ignoring the gear prevents the pointerdown→close then click→reopen flap.
+    // The press is deliberately NOT cancelled: the popover is non-modal, so the
+    // same click also acts on what it hit, exactly as it would with the popover
+    // closed. That includes toggling a task checkbox, which edits the document —
+    // an accepted cost of not swallowing the user's click.
     this.onDocPointerDown = (e: Event) => {
       const target = e.target as Node | null;
       if (

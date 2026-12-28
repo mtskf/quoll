@@ -133,9 +133,10 @@ describe("createSettingsPopover", () => {
     expect(onChange).toHaveBeenCalledWith("quoll.editor.fontFamily", "serif");
   });
 
-  it("marks the dialog aria-modal so ATs treat it as modal", () => {
+  it("is a dialog without aria-modal (the page behind stays usable)", () => {
     const { popover } = make();
-    expect(popover.el.getAttribute("aria-modal")).toBe("true");
+    expect(popover.el.getAttribute("role")).toBe("dialog");
+    expect(popover.el.hasAttribute("aria-modal")).toBe(false);
   });
 
   it("focusInitial moves focus to the first group's tabbable radio", () => {
