@@ -209,6 +209,8 @@ describe("countWords", () => {
     expect(countWords("Intro\n\n\t~~~\n\nOutro prose here")).toBe(4);
     // The tab after `-` ends at column 4, so the fence closes at column 4.
     expect(countWords("-\t~~~\n    code words\n    ~~~\nOutro")).toBe(1);
+    // ...and a line at column 2 is outside the item, which ends the fence.
+    expect(countWords("-\t~~~\n  prose here")).toBe(2);
   });
 
   it("does not take a non-breaking space for fence indentation or padding", () => {
@@ -219,7 +221,7 @@ describe("countWords", () => {
   it("ends an empty list item at the blank line after it", () => {
     expect(countWords("-\n\n  ```\ncode\n  ```\n\nOutro prose here")).toBe(3);
     // Only the empty item ends; the one around it stays open.
-    expect(countWords("- a\n  -\n\n    ~~~\n    code words\n    ~~~\n\nOutro")).toBe(2);
+    expect(countWords("- a\n\n  -\n\n    ~~~\n    code words\n    ~~~\n\nOutro")).toBe(2);
   });
 
   it("reads 5+ spaces after a list marker as indented code, not a fence", () => {
