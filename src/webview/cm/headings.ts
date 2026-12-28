@@ -155,10 +155,16 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *  destination gate in withoutMarkup. `LinkLabel` is dropped by name only because
  *  headingSlugSource first sets apart every pair that is not a reference.
  *
- *  Known divergences: Lezer's `Entity` stops at 30 characters after the `&`, which
- *  leaves one HTML name literal, `&CounterClockwiseContourIntegral;`. And Lezer
- *  reads any `[a]` as a link without looking it up, and a link cannot hold another,
- *  so in `[x [a] y][ref]` it does not pair `[ref]` and the slug keeps `ref`. */
+ *  Known divergences, all from how Lezer parses:
+ *  - `Entity` stops at 30 characters after the `&`, which leaves one HTML name
+ *    literal, `&CounterClockwiseContourIntegral;`.
+ *  - Any `[a]` is a link, defined or not. A link cannot hold another, so in
+ *    `[x [a] y][ref]` the `[ref]` is not paired and the slug keeps `ref`. Emphasis
+ *    cannot cross its brackets, so `[_a] b_` keeps its underscores. Looking up a lone
+ *    `[a]` would fix both, but then the slug of `## [1.2.0]` would hang on a
+ *    definition, and a partial tree would end the index there (buildSlugIndex).
+ *  - A definition whose title starts on the next line and spans lines is a
+ *    paragraph, together with the definitions right after it. */
 const SLUG_EXCLUDED_NODES = new Set([
   "HeaderMark",
   "LinkMark",
