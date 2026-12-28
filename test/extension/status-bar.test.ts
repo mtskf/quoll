@@ -216,6 +216,17 @@ describe("countWords", () => {
     expect(countWords("Intro\n\u00a0~~~\nprose here")).toBe(3);
   });
 
+  it("ends an empty list item at the blank line after it", () => {
+    expect(countWords("-\n\n  ```\ncode\n  ```\n\nOutro prose here")).toBe(3);
+    // Only the empty item ends; the one around it stays open.
+    expect(countWords("- a\n  -\n\n    ~~~\n    code words\n    ~~~\n\nOutro")).toBe(2);
+  });
+
+  it("reads 5+ spaces after a list marker as indented code, not a fence", () => {
+    expect(countWords("-     ~~~\n      code words\n      ~~~\nOutro")).toBe(3);
+    expect(countWords("-    ~~~\n     code words\n     ~~~\nOutro")).toBe(1);
+  });
+
   it("does not mistake a later `---` thematic break for frontmatter", () => {
     expect(countWords("Intro words\n\n---\n\nMore words")).toBe(4);
   });

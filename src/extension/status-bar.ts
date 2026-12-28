@@ -142,6 +142,8 @@ function stripNonProse(text: string): string {
   const out: string[] = [];
   // Content columns of the open list items, outermost first.
   const items: number[] = [];
+  // Whether the previous line was a bare marker, leaving the innermost empty.
+  let emptyItem = false;
   // The open fence's marker run (e.g. "~~~~"); "" when outside a fence.
   let fence = "";
   for (let i = start; i < lines.length; i++) {
@@ -149,12 +151,18 @@ function stripNonProse(text: string): string {
     const probe = normaliseLine(line);
     let column = probe.search(/[^ ]/);
     if (column === -1) {
-      // A blank line ends neither a list item nor a fence.
+      // A blank line ends an item that has no content yet, but no other item
+      // and no fence.
+      if (emptyItem) {
+        items.pop();
+        emptyItem = false;
+      }
       if (fence === "") {
         out.push(line);
       }
       continue;
     }
+    emptyItem = false;
     while (items.length > 0 && column < items[items.length - 1]) {
       items.pop();
       // No item opens inside a fence, so an open fence belongs to the innermost.
@@ -202,6 +210,7 @@ function stripNonProse(text: string): string {
       base = column + marker[1].length + gap;
       items.push(base);
       column += marker[0].length;
+      emptyItem = column === probe.length;
     }
     if (fence === "") {
       out.push(line);
