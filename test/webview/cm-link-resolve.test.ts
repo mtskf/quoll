@@ -185,6 +185,46 @@ describe("findHeadingBySlug", () => {
   });
 });
 
+describe("a fragment written for the slugs of earlier versions", () => {
+  // They collapsed every whitespace run to one hyphen, so `# A & B` was `a-b`.
+  it.each([
+    ["# A & B", "a-b"],
+    ["# A\tB", "a-b"],
+    ["# A&nbsp;B", "a-b"],
+    ["# 🚧 Work", "work"],
+    ["# A` b `C", "a-b-c"],
+    ["Alpha\nbeta\n===", "alpha-beta"],
+  ])("still reaches %j as #%s", (heading, slug) => {
+    expect(lookup(`text\n\n${heading}`, slug)).toBe("text\n\n".length);
+  });
+
+  it("yields to a heading whose GitHub slug it is, wherever that heading is", () => {
+    const doc = "# A & B\n\n# A B";
+    expect(lookup(doc, "a--b")).toBe(0);
+    expect(lookup(doc, "a-b")).toBe(doc.indexOf("# A B"));
+  });
+
+  it("keeps its duplicate suffix without renumbering the GitHub slugs", () => {
+    const doc = "# A & B\n\n# A + B\n\n# A B\n\n# A B";
+    const state = stateOf(doc);
+    expect(headingSlugs(state, fullTree(state))).toEqual(["a--b", "a--b-1", "a-b", "a-b-1"]);
+    expect(lookup(doc, "a-b-1")).toBe(doc.lastIndexOf("# A B"));
+    expect(lookup(doc, "a-b-2")).toBe(doc.indexOf("# A B"));
+    expect(lookup("# A & B\n\n# A + B", "a-b-1")).toBe(doc.indexOf("# A + B"));
+  });
+
+  it("waits for the complete tree, where no later heading can claim it", () => {
+    const doc = `# A & B\n\n${"filler paragraph text\n\n".repeat(4000)}# A B\n`;
+    const state = stateOf(doc);
+    // DELIBERATELY partial, like the far-heading fixtures here.
+    const partial = ensureSyntaxTree(state, 200, 50) ?? syntaxTree(state);
+    expect(partial.length).toBeLessThan(state.doc.length);
+    expect(findHeadingBySlug(state, partial, "a--b")).toBe(0);
+    expect(findHeadingBySlug(state, partial, "a-b")).toBeNull();
+    expect(findHeadingBySlug(state, fullTree(state), "a-b")).toBe(doc.lastIndexOf("# A B"));
+  });
+});
+
 describe("a reference label whose definition is not parsed yet", () => {
   // `[a][ref]` slugs `aref` until the definition at the end is seen, then `a`, which
   // also renumbers the later `# a`. The partial tree must offer neither guess.

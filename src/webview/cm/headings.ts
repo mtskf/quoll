@@ -25,7 +25,6 @@ import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 import { gfmParser } from "../../markdown/gfm-parser.js";
 import { decodeNumericEntity } from "../../markdown/numeric-entity.js";
 import { leadingFrontmatterEnd } from "./frontmatter/detect.js";
-import { linkDestination } from "./link-destination.js";
 import { decodeNamedEntity } from "./named-entity.js";
 
 type Tree = ReturnType<typeof syntaxTree>;
@@ -141,21 +140,18 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *  whose references Quoll leaves visible as source. Inline code stays literal,
  *  and so does a name that HTML does not define.
  *
- *  Membership measured against the real Lezer GFM tree: `HeaderMark` covers the
- *  opener, the closing `#` run and a Setext underline (which is why
- *  headingSlugSource needs no heading regex), `LinkMark` covers `[`, `]`, `(`,
- *  `)` and an image's `![`, `LinkTitle` is the `"tooltip"` tail of `[x](u "tooltip")`, and `Comment` /
- *  `ProcessingInstruction` are the raw-HTML forms (`<!-- … -->`, `<? … ?>`)
- *  GitHub omits from an anchor. Content-bearing wrappers (`Link`, `Image`, `StrongEmphasis`,
- *  `InlineCode`, `Autolink`, …) are absent on purpose: excluding a wrapper would
- *  delete the text it wraps. `QuoteMark` (the `>` of a quoted Setext heading's
- *  continuation line) is absent because slugifyHeadingText drops it as punctuation.
- *
- *  `URL` is conditional and must NEVER be dropped by name alone — see the
- *  destination gate in withoutMarkup. `LinkLabel` is dropped by name only because
+ *  Membership measured against the real Lezer GFM tree: `LinkMark` covers `[`, `]`, `(`,
+ *  `)` and an image's `![`, and `Comment` / `ProcessingInstruction` are the raw-HTML forms
+ *  (`<!-- … -->`, `<? … ?>`) GitHub omits from an anchor. Content-bearing wrappers (`Link`,
+ *  `Image`, `StrongEmphasis`, `Autolink`, …) are absent on purpose: excluding a wrapper
+ *  would delete the text it wraps. So is `URL`, because a bare or `<…>` URL is visible
+ *  text; a link's destination and title go with the tail that its `(` opens, in
+ *  withoutMarkup. That also reads `HeaderMark`, `QuoteMark` and `InlineCode`, whose
+ *  surrounding or inner whitespace needs care. `LinkLabel` is dropped by name only because
  *  headingSlugSource first sets apart every pair that is not a reference.
  *
- *  Known divergences, all from how Lezer parses:
+ *  Known divergences: GitHub leaves an image's alt text and a character like `½` out of
+ *  the anchor, and Quoll keeps them. The others come from how Lezer parses:
  *  - `Entity` stops at 30 characters after the `&`, which leaves one HTML name
  *    literal, `&CounterClockwiseContourIntegral;`.
  *  - Any `[a]` is a link, defined or not. A link cannot hold another, so in
@@ -167,12 +163,8 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *    paragraph, which takes in the definitions right after it, so those count as
  *    undefined. The definition itself is still read. */
 const SLUG_EXCLUDED_NODES = new Set([
-  "HeaderMark",
   "LinkMark",
-  "LinkTitle",
   "LinkLabel",
-  "URL",
-  "CodeMark",
   "EmphasisMark",
   "StrikethroughMark",
   "HTMLTag",
@@ -279,7 +271,7 @@ const MAX_BREAK_ROUNDS = 8;
  *  headingDisplayText cannot do this job: it keeps the inline markup, because the
  *  outline shows the source text.
  *
- *  "Markup" means SLUG_EXCLUDED_NODES, with a gate for a link's destination. The
+ *  "Markup" means SLUG_EXCLUDED_NODES and the `(…)` tail of an inline link. The
  *  label of a reference is markup only when `labels` (referenceLabels) has its
  *  definition. Otherwise `[a][b]` is ordinary text on GitHub, but Lezer pairs it
  *  without looking `b` up, which hides the inline content of `b` and can take the
@@ -294,9 +286,10 @@ const MAX_BREAK_ROUNDS = 8;
  *  Returns null when a label is undefined in an incomplete tree: its definition may
  *  be further down, so the slug is not known yet.
  *
- *  Returns the stitched text unslugged and untrimmed — the caller pipes it
- *  through slugifyHeadingText, which trims and collapses the whitespace the
- *  removed marks leave behind.
+ *  Returns the stitched text unslugged. Its spaces are the ones GitHub counts,
+ *  including those around a removed node (`A <!-- x --> B` keeps two). Whitespace that
+ *  is in the source but not in the rendered text becomes a `\n`, which
+ *  slugifyHeadingText drops and legacyHeadingSlug still reads as whitespace.
  *
  *  TOTAL BY CONTRACT — reachable from a decoration provider via link-resolve.ts.
  *  `sliceString` is the only primitive here that a bad span can make throw, so a
@@ -344,16 +337,60 @@ export function headingSlugSource(
   }
 }
 
-/** The text of `[from, to)` without its markup. See headingSlugSource. */
+/** The first position in `[pos, to)` that is not a space or tab, or `to`. */
+function skipBlanks(state: EditorState, pos: number, to: number): number {
+  let at = pos;
+  while (at < to && /[ \t]/.test(state.doc.sliceString(at, at + 1))) {
+    at += 1;
+  }
+  return at;
+}
+
+/** The text of an `InlineCode` node as CommonMark renders it: a line break is a space,
+ *  and one space of padding goes when both ends have it and there is other content. The
+ *  padding becomes a `\n` (see headingSlugSource). */
+function inlineCodeText(state: EditorState, node: SyntaxNode): string {
+  const end = node.lastChild?.from ?? node.to;
+  let cursor = node.firstChild?.to ?? node.from;
+  let text = "";
+  for (const mark of node.getChildren("QuoteMark")) {
+    text += state.doc.sliceString(cursor, mark.from);
+    cursor = skipBlanks(state, mark.to, end);
+  }
+  text = (text + state.doc.sliceString(cursor, end)).replace(/\n[ \t]*/g, " ");
+  return text.startsWith(" ") && text.endsWith(" ") && /[^ ]/.test(text)
+    ? `\n${text.slice(1, -1)}\n`
+    : text;
+}
+
+/** The text of `[from, to)`, a whole heading, without its markup. See headingSlugSource.
+ *  The lookbehinds keep a long whitespace run linear, as in atxHeadingText. */
 function withoutMarkup(state: EditorState, tree: Tree, from: number, to: number): string {
   let text = "";
   let cursor = from;
-  // Collected on entering each link, so that every URL is a lookup, not a scan.
-  const destinations = new Set<number>();
+  // Spaces and tabs around a line break are not rendered.
+  const textUpTo = (end: number) =>
+    state.doc.sliceString(cursor, end).replace(/(?<![ \t])[ \t]*\n[ \t]*/g, "\n");
+  // Nor are those before a block mark or the end of the heading.
+  const lineUpTo = (end: number) => textUpTo(end).replace(/(?<![ \t])[ \t]+$/, "");
   tree.iterate({
     from,
     to,
     enter: (node) => {
+      if (node.name === "HeaderMark" || node.name === "QuoteMark") {
+        if (node.from >= cursor) {
+          text += lineUpTo(node.from);
+          cursor = skipBlanks(state, node.to, to);
+        }
+        return;
+      }
+      if (node.name === "InlineCode") {
+        if (node.from >= cursor) {
+          text += textUpTo(node.from) + inlineCodeText(state, node.node);
+          cursor = node.to;
+        }
+        return false;
+      }
       // Decode an `Entity` for GitHub parity, even a numeric one that
       // numeric-entity-reveal leaves visible as source (inline code has no
       // Entity nodes, so it stays literal). `node.from >= cursor` skips an
@@ -363,57 +400,43 @@ function withoutMarkup(state: EditorState, tree: Tree, from: number, to: number)
           const raw = state.doc.sliceString(node.from, node.to);
           const decoded = decodeNumericEntity(raw) ?? decodeNamedEntity(raw);
           if (decoded !== null) {
-            text += state.doc.sliceString(cursor, node.from) + decoded;
+            text += textUpTo(node.from) + decoded;
             cursor = node.to;
           }
-        }
-        return;
-      }
-      if (node.name === "Link" || node.name === "Image") {
-        const destination = linkDestination(node.node, state.doc);
-        if (destination) {
-          destinations.add(destination.from);
         }
         return;
       }
       if (!SLUG_EXCLUDED_NODES.has(node.name)) {
         return;
       }
-      // `URL` is markup ONLY as a link/image destination. GFM autolinks inside
-      // link text and alt text too, so `[https://x](dest)` has two `URL` children
-      // and the first is visible text; a bare or `<…>` URL is content as well.
-      if (node.name === "URL" && !destinations.has(node.from)) {
-        return;
-      }
       if (node.from > cursor) {
-        text += state.doc.sliceString(cursor, node.from);
+        text += textUpTo(node.from);
       }
       // Math.max, not a bare assign: an excluded node can sit inside another
       // excluded node's range (the enter order is pre-order, so the parent is
       // consumed first), and a bare assign would rewind the cursor and re-emit
       // bytes already written.
       cursor = Math.max(cursor, node.to);
+      // A `(` mark opens the tail of an inline link or image: destination, title and
+      // the whitespace between them, up to the link's end. All of it is markup.
+      if (node.name === "LinkMark" && state.doc.sliceString(node.from, node.to) === "(") {
+        cursor = Math.max(cursor, node.node.parent?.to ?? node.to);
+      }
     },
   });
-  if (cursor < to) {
-    text += state.doc.sliceString(cursor, to);
-  }
-  return text;
+  return cursor < to ? text + lineUpTo(to) : text;
 }
 
-/** GitHub-STYLE anchor slug for a heading's text: lowercase, drop everything
- *  that is not a letter / number / combining mark / `_` / `-` / whitespace,
- *  then collapse whitespace runs to single hyphens. Unicode-aware
- *  (`\p{L}\p{N}\p{M}`) so a Japanese or accented heading slugs to itself rather
- *  than to the empty string, which is what GitHub does.
+/** GitHub's anchor for a heading's text: lowercase, drop everything that is not a
+ *  letter / number / combining mark / `_` / `-` / space, then turn EACH space into a
+ *  hyphen, so `A & B` is `a--b`. Only U+0020 counts as a space: a tab, a no-break space
+ *  and a line break are dropped. Nothing is trimmed, because GitHub gives `🚧 Work` the
+ *  anchor `-work`. Unicode-aware (`\p{L}\p{N}\p{M}`) so a Japanese or accented heading
+ *  slugs to itself rather than to the empty string.
  *
- *  "STYLE", not "compatible", and the distinction is load-bearing. This is not
- *  a github-slugger port: no transliteration, `A & B` is `a-b` where GitHub keeps
- *  a hyphen per space (`a--b`), and a tab, a no-break space or a line break becomes a
- *  hyphen where GitHub drops it. It also makes no claim about WHAT it is handed: it
- *  slugs whatever string arrives. Feeding it raw source would
- *  leak a link's destination (`A [link](b)` → `a-linkb` where GitHub says
- *  `a-link`); that is why the fragment-link resolver feeds it headingSlugSource
+ *  It makes no claim about WHAT it is handed: it slugs whatever string arrives. Feeding
+ *  it raw source would leak a link's destination (`A [link](b)` → `a-linkb` where GitHub
+ *  says `a-link`); that is why the fragment-link resolver feeds it headingSlugSource
  *  (markup nodes removed) and not headingDisplayText.
  *
  *  The duplicate-heading counter is NOT here: it is positional, so it belongs
@@ -429,6 +452,19 @@ function withoutMarkup(state: EditorState, tree: Tree, from: number, to: number)
  *  TOTAL BY CONTRACT — reachable from a decoration provider via
  *  link-resolve.ts. Regex + string methods only; nothing here can throw. */
 export function slugifyHeadingText(text: string): string {
+  return text
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M} _-]/gu, "")
+    .replace(/ /g, "-")
+    .normalize("NFC");
+}
+
+/** The slug that Quoll 0.2.0 and earlier gave the same text: trimmed, with every
+ *  whitespace run as one hyphen (`A & B` was `a-b`). FROZEN: it exists so that links
+ *  written for those versions keep working (link-resolve.ts), so it must not follow a
+ *  change to slugifyHeadingText. Total, like it. */
+export function legacyHeadingSlug(text: string): string {
   return text
     .normalize("NFC")
     .trim()

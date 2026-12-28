@@ -10,12 +10,8 @@ import {
   referenceLabels,
   slugifyHeadingText,
 } from "../../src/webview/cm/headings.js";
-import { linkDestination } from "../../src/webview/cm/link-destination.js";
 import { decodeNamedEntity } from "../../src/webview/cm/named-entity.js";
 import { fullTree } from "./helpers/full-tree.js";
-
-// Real implementation, call count observable.
-vi.mock("../../src/webview/cm/link-destination.js", { spy: true });
 
 function stateOf(doc: string) {
   return EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
@@ -52,10 +48,10 @@ describe("atxHeadingText", () => {
 });
 
 describe("slugifyHeadingText", () => {
-  it("lowercases, drops punctuation and hyphenates whitespace (GitHub-style)", () => {
+  it("lowercases, drops punctuation and turns each space into a hyphen (GitHub-style)", () => {
     expect(slugifyHeadingText("Getting Started")).toBe("getting-started");
     expect(slugifyHeadingText("What's new, really?")).toBe("whats-new-really");
-    expect(slugifyHeadingText("  Trim   me  ")).toBe("trim-me");
+    expect(slugifyHeadingText("Keep   me")).toBe("keep---me");
     expect(slugifyHeadingText("snake_case and dash-case")).toBe("snake_case-and-dash-case");
   });
 
@@ -72,7 +68,7 @@ describe("slugifyHeadingText", () => {
   });
 
   it("drops emoji and symbol runs rather than transliterating them", () => {
-    expect(slugifyHeadingText("🚧 Work in progress")).toBe("work-in-progress");
+    expect(slugifyHeadingText("🚧 Work in progress")).toBe("-work-in-progress");
   });
 
   it("slugs emphasis and inline code the way GitHub does", () => {
@@ -155,14 +151,11 @@ describe("headingSlugSource", () => {
     expect(slugOf("# ![see https://alt.example](u.png)")).toBe("see-httpsaltexample");
   });
 
-  it("looks a destination up once per link, however many URLs the heading has", () => {
-    // Each lookup scans the node's children, so one per URL would be quadratic.
+  it("keeps every bare URL in and beside a link with a nested image", () => {
     const urls = Array.from({ length: 50 }, (_, i) => `https://x.test/${i}`).join(" ");
-    vi.mocked(linkDestination).mockClear();
     expect(slugOf(`# [![alt](img) ${urls}](dest) ${urls}`)).toMatch(
       /^alt-httpsxtest0-.*httpsxtest49$/
     );
-    expect(linkDestination).toHaveBeenCalledTimes(2);
   });
 
   it("stays fast on a long chain of undefined references", () => {
@@ -183,10 +176,11 @@ describe("headingSlugSource", () => {
 
   it("drops a link title — a tooltip is never rendered text", () => {
     expect(slugOf('# A [link](b "Title")')).toBe("a-link");
+    expect(slugOf('# A [link]( b  "Title" ) c')).toBe("a-link-c");
   });
 
   it("drops a processing instruction alongside the other raw-HTML forms", () => {
-    expect(slugOf("# A <?php x ?> B")).toBe("a-b");
+    expect(slugOf("# A <?php x ?> B")).toBe("a--b");
   });
 
   it("decodes named entities the way CommonMark does, unlike the HTML parser", () => {
@@ -214,7 +208,7 @@ describe("headingSlugSource", () => {
     expect(slugOf("# Caf&#233;")).toBe("café");
     expect(slugOf("# Caf&#xE9;")).toBe("café");
     expect(slugOf("# A&#32;B")).toBe("a-b");
-    expect(slugOf("# A &#38; B")).toBe("a-b");
+    expect(slugOf("# A &#38; B")).toBe("a--b");
     // WORD JOINER (what paste emits between flanking-sensitive runs) is not a
     // letter, so it vanishes from the slug instead of leaking `8288`.
     expect(slugOf("# A&#8288;B")).toBe("ab");
@@ -228,7 +222,7 @@ describe("headingSlugSource", () => {
   it("drops an HTML comment, matching GitHub rather than Quoll's rendering", () => {
     // The exclusion set follows GitHub over "what Quoll hides": nothing conceals
     // a comment in the editor, but GitHub's anchor omits it.
-    expect(slugOf("# A <!-- hidden --> C")).toBe("a-c");
+    expect(slugOf("# A <!-- hidden --> C")).toBe("a--c");
   });
 
   it("keeps an image's alt text and drops its destination", () => {

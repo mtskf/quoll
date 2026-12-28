@@ -141,6 +141,14 @@ describe("linkAnchorCompletionSource", () => {
     expect(result?.options.map(({ label }) => label)).toEqual(["notes"]);
   });
 
+  it("offers only the GitHub slug, not the one of earlier versions", async () => {
+    const state = stateOf("# A & B\n\nsee [x](#");
+    const result = await linkAnchorCompletionSource(
+      new CompletionContext(state, state.doc.length, false)
+    );
+    expect(result?.options.map(({ label }) => label)).toEqual(["a--b"]);
+  });
+
   it("offers completions for an unfinished link in a Setext heading", async () => {
     const beforeCaret = "# Notes\n\nSee [x](#";
     const state = stateOf(`${beforeCaret}\n---`);

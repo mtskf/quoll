@@ -40,9 +40,9 @@ describe("Setext headings per consumer", () => {
   it("numbers duplicate slugs across ATX and Setext, and jumps to the first text line", () => {
     const doc = "# Alpha\n\nAlpha\n===\n\n> Two\n> lines\n> ---\n";
     const { state, tree } = parse(doc);
-    expect(headingSlugs(state, tree)).toEqual(["alpha", "alpha-1", "two-lines"]);
+    expect(headingSlugs(state, tree)).toEqual(["alpha", "alpha-1", "twolines"]);
     expect(findHeadingBySlug(state, tree, "alpha-1")).toBe(doc.indexOf("Alpha\n==="));
-    expect(findHeadingBySlug(state, tree, "two-lines")).toBe(doc.indexOf("> Two"));
+    expect(findHeadingBySlug(state, tree, "twolines")).toBe(doc.indexOf("> Two"));
   });
 
   it("nests Setext rows in the outline by their level", () => {

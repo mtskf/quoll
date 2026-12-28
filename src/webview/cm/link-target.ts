@@ -225,7 +225,8 @@ function relativeWorkspaceTarget(decoded: string): boolean {
  *  there), so agreeing on the RULES is not enough — they have to agree on the
  *  FUNCTION. It is idempotent, so slugging an already-slugged fragment is a
  *  no-op, and it makes matching tolerant of case and punctuation
- *  (`#Getting-Started!` → `getting-started`).
+ *  (`#Getting-Started!` → `getting-started`). Whitespace around the fragment is trimmed
+ *  here, because the slugifier would turn it into hyphens.
  *
  *  decodeURIComponent is the one throwing primitive in this file's reach and
  *  this module must never throw (see the header's totality contract), so a
@@ -239,7 +240,7 @@ function fragmentSlug(rawFragment: string): string {
   } catch {
     decodedFragment = rawFragment;
   }
-  return slugifyHeadingText(decodedFragment);
+  return slugifyHeadingText(decodedFragment.trim());
 }
 
 /** Classify an already-decoded link destination. Gate ORDER is load-bearing and

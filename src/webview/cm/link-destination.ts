@@ -7,8 +7,7 @@ import type { SyntaxNode } from "@lezer/common";
  *  GFM autolink, so the label carries a `URL` child of its own, before the `(`.
  *  NOT "the URL right after `(`" either — a destination on a blockquote
  *  continuation line has a `QuoteMark` sibling in between. Shared by the click
- *  handler, link-reveal and the heading slugs (headings.ts) so the opened href,
- *  the hidden span and the text left out of an anchor agree. */
+ *  handler and link-reveal so the opened href and the hidden span agree. */
 export function linkDestination(link: SyntaxNode, doc: Text): SyntaxNode | null {
   let afterParen = false;
   for (let child = link.firstChild; child !== null; child = child.nextSibling) {
