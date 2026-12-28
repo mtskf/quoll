@@ -418,9 +418,15 @@ function withoutMarkup(state: EditorState, tree: Tree, from: number, to: number)
       // bytes already written.
       cursor = Math.max(cursor, node.to);
       // A `(` mark opens the tail of an inline link or image: destination, title and
-      // the whitespace between them, up to the link's end. All of it is markup.
+      // the whitespace between them, up to the link's end. All of it is markup, but a gap
+      // between the parts leaves its `\n` (see headingSlugSource).
       if (node.name === "LinkMark" && state.doc.sliceString(node.from, node.to) === "(") {
-        cursor = Math.max(cursor, node.node.parent?.to ?? node.to);
+        for (let part = node.node.nextSibling; part !== null; part = part.nextSibling) {
+          if (part.from > cursor) {
+            text += "\n";
+          }
+          cursor = Math.max(cursor, part.to);
+        }
       }
     },
   });

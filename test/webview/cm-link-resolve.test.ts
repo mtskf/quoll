@@ -194,6 +194,9 @@ describe("a fragment written for the slugs of earlier versions", () => {
     ["# 🚧 Work", "work"],
     ["# A` b `C", "a-b-c"],
     ["Alpha\nbeta\n===", "alpha-beta"],
+    ['# [Foo](u "T")/Bar', "foo-bar"],
+    ["# [Foo]( u )/Bar", "foo-bar"],
+    ["[Foo](\nu)/Bar\n===", "foo-bar"],
   ])("still reaches %j as #%s", (heading, slug) => {
     expect(lookup(`text\n\n${heading}`, slug)).toBe("text\n\n".length);
   });
@@ -277,6 +280,15 @@ describe("resolveLinkTarget", () => {
     expect(resolve(doc, "#getting-started")).toEqual({
       kind: "scroll",
       pos: doc.indexOf("## Getting"),
+    });
+  });
+
+  it("counts the spaces of a fragment that is written as heading text", () => {
+    const doc = "# My Section\n\n# My  Section";
+    expect(resolve(doc, "#My%20Section")).toEqual({ kind: "scroll", pos: 0 });
+    expect(resolve(doc, "#My%20%20Section")).toEqual({
+      kind: "scroll",
+      pos: doc.lastIndexOf("#"),
     });
   });
 

@@ -177,6 +177,7 @@ describe("headingSlugSource", () => {
   it("drops a link title — a tooltip is never rendered text", () => {
     expect(slugOf('# A [link](b "Title")')).toBe("a-link");
     expect(slugOf('# A [link]( b  "Title" ) c')).toBe("a-link-c");
+    expect(slugOf('# [Foo]( u "T" )/Bar')).toBe("foobar");
   });
 
   it("drops a processing instruction alongside the other raw-HTML forms", () => {
