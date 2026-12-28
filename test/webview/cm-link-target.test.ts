@@ -163,6 +163,17 @@ describe("classifyLinkTarget — fragments", () => {
 
   it("percent-decodes the fragment before slugging", () => {
     expect(classifyLinkTarget("#My%20Section")).toEqual({ kind: "fragment", slug: "my-section" });
+    expect(classifyLinkTarget("#My%20%20Section")).toEqual({
+      kind: "fragment",
+      slug: "my--section",
+    });
+  });
+
+  it("ignores whitespace around the fragment", () => {
+    expect(classifyLinkTarget("#%20My%20Section%20")).toEqual({
+      kind: "fragment",
+      slug: "my-section",
+    });
   });
 
   it("falls back to the raw fragment on a malformed escape instead of throwing", () => {

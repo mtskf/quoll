@@ -38,6 +38,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import {
   collectHeadings,
   headingSlugSource,
+  legacyHeadingSlug,
   referenceLabels,
   slugifyHeadingText,
 } from "./headings.js";
@@ -50,6 +51,10 @@ type SlugIndex = {
   readonly doc: Text;
   /** slug → document offset of the heading's LINE start. */
   readonly bySlug: ReadonlyMap<string, number>;
+  /** The same for the slugs of Quoll 0.2.0 and earlier. A fallback for existing links:
+   *  consulted only when `bySlug` has no match, and never offered by completion. Empty
+   *  for a partial tree, because a heading further down may own the slug on GitHub. */
+  readonly byLegacySlug: ReadonlyMap<string, number>;
 };
 
 /** Memoised per Lezer Tree. Rebuilding costs a full-tree heading walk, and
@@ -71,7 +76,20 @@ type SlugIndex = {
  *  stale offsets across an equal-length edit — `# Alpha` → `# Gamma`. */
 const SLUG_INDEX_CACHE = new WeakMap<Tree, SlugIndex>();
 
-/** Build the slug → line-start map in document order. Every heading kind counts,
+/** Add `pos` under `base`, or under the first free `-1`, `-2`, … (see buildSlugIndex).
+ *  An empty `base` is no anchor and adds nothing. */
+function claimSlug(slugs: Map<string, number>, base: string, pos: number): void {
+  if (base === "") {
+    return;
+  }
+  let slug = base;
+  for (let n = 1; slugs.has(slug); n += 1) {
+    slug = `${base}-${n}`;
+  }
+  slugs.set(slug, pos);
+}
+
+/** Build the slug → line-start maps in document order. Every heading kind counts,
  *  a nascent Setext heading included: the contract is GitHub parity, and GitHub
  *  gives it an anchor.
  *
@@ -88,9 +106,13 @@ const SLUG_INDEX_CACHE = new WeakMap<Tree, SlugIndex>();
  *  A partial tree ends the index at the first heading whose slug hangs on a
  *  definition not parsed yet. Later headings go too, because that slug can renumber
  *  them. So every entry keeps its slug when the parse completes, which is what
- *  stops the pointer and the completion list from promising a dead fragment. */
-function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
+ *  stops the pointer and the completion list from promising a dead fragment.
+ *
+ *  Legacy slugs are numbered among themselves, as those versions did, so an old
+ *  `#a-b-1` still reaches its heading and no GitHub slug is renumbered. */
+function buildSlugIndex(state: EditorState, tree: Tree): SlugIndex {
   const bySlug = new Map<string, number>();
+  const byLegacySlug = new Map<string, number>();
   const labels = referenceLabels(state, tree);
   for (const heading of collectHeadings(state, tree)) {
     const { from, to } = heading;
@@ -118,41 +140,38 @@ function buildSlugIndex(state: EditorState, tree: Tree): Map<string, number> {
     if (source === null) {
       break;
     }
-    const base = slugifyHeadingText(source);
-    if (base === "") {
-      continue;
-    }
-    let slug = base;
-    for (let n = 1; bySlug.has(slug); n += 1) {
-      slug = `${base}-${n}`;
-    }
     // Line start, not node start — matches the outline panel's jump target, so
     // a nested heading scrolls with its container mark visible.
-    bySlug.set(slug, state.doc.lineAt(from).from);
+    const pos = state.doc.lineAt(from).from;
+    claimSlug(bySlug, slugifyHeadingText(source), pos);
+    if (labels.complete) {
+      claimSlug(byLegacySlug, legacyHeadingSlug(source), pos);
+    }
   }
-  return bySlug;
+  return { doc: state.doc, bySlug, byLegacySlug };
 }
 
-function slugIndex(state: EditorState, tree: Tree): ReadonlyMap<string, number> {
+function slugIndex(state: EditorState, tree: Tree): SlugIndex {
   let index = SLUG_INDEX_CACHE.get(tree);
   if (index === undefined || index.doc !== state.doc) {
-    index = { doc: state.doc, bySlug: buildSlugIndex(state, tree) };
+    index = buildSlugIndex(state, tree);
     SLUG_INDEX_CACHE.set(tree, index);
   }
-  return index.bySlug;
+  return index;
 }
 
-/** Slugs in document order from the same map as findHeadingBySlug, so every
- *  listed slug resolves. A partial tree covers a parse prefix and yields the
+/** GitHub slugs in document order, from the map findHeadingBySlug reads first, so
+ *  every listed slug resolves. A partial tree covers a parse prefix and yields the
  *  corresponding prefix of the list, or a shorter one (see buildSlugIndex). */
 export function headingSlugs(state: EditorState, tree: Tree): string[] {
-  return [...slugIndex(state, tree).keys()];
+  return [...slugIndex(state, tree).bySlug.keys()];
 }
 
 /** Document offset to scroll to for `slug`, or null when no heading in `tree`
  *  matches. `slug` is expected in slugified form (classifyLinkTarget normalises
  *  the fragment through the same `slugifyHeadingText`, so `#My Section`,
- *  `#my-section` and `#My%20Section` all arrive as `my-section`).
+ *  `#my-section` and `#My%20Section` all arrive as `my-section`). A GitHub slug wins
+ *  over a legacy one wherever the two headings are.
  *
  *  Only sees what `tree` covers — a partial tree cannot report a heading below
  *  its end, nor one past an undecided reference (see buildSlugIndex). Callers that
@@ -162,7 +181,8 @@ export function findHeadingBySlug(state: EditorState, tree: Tree, slug: string):
   if (slug === "") {
     return null;
   }
-  return slugIndex(state, tree).get(slug) ?? null;
+  const { bySlug, byLegacySlug } = slugIndex(state, tree);
+  return bySlug.get(slug) ?? byLegacySlug.get(slug) ?? null;
 }
 
 /** A LinkTarget with the document question answered. The `fragment` arm is gone
