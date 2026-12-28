@@ -127,9 +127,12 @@ const RENDER_ENDPOINTS = [
 //     fence language, `getAttribute("start")` for an ordered list); everything
 //     else is `textContent`.
 // The parse extracts structure + gated text, never an ungated live URL.
-const HTML_TABLE_PASTE_PARSE = [
+// named-entity.ts parses one `&name;` character reference, matched in full by an
+// anchored pattern first, and reads back `textContent` only.
+const HTML_PARSE_ENDPOINTS = [
   "src/webview/cm/paste/html-table-to-gfm.ts",
   "src/webview/cm/paste/html-to-markdown.ts",
+  "src/webview/cm/named-entity.ts",
 ] as const;
 
 //   - build-external-uri.ts: splits an already-gated href into components
@@ -219,7 +222,7 @@ const CHOKE_POINTS: readonly ChokePoint[] = [
     // string→DOM via the HTML parser — construction.
     name: "new DOMParser(",
     pattern: /\bnew\s+DOMParser\s*\(/,
-    allow: new Set(HTML_TABLE_PASTE_PARSE),
+    allow: new Set(HTML_PARSE_ENDPOINTS),
   },
   {
     // The actual dangerous DOMParser op (Codex review #6): catches
@@ -227,7 +230,7 @@ const CHOKE_POINTS: readonly ChokePoint[] = [
     // was constructed (module import, globalThis, aliased).
     name: "parseFromString(",
     pattern: /\.parseFromString\s*\(/,
-    allow: new Set(HTML_TABLE_PASTE_PARSE),
+    allow: new Set(HTML_PARSE_ENDPOINTS),
   },
   {
     // Range.createContextualFragment(str) parses HTML into a fragment.

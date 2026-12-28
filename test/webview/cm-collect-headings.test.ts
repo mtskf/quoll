@@ -1,13 +1,17 @@
+// @vitest-environment happy-dom
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it, vi } from "vitest";
+import { gfmParser } from "../../src/markdown/gfm-parser.js";
 import {
   atxHeadingText,
   collectHeadings,
   headingSlugSource,
+  referenceLabels,
   slugifyHeadingText,
 } from "../../src/webview/cm/headings.js";
 import { linkDestination } from "../../src/webview/cm/link-destination.js";
+import { decodeNamedEntity } from "../../src/webview/cm/named-entity.js";
 import { fullTree } from "./helpers/full-tree.js";
 
 // Real implementation, call count observable.
@@ -108,7 +112,8 @@ describe("headingSlugSource", () => {
     const tree = fullTree(state);
     const [heading] = collectHeadings(state, tree);
     expect(heading).toBeDefined();
-    return slugifyHeadingText(headingSlugSource(state, tree, heading.from, heading.to));
+    const labels = referenceLabels(state, tree);
+    return slugifyHeadingText(headingSlugSource(state, tree, heading, labels) ?? "");
   }
 
   it("drops the ATX marks without a regex — HeaderMark covers opener and closer", () => {
@@ -160,6 +165,22 @@ describe("headingSlugSource", () => {
     expect(linkDestination).toHaveBeenCalledTimes(2);
   });
 
+  it("stays fast on a long chain of undefined references", () => {
+    // One parse per pair would be 5,000 parses of this heading.
+    const parse = vi.spyOn(gfmParser, "parse");
+    expect(slugOf(`# ${"[a]".repeat(10_000)}`)).toBe("a".repeat(10_000));
+    expect(parse.mock.calls.length).toBeLessThan(5);
+    parse.mockRestore();
+  });
+
+  it("bounds the parses when each one exposes just one more undefined reference", () => {
+    // Every pair broken flips which backticks close the code spans after it.
+    const parse = vi.spyOn(gfmParser, "parse");
+    expect(slugOf(`# ${"[a][`] ` ".repeat(200)}`)).toMatch(/^a/);
+    expect(parse.mock.calls.length).toBeLessThan(10);
+    parse.mockRestore();
+  });
+
   it("drops a link title — a tooltip is never rendered text", () => {
     expect(slugOf('# A [link](b "Title")')).toBe("a-link");
   });
@@ -168,11 +189,25 @@ describe("headingSlugSource", () => {
     expect(slugOf("# A <?php x ?> B")).toBe("a-b");
   });
 
-  it("does NOT decode named entities — a known, documented parity gap", () => {
-    // GitHub resolves `&amp;` to `&` and then drops it as punctuation. Dropping
-    // the Entity node instead would swallow `&eacute;`, which GitHub keeps.
-    // Pinned so the gap is a decision on record rather than a surprise.
-    expect(slugOf("# A &amp; B")).toBe("a-amp-b");
+  it("decodes named entities the way CommonMark does, unlike the HTML parser", () => {
+    // CommonMark needs the whole name; HTML also reads `&not` out of `&notit;`.
+    expect(slugOf("# A&notit;B")).toBe("anotitb");
+    // The one name whose character is itself a `;`.
+    expect(slugOf("# A&semi;B")).toBe("ab");
+    // The HTML parser drops whitespace that comes before any content.
+    expect(decodeNamedEntity("&Tab;")).toBe("\t");
+  });
+
+  it("keeps named entities inside inline code literal", () => {
+    expect(slugOf("# The `&eacute;` code")).toBe("the-eacute-code");
+  });
+
+  it("drops the label of a defined image reference too", () => {
+    expect(slugOf("# ![img][ref] caption\n\n[ref]: u.png")).toBe("img-caption");
+  });
+
+  it("does not take a definition from leading frontmatter", () => {
+    expect(slugOf("---\n\n[ref]: x\n\n---\n\n# [a][ref]")).toBe("aref");
   });
 
   it("decodes numeric references before slugging", () => {
@@ -211,8 +246,10 @@ describe("headingSlugSource", () => {
     // shortened document. Slicing would throw; this returns "".
     const state = stateOf("# Alpha");
     const tree = fullTree(state);
-    expect(headingSlugSource(state, tree, 0, state.doc.length + 50)).toBe("");
-    expect(headingSlugSource(state, tree, -1, 3)).toBe("");
-    expect(headingSlugSource(state, tree, 5, 2)).toBe("");
+    const labels = referenceLabels(state, tree);
+    const span = (from: number, to: number) => ({ kind: "atx", level: 1, from, to }) as const;
+    expect(headingSlugSource(state, tree, span(0, state.doc.length + 50), labels)).toBe("");
+    expect(headingSlugSource(state, tree, span(-1, 3), labels)).toBe("");
+    expect(headingSlugSource(state, tree, span(5, 2), labels)).toBe("");
   });
 });

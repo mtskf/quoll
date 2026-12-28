@@ -20,11 +20,13 @@
 // decorations/types.ts).
 
 import type { syntaxTree } from "@codemirror/language";
-import type { EditorState } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
 import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
+import { gfmParser } from "../../markdown/gfm-parser.js";
 import { decodeNumericEntity } from "../../markdown/numeric-entity.js";
 import { leadingFrontmatterEnd } from "./frontmatter/detect.js";
 import { linkDestination } from "./link-destination.js";
+import { decodeNamedEntity } from "./named-entity.js";
 
 type Tree = ReturnType<typeof syntaxTree>;
 
@@ -90,17 +92,9 @@ export function atxHeadingText(raw: string): string {
     .trim();
 }
 
-/** The heading's SOURCE text on one line, as an outline row shows it: without the
- *  heading syntax, but with inline markup as typed.
- *
- *  A Setext heading needs the tree: its underline is a `HeaderMark`, and inside a
- *  blockquote each continuation line carries a `QuoteMark` within the heading's
- *  span. Its lines are joined with a single space. */
-export function headingDisplayText(state: EditorState, tree: Tree, heading: Heading): string {
-  const { kind, from, to } = heading;
-  if (kind === "atx") {
-    return atxHeadingText(state.doc.sliceString(from, to));
-  }
+/** The lines of a Setext heading as typed, without its underline and the `QuoteMark`
+ *  that each continuation line carries within the span inside a blockquote. */
+function setextLines(state: EditorState, tree: Tree, { from, to }: Heading): string {
   let text = "";
   let cursor = from;
   tree.iterate({
@@ -115,8 +109,18 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
       }
     },
   });
-  text += state.doc.sliceString(cursor, to);
-  return text
+  return text + state.doc.sliceString(cursor, to);
+}
+
+/** The heading's SOURCE text on one line, as an outline row shows it: without the
+ *  heading syntax, but with inline markup as typed.
+ *
+ *  The lines of a Setext heading are joined with a single space. */
+export function headingDisplayText(state: EditorState, tree: Tree, heading: Heading): string {
+  if (heading.kind === "atx") {
+    return atxHeadingText(state.doc.sliceString(heading.from, heading.to));
+  }
+  return setextLines(state, tree, heading)
     .split("\n")
     .map((line) => line.trim())
     .join(" ")
@@ -132,11 +136,10 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *  GitHub has to resolve here. Numeric references Quoll leaves visible as source
  *  are the other case (below).
  *
- *  Parity is close, not exact: named entities are not decoded, so `# A &amp; B`
- *  slugs `a-amp-b` where GitHub resolves the entity first and drops the `&` as
- *  punctuation. Numeric references the parser sees as `Entity` nodes in retained
+ *  Named and numeric references the parser sees as `Entity` nodes in retained
  *  content are decoded, as on GitHub — including the controls and bidi marks
- *  whose references Quoll leaves visible as source. Inline code stays literal.
+ *  whose references Quoll leaves visible as source. Inline code stays literal,
+ *  and so does a name that HTML does not define.
  *
  *  Membership measured against the real Lezer GFM tree: `HeaderMark` covers the
  *  opener, the closing `#` run and a Setext underline (which is why
@@ -149,17 +152,25 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *  continuation line) is absent because slugifyHeadingText drops it as punctuation.
  *
  *  `URL` is conditional and must NEVER be dropped by name alone — see the
- *  destination gate in headingSlugSource.
+ *  destination gate in withoutMarkup. `LinkLabel` is dropped by name only because
+ *  headingSlugSource first sets apart every pair that is not a reference.
  *
- *  Known divergence: a reference link's label survives (`# [a][ref]` slugs
- *  `aref`, GitHub says `a`). Excluding `LinkLabel` would be wrong for an
- *  UNDEFINED reference, which GitHub renders — and slugs — literally, and
- *  telling the two apart means resolving the document's link definitions.
- *  Quoll shows the label either way, so the slug matches what is on screen. */
+ *  Known divergences, all from how Lezer parses:
+ *  - `Entity` stops at 30 characters after the `&`, which leaves one HTML name
+ *    literal, `&CounterClockwiseContourIntegral;`.
+ *  - Any `[a]` is a link, defined or not. A link cannot hold another, so in
+ *    `[x [a] y][ref]` the `[ref]` is not paired and the slug keeps `ref`. Emphasis
+ *    cannot cross its brackets, so `[_a] b_` keeps its underscores. Looking up a lone
+ *    `[a]` would fix both, but then the slug of `## [1.2.0]` would hang on a
+ *    definition, and a partial tree would end the index there (buildSlugIndex).
+ *  - A title that starts on the line after its definition and spans lines is a
+ *    paragraph, which takes in the definitions right after it, so those count as
+ *    undefined. The definition itself is still read. */
 const SLUG_EXCLUDED_NODES = new Set([
   "HeaderMark",
   "LinkMark",
   "LinkTitle",
+  "LinkLabel",
   "URL",
   "CodeMark",
   "EmphasisMark",
@@ -169,9 +180,98 @@ const SLUG_EXCLUDED_NODES = new Set([
   "ProcessingInstruction",
 ]);
 
-/** The heading at `[from, to)` with its inline MARKUP ranges removed and the
- *  gaps stitched back together and numeric `Entity` nodes in the retained content
- *  decoded (named entities, and references inside inline code, remain literal) —
+/** The text of `[from, to)` within `node`, on one line. In a blockquote, a line after
+ *  the first starts with a `QuoteMark` that is not part of the text. */
+function innerText(state: EditorState, node: SyntaxNode, from: number, to: number): string {
+  let text = "";
+  let cursor = from;
+  for (const mark of node.getChildren("QuoteMark")) {
+    if (mark.from >= cursor && mark.to <= to) {
+      text += `${state.doc.sliceString(cursor, mark.from)} `;
+      cursor = mark.to;
+    }
+  }
+  return (text + state.doc.sliceString(cursor, to)).replace(/\n/g, " ");
+}
+
+/** The label that a `LinkLabel` looks up: its own text, or in `[a][]` the link's. */
+function lookupKey(state: EditorState, label: SyntaxNode): string {
+  const link = label.parent;
+  if (label.to - label.from > 2 || link === null) {
+    return foldLabel(innerText(state, label, label.from + 1, label.to - 1));
+  }
+  const opener = link.name === "Image" ? 2 : 1;
+  return foldLabel(innerText(state, link, link.from + opener, label.from - 1));
+}
+
+/** A label's text as CommonMark matches it. Only spaces and tabs are trimmed and
+ *  collapsed: a no-break space is an ordinary character. Lower then upper case makes
+ *  `ß` and `SS` meet; dotless `ı` is left alone, because its upper case is that of `i`. */
+function foldLabel(text: string): string {
+  const spaced = text.replace(/[ \t]+/g, " ").replace(/^ | $/g, "");
+  return spaced.replace(/[^ı]+/g, (run) => run.toLowerCase().toUpperCase());
+}
+
+/** The link reference definitions that a tree shows. */
+export type ReferenceLabels = {
+  readonly defined: ReadonlySet<string>;
+  /** False when the tree stops short of the document's end, so that a label not in
+   *  `defined` may still be defined further down. */
+  readonly complete: boolean;
+};
+
+/** Read them once per tree, for headingSlugSource. Leading frontmatter is skipped, as
+ *  in collectHeadings. Definitions are blocks, so inline content is not walked.
+ *  Total: `sliceString` clamps a stale tree's span. */
+export function referenceLabels(state: EditorState, tree: Tree): ReferenceLabels {
+  const bodyStart = leadingFrontmatterEnd(state);
+  const defined = new Set<string>();
+  tree.iterate({
+    enter: (node) => {
+      if (node.name === "LinkReference" && node.from >= bodyStart) {
+        const label = node.node.getChild("LinkLabel");
+        if (label) {
+          defined.add(lookupKey(state, label));
+        }
+      }
+      return node.type.isTop || node.type.is("BlockContext");
+    },
+  });
+  return { defined, complete: tree.length >= state.doc.length };
+}
+
+/** Where the label of each reference in `[from, to)` starts that `defined` lacks. */
+function undefinedLabelStarts(
+  state: EditorState,
+  tree: Tree,
+  from: number,
+  to: number,
+  defined: ReadonlySet<string>
+): number[] {
+  const starts: number[] = [];
+  tree.iterate({
+    from,
+    to,
+    enter: (node) => {
+      if (node.name === "LinkLabel" && !defined.has(lookupKey(state, node.node))) {
+        starts.push(node.from);
+      }
+    },
+  });
+  return starts;
+}
+
+/** Put between the `]` and `[` of an undefined reference, so that Lezer does not pair
+ *  them. WORD JOINER, because slugifyHeadingText drops it. */
+const PAIR_BREAK = "\u2060";
+
+/** How often a heading is parsed again to break undefined pairs. A chain needs two
+ *  rounds. Only text built so that each break moves the code spans after it needs one
+ *  per pair, and the limit keeps that from costing quadratic time on each edit. */
+const MAX_BREAK_ROUNDS = 8;
+
+/** `heading` with its inline MARKUP ranges removed, the gaps stitched back together
+ *  and the `Entity` nodes in the retained content decoded (unknown names, and references inside inline code, remain literal) —
  *  the text to slug. This, not the raw source, is what the fragment-link
  *  resolver slugs, so `# A [link](b)` is addressable as `#a-link` (GitHub's
  *  answer, and also what a reader of a Quoll document sees once the syntax is
@@ -179,29 +279,73 @@ const SLUG_EXCLUDED_NODES = new Set([
  *  headingDisplayText cannot do this job: it keeps the inline markup, because the
  *  outline shows the source text.
  *
- *  "Markup" means SLUG_EXCLUDED_NODES plus the destination gate below — read that
- *  set's contract before adding to it. It is GitHub parity, not "what Quoll
- *  conceals"; the two diverge on raw HTML and on numeric references Quoll leaves
- *  visible as source.
+ *  "Markup" means SLUG_EXCLUDED_NODES, with a gate for a link's destination. The
+ *  label of a reference is markup only when `labels` (referenceLabels) has its
+ *  definition. Otherwise `[a][b]` is ordinary text on GitHub, but Lezer pairs it
+ *  without looking `b` up, which hides the inline content of `b` and can take the
+ *  `[b]` that belongs to `[b][ref]`. So the heading is parsed again with those pairs
+ *  kept apart, until none is left. Breaking one pair can expose the next, and each
+ *  round breaks every pair it sees. A heading that still has one after
+ *  MAX_BREAK_ROUNDS loses that label, a divergence no real heading should reach.
+ *  Read SLUG_EXCLUDED_NODES's contract before adding to it. It is GitHub parity,
+ *  not "what Quoll conceals"; the two diverge on raw HTML and on numeric references
+ *  Quoll leaves visible as source.
+ *
+ *  Returns null when a label is undefined in an incomplete tree: its definition may
+ *  be further down, so the slug is not known yet.
  *
  *  Returns the stitched text unslugged and untrimmed — the caller pipes it
  *  through slugifyHeadingText, which trims and collapses the whitespace the
  *  removed marks leave behind.
  *
  *  TOTAL BY CONTRACT — reachable from a decoration provider via link-resolve.ts.
- *  `sliceString` is the only throwing primitive here, so a span that is not
- *  fully inside `state.doc` (a stale tree over a shortened document — the same
- *  hazard link-resolve.ts's index guard exists for) returns "" rather than
- *  slicing. `tree.iterate` over an out-of-document range does not throw. */
+ *  `sliceString` is the only primitive here that a bad span can make throw, so a
+ *  span that is not fully inside `state.doc` (a stale tree over a shortened
+ *  document — the same hazard link-resolve.ts's index guard exists for) returns ""
+ *  rather than slicing. `tree.iterate` over an out-of-document range does not
+ *  throw. Nor do the two parses of heading text: decodeNamedEntity's DOMParser
+ *  (an HTML parse has no error result, and the webview always has the global; a
+ *  test needs a DOM environment) and the Lezer parse of a heading with an
+ *  undefined reference, which accepts any string. */
 export function headingSlugSource(
   state: EditorState,
   tree: Tree,
-  from: number,
-  to: number
-): string {
+  heading: Heading,
+  labels: ReferenceLabels
+): string | null {
+  const { from, to } = heading;
   if (from < 0 || to > state.doc.length || from > to) {
     return "";
   }
+  let breaks = undefinedLabelStarts(state, tree, from, to, labels.defined);
+  if (breaks.length === 0) {
+    return withoutMarkup(state, tree, from, to);
+  }
+  if (!labels.complete) {
+    return null;
+  }
+  let doc = state.doc.sliceString(from, to);
+  if (heading.kind !== "atx") {
+    // The content lines stay byte for byte, because their breaks and whitespace can
+    // decide how the text is read. The last line is only the underline's indentation,
+    // which belongs to the container, so the underline is written anew.
+    const lines = setextLines(state, tree, heading);
+    doc = `${lines.slice(0, lines.lastIndexOf("\n"))}\n===`;
+  }
+  for (let round = 1; ; round += 1) {
+    const line = EditorState.create({ doc });
+    const lineTree = gfmParser.parse(doc);
+    breaks = undefinedLabelStarts(line, lineTree, 0, doc.length, labels.defined);
+    if (breaks.length === 0 || round > MAX_BREAK_ROUNDS) {
+      return withoutMarkup(line, lineTree, 0, doc.length);
+    }
+    const text = doc;
+    doc = [0, ...breaks].map((at, i) => text.slice(at, breaks[i])).join(PAIR_BREAK);
+  }
+}
+
+/** The text of `[from, to)` without its markup. See headingSlugSource. */
+function withoutMarkup(state: EditorState, tree: Tree, from: number, to: number): string {
   let text = "";
   let cursor = from;
   // Collected on entering each link, so that every URL is a lookup, not a scan.
@@ -210,13 +354,14 @@ export function headingSlugSource(
     from,
     to,
     enter: (node) => {
-      // Decode a numeric `Entity` for GitHub parity, even one that
+      // Decode an `Entity` for GitHub parity, even a numeric one that
       // numeric-entity-reveal leaves visible as source (inline code has no
       // Entity nodes, so it stays literal). `node.from >= cursor` skips an
       // entity inside an already-dropped range (a link title or destination).
       if (node.name === "Entity") {
         if (node.from >= cursor && node.to <= to) {
-          const decoded = decodeNumericEntity(state.doc.sliceString(node.from, node.to));
+          const raw = state.doc.sliceString(node.from, node.to);
+          const decoded = decodeNumericEntity(raw) ?? decodeNamedEntity(raw);
           if (decoded !== null) {
             text += state.doc.sliceString(cursor, node.from) + decoded;
             cursor = node.to;
@@ -263,8 +408,10 @@ export function headingSlugSource(
  *  than to the empty string, which is what GitHub does.
  *
  *  "STYLE", not "compatible", and the distinction is load-bearing. This is not
- *  a github-slugger port: no transliteration. It also makes no claim about WHAT
- *  it is handed — it slugs whatever string arrives. Feeding it raw source would
+ *  a github-slugger port: no transliteration, `A & B` is `a-b` where GitHub keeps
+ *  a hyphen per space (`a--b`), and a tab, a no-break space or a line break becomes a
+ *  hyphen where GitHub drops it. It also makes no claim about WHAT it is handed: it
+ *  slugs whatever string arrives. Feeding it raw source would
  *  leak a link's destination (`A [link](b)` → `a-linkb` where GitHub says
  *  `a-link`); that is why the fragment-link resolver feeds it headingSlugSource
  *  (markup nodes removed) and not headingDisplayText.

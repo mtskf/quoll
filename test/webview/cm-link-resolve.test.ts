@@ -185,6 +185,31 @@ describe("findHeadingBySlug", () => {
   });
 });
 
+describe("a reference label whose definition is not parsed yet", () => {
+  // `[a][ref]` slugs `aref` until the definition at the end is seen, then `a`, which
+  // also renumbers the later `# a`. The partial tree must offer neither guess.
+  const doc = `# First\n\n# [a][ref]\n\n# a\n\n${"text\n\n".repeat(20000)}[ref]: https://example.com\n`;
+
+  it("ends a partial index before that heading, so nothing it offers changes later", () => {
+    const state = stateOf(doc);
+    // DELIBERATELY partial, like the far-heading fixtures here.
+    const partial = ensureSyntaxTree(state, 200, 50) ?? syntaxTree(state);
+    expect(partial.length).toBeLessThan(state.doc.length);
+    expect(headingSlugs(state, partial)).toEqual(["first"]);
+    expect(headingSlugs(state, fullTree(state))).toEqual(["first", "a", "a-1"]);
+  });
+
+  it("keeps the pointer off a fragment that the click would not reach", () => {
+    const state = stateOf(doc);
+    const partial = ensureSyntaxTree(state, 200, 50) ?? syntaxTree(state);
+    const target = classifyLinkTarget("#aref");
+    expect(resolveLinkTarget(state, partial, target, "viewport-only").kind).toBe("no-action");
+    expect(resolveLinkTarget(state, partial, target, { completeWithinMs: 5000 }).kind).toBe(
+      "no-action"
+    );
+  });
+});
+
 describe("resolveLinkTarget", () => {
   // `fullTree`, not `syntaxTree`: resolveLinkTarget is HANDED the tree and only
   // re-ensures when `reach !== "viewport-only"` (link-resolve.ts), so on the default

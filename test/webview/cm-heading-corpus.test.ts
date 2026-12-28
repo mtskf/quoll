@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { findHeadingBySlug, headingSlugs } from "../../src/webview/cm/link-resolve.js";
