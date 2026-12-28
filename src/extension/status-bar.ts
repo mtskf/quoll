@@ -89,14 +89,21 @@ export function formatLanguageLabel(languageId: string): string {
  *  editors; kept as a single named constant so the rule is greppable. */
 const READING_WPM = 200;
 
-/** Expand tabs to CommonMark's 4-column tab stops, so indentation can be
- *  compared in columns. */
-function expandTabs(line: string): string {
-  if (!line.includes("\t")) {
-    return line;
+/** The line without trailing padding (or the \r of a CRLF document), its tabs
+ *  expanded to CommonMark's 4-column tab stops so indentation can be compared
+ *  in columns. Only spaces and tabs count as padding: `trimEnd()` would also
+ *  drop a non-breaking space, which is content. */
+function normaliseLine(line: string): string {
+  let end = line.length;
+  while (end > 0 && " \t\r".includes(line[end - 1])) {
+    end--;
+  }
+  const trimmed = line.slice(0, end);
+  if (!trimmed.includes("\t")) {
+    return trimmed;
   }
   let out = "";
-  for (const char of line) {
+  for (const char of trimmed) {
     out += char === "\t" ? " ".repeat(4 - (out.length % 4)) : char;
   }
   return out;
@@ -114,7 +121,10 @@ function expandTabs(line: string): string {
  *     backtick (that line is an inline code span). An unterminated fence runs to
  *     the end of its list item, or of the document. Fence lines are dropped too.
  *     Indentation counts from the enclosing list item's content, not from the
- *     line start: a fence in a nested item normally sits 4+ columns in. */
+ *     line start: a fence in a nested item normally sits 4+ columns in.
+ *  Known limitation: no paragraph state is kept, so lazy continuation lines and
+ *  a marker that cannot interrupt a paragraph (`2.` right after text) are read
+ *  as if they stood alone. */
 function stripNonProse(text: string): string {
   const lines = text.split("\n");
   let start = 0;
@@ -136,9 +146,8 @@ function stripNonProse(text: string): string {
   let fence = "";
   for (let i = start; i < lines.length; i++) {
     const line = lines[i];
-    // Trimming also drops the \r of a CRLF document.
-    const probe = expandTabs(line.trimEnd());
-    let column = probe.search(/\S/);
+    const probe = normaliseLine(line);
+    let column = probe.search(/[^ ]/);
     if (column === -1) {
       // A blank line ends neither a list item nor a fence.
       if (fence === "") {
@@ -161,12 +170,27 @@ function stripNonProse(text: string): string {
       continue;
     }
 
+    // Where a thematic break could start: the line's tail made of one repeated
+    // `-` or `*`. Found once per line, so a long marker run stays linear.
+    let breakStart = probe.length;
+    const last = probe[probe.length - 1];
+    while (
+      breakStart > column &&
+      (probe[breakStart - 1] === last || probe[breakStart - 1] === " ")
+    ) {
+      breakStart--;
+    }
+
     // Step over list markers until a fence opener or other content.
     while (column - base <= 3) {
       const rest = probe.slice(column);
       const opener = /^(?:(`{3,})[^`]*$|(~{3,}))/.exec(rest);
       if (opener) {
         fence = opener[1] ?? opener[2];
+        break;
+      }
+      // `* * *` is a thematic break, not three nested list items.
+      if (column >= breakStart && /^([-*])(?: *\1){2}/.test(rest)) {
         break;
       }
       const marker = /^([-+*]|\d{1,9}[.)])( +|$)/.exec(rest);
