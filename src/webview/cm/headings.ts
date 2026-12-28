@@ -163,8 +163,9 @@ export function headingDisplayText(state: EditorState, tree: Tree, heading: Head
  *    cannot cross its brackets, so `[_a] b_` keeps its underscores. Looking up a lone
  *    `[a]` would fix both, but then the slug of `## [1.2.0]` would hang on a
  *    definition, and a partial tree would end the index there (buildSlugIndex).
- *  - A definition whose title starts on the next line and spans lines is a
- *    paragraph, together with the definitions right after it. */
+ *  - A title that starts on the line after its definition and spans lines is a
+ *    paragraph, which takes in the definitions right after it, so those count as
+ *    undefined. The definition itself is still read. */
 const SLUG_EXCLUDED_NODES = new Set([
   "HeaderMark",
   "LinkMark",
