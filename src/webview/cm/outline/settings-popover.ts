@@ -234,6 +234,13 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
     group.setAttribute("aria-labelledby", labelEl.id);
 
     const valueButtons = new Map<string, HTMLButtonElement>();
+    /** Make `radio` the group's one tab stop, so Tab continues from it before the
+     *  echo arrives. syncFromState re-derives the stop from the host's value. */
+    const moveTabStop = (radio: HTMLButtonElement): void => {
+      for (const btn of valueButtons.values()) {
+        btn.tabIndex = btn === radio ? 0 : -1;
+      }
+    };
     row.options.forEach((opt, index) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -254,9 +261,11 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
         text.textContent = opt.label;
         btn.appendChild(text);
       }
-      btn.addEventListener("mousedown", (e) => e.preventDefault());
+      // mousedown keeps its default, which focuses the pressed button. Suppressing
+      // it leaves the ring on the previous button, as if two were chosen.
       btn.addEventListener("click", (e) => {
         e.preventDefault();
+        moveTabStop(btn);
         activate(row.key, row.field, opt.id); // idempotent + pending-guarded
       });
       valueButtons.set(opt.id, btn);
@@ -287,11 +296,10 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
         return;
       }
       e.preventDefault();
-      radios[current].tabIndex = -1;
-      radios[target].tabIndex = 0;
+      moveTabStop(radios[target]);
       radios[target].focus();
-      // Select the newly-focused radio (APG). tabIndex re-derives on the echo
-      // via syncFromState; activate() no-ops if this is already the active id.
+      // Select the newly-focused radio (APG); activate() no-ops if this is
+      // already the active id.
       activate(row.key, row.field, radios[target].dataset.prefValue ?? "");
     });
 
@@ -306,7 +314,6 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
   resetEl.type = "button";
   resetEl.className = "quoll-settings-reset";
   resetEl.textContent = "Reset to defaults";
-  resetEl.addEventListener("mousedown", (e) => e.preventDefault());
   resetEl.addEventListener("click", (e) => {
     e.preventDefault();
     deps.onReset();
