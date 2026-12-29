@@ -167,7 +167,7 @@
             "Use the VS Code interface font (current behaviour).",
             "A serif reading font (Georgia).",
             "A sans-serif reading font.",
-            "Use your VS Code editor font (the `editor.fontFamily` setting)."
+            "Use your VS Code editor font (the editor.fontFamily setting)."
           ],
           "markdownDescription": "Font family for the Quoll editing surface. **Default** uses the VS Code interface font; **Serif** / **Sans** apply a curated reading font; **Mono** uses your `#editor.fontFamily#` font. Set from the outline sidebar's Settings popover."
         },
