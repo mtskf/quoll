@@ -10,9 +10,11 @@ const MAX_WORDS = 30;
 // Sentence terminator: one or more of . ! ? followed by whitespace or end. New
 // regex per call (no shared lastIndex). Abbreviations ("e.g.", "3.14") can
 // mis-split, but the effect is only a slightly different word count on an
-// advisory info squiggle — acceptable, and kept simple on purpose.
+// advisory info squiggle — acceptable, and kept simple on purpose. The lookbehind
+// keeps a long run that ends no sentence linear: without it the match is retried from
+// every character of the run.
 function terminatorRegex(): RegExp {
-  return /[.!?]+(?=\s|$)/g;
+  return /(?<![.!?])[.!?]+(?=\s|$)/g;
 }
 
 export const longSentence: LintRule = function* (ctx: LintContext): Steps<LintDiagnostic[]> {

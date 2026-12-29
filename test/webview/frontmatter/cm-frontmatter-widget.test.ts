@@ -73,6 +73,15 @@ describe("parseFrontmatter", () => {
   it("returns raw for an empty body", () => {
     expect(parseFrontmatter("")).toEqual({ kind: "raw" });
   });
+
+  it("falls back to raw for a line separator after a long run of spaces, in linear time", () => {
+    const LS = String.fromCharCode(0x2028); // U+2028 LINE SEPARATOR: `.` does not match it
+    const body = `a:${" ".repeat(200_000)}${LS}x`;
+    const from = performance.now();
+    expect(parseFrontmatter(body)).toEqual({ kind: "raw" });
+    // Far over the linear time, so that a loaded machine does not fail it.
+    expect(performance.now() - from).toBeLessThan(2_000);
+  });
 });
 
 describe("FrontmatterBlockWidget — DOM structure (a11y, read-only)", () => {

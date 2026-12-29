@@ -30,7 +30,7 @@ import { isLocalEdit, narrowedReparsedSpan, reparsedBlockSpan } from "./reparsed
  *  treats as insignificant at a block boundary (verified: a space-only line splits
  *  `foo` / `bar\n===` into a Paragraph + a SetextHeading). It deliberately EXCLUDES
  *  U+000B / U+000C / NBSP and every other Unicode space, which the parser keeps as
- *  significant paragraph content (mirrors image-field.ts's `trimAsciiWs`): a line
+ *  significant paragraph content (mirrors image-field.ts's `isAsciiWs`): a line
  *  whose only char is one of those is NOT a boundary, and stopping the walk there
  *  would drop the marker line of a Setext block that spans it → under-recompute.
  *  The common case is a truly-empty line (`""`). */

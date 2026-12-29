@@ -9,7 +9,9 @@ import { type Steps, UNITS_PER_STEP, walkTree } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
 
 // Trailing whitespace run at the end of a line's content (terminator stripped).
-const TRAILING_WS = /[ \t]+$/;
+// The lookbehind keeps a long run inside the line linear: without it the match is
+// retried from every character of the run.
+const TRAILING_WS = /(?<![ \t])[ \t]+$/;
 // True when the line has at least one non-whitespace character.
 const HAS_CONTENT = /\S/;
 

@@ -42,7 +42,10 @@ export type ParsedFrontmatter = { kind: "pairs"; rows: FrontmatterRow[] } | { ki
 // block sequences (`- `), complex keys (`? `), flow collections (`{a: b}`,
 // `[1,2]`), anchors (`&x`), aliases (`*x`), tags (`!!str`), comments (`#`), and
 // quoted keys (`"k"`). A colon then a space-prefixed value (or nothing) follows.
-const CLEAN_PAIR = /^([A-Za-z0-9_][\w .-]*):(?:[ \t]+(.*))?$/;
+// The value may hold U+2028 / U+2029, which `.` does not match, so the match can fail
+// after the spaces: `(?![ \t])` then keeps a long run of them linear, because the value
+// is not retried from every space.
+const CLEAN_PAIR = /^([A-Za-z0-9_][\w .-]*):(?:[ \t]+(?![ \t])(.*))?$/;
 // VALUES are kept verbatim (so `key: {a: b}`, `key: [a, b]`, `url: https://x#frag`
 // stay pairs — flow collections render fine as a one-line string) EXCEPT when the
 // value would misrender as a different structure: a value that STARTS with a YAML
