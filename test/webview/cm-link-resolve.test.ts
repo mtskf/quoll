@@ -34,6 +34,7 @@ describe("headingSlugs", () => {
   it.each([
     ["# Notes\n\n# Notes\n\n# Notes", ["notes", "notes-1", "notes-2"]],
     ["# A\n\n# A-1\n\n# A", ["a", "a-1", "a-2"]],
+    ["# A\n\n# A\n\n# A-2\n\n# A", ["a", "a-1", "a-2", "a-3"]],
   ])("lists resolvable slugs in document order for %j", (doc, expected) => {
     const state = stateOf(doc);
     const tree = fullTree(state);
@@ -99,6 +100,22 @@ describe("findHeadingBySlug", () => {
     expect(lookup(doc, "a-1")).toBe(doc.indexOf("# A-1"));
     expect(lookup(doc, "a-2")).toBe(doc.lastIndexOf("# A"));
   });
+
+  it("numbers many headings with the same text, in linear time", () => {
+    // `# A & B` has a different slug in each map, so both number every heading.
+    const count = 20_000;
+    const doc = "# A & B\n\n".repeat(count);
+    const state = stateOf(doc);
+    // Parse first, so that only the index build is timed.
+    const tree = fullTree(state, 30_000);
+    const from = performance.now();
+    const last = findHeadingBySlug(state, tree, `a--b-${count - 1}`);
+    const elapsed = performance.now() - from;
+    expect(last).toBe(doc.lastIndexOf("#"));
+    expect(findHeadingBySlug(state, tree, `a-b-${count - 1}`)).toBe(last);
+    // Far over the linear time, so that a loaded machine does not fail it.
+    expect(elapsed).toBeLessThan(10_000);
+  }, 60_000);
 
   it("finds a heading nested in a blockquote, anchored at the container line start", () => {
     const doc = "text\n\n> ## Quoted Heading\n\nmore\n";
@@ -214,6 +231,13 @@ describe("a fragment written for the slugs of earlier versions", () => {
     expect(lookup(doc, "a-b-1")).toBe(doc.lastIndexOf("# A B"));
     expect(lookup(doc, "a-b-2")).toBe(doc.indexOf("# A B"));
     expect(lookup("# A & B\n\n# A + B", "a-b-1")).toBe(doc.indexOf("# A + B"));
+  });
+
+  it("steps past a suffix a literal heading already claimed", () => {
+    const doc = "# A & B\n\n# A & B-1\n\n# A & B";
+    expect(lookup(doc, "a-b")).toBe(0);
+    expect(lookup(doc, "a-b-1")).toBe(doc.indexOf("# A & B-1"));
+    expect(lookup(doc, "a-b-2")).toBe(doc.lastIndexOf("# A & B"));
   });
 
   it("waits for the complete tree, where no later heading can claim it", () => {
