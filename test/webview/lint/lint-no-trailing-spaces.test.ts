@@ -71,6 +71,14 @@ describe("lint rule: no-trailing-spaces", () => {
     expect(diags[0]!.from).toBe(3);
     expect(diags[0]!.to).toBe(4);
   });
+
+  it("skips a long run of spaces inside a line, in linear time", () => {
+    const doc = `a${" ".repeat(200_000)}b`;
+    const from = performance.now();
+    expect(trailingDiags(doc)).toEqual([]);
+    // Far over the linear time, so that a loaded machine does not fail it.
+    expect(performance.now() - from).toBeLessThan(2_000);
+  });
 });
 
 // Whitespace that Format Document never touches is content, not a lint finding:

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { EditorSelection, EditorState, type SelectionRange } from "@codemirror/state";
+import { EditorSelection, EditorState, type SelectionRange, StateEffect } from "@codemirror/state";
 import type { DecorationSet, EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
 import { ImageBlockWidget } from "../../../src/webview/cm/image/image-widget.js";
 import { imageBlockField, quollResourceBaseUri } from "../../../src/webview/cm/image/index.js";
+import { settledState } from "../helpers/settled-state.js";
 import { settledMount } from "../helpers/settled-view.js";
 
 function widgetsOf(set: DecorationSet): ImageBlockWidget[] {
@@ -181,8 +182,8 @@ describe("imageBlockField — standalone eligibility", () => {
   });
 
   it("does NOT emit for a NBSP-prefixed image (\\u00A0 is significant content, not ASCII-trimmable)", () => {
-    // `.trim()` would strip the NBSP and wrongly promote this; trimAsciiWs keeps
-    // it as content so the line-trim check excludes it (Codex re-review N1).
+    // `.trim()` would strip the NBSP and wrongly promote this; isAsciiWs treats
+    // it as content so the standalone check excludes it (Codex re-review N1).
     const view = mount(` ${SAFE}\n`);
     try {
       expect(widgetsOf(view.state.field(imageBlockField).decorations)).toHaveLength(0);
@@ -193,7 +194,7 @@ describe("imageBlockField — standalone eligibility", () => {
 
   it("does NOT emit for a VT-prefixed image (\\u000B is significant content, not ASCII-structural)", () => {
     // Lezer keeps a leading vertical tab inside the Paragraph (verified), so it
-    // is significant content; trimAsciiWs (space/tab/LF/CR only) must NOT strip
+    // is significant content; isAsciiWs (space/tab/LF/CR only) must NOT accept
     // it — else the line would be mis-promoted (Codex re-review N4).
     const view = mount(`${SAFE}\n`);
     try {
@@ -234,6 +235,23 @@ describe("imageBlockField — standalone eligibility", () => {
     } finally {
       view.destroy();
     }
+  });
+});
+
+describe("imageBlockField — long paragraphs", () => {
+  it.each([
+    ["a long run of tabs before the image", `x${"\t".repeat(200_000)}y ![a](b)`],
+    ["many images", "![a](b) ".repeat(20_000)],
+  ])("does NOT emit for a paragraph with %s, in linear time", (_name, doc) => {
+    const state = settledState(
+      EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] })
+    );
+    // Add the field to a state that is already parsed, so that only its build is timed.
+    const from = performance.now();
+    const built = state.update({ effects: StateEffect.appendConfig.of(imageBlockField) }).state;
+    expect(widgetsOf(built.field(imageBlockField).decorations)).toHaveLength(0);
+    // Far over the linear time, so that a loaded machine does not fail it.
+    expect(performance.now() - from).toBeLessThan(2_000);
   });
 });
 

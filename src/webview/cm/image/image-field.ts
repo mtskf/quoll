@@ -8,12 +8,12 @@
 // Eligibility (explicit; CommonMark images are INLINE — they live inside a Paragraph):
 //   1. inline form only: a `URL` child means `![alt](url)`. Reference images `![a][ref]`
 //      and empty-destination `![a]()` have no URL child → skipped (left as raw source).
-//   2. parent is a Paragraph whose entire trimmed content equals the image — excludes
+//   2. parent is a Paragraph that holds only the image and whitespace — excludes
 //      inline images amid prose and soft-break siblings sharing the paragraph (promoting one
 //      line of a multi-line paragraph would split it).
-//   3. the image's line(s) trimmed equal the image — excludes blockquote `> ![…]` and list
-//      `- ![…]`, whose paragraph text equals the image but whose LINE carries a prefix
-//      marker that a whole-line block-replace would wrongly swallow.
+//   3. the image's line(s) hold only the image and whitespace — excludes blockquote
+//      `> ![…]` and list `- ![…]`, whose paragraph holds only the image but whose LINE
+//      carries a prefix marker that a whole-line block-replace would wrongly swallow.
 //
 // Render-gate (fail-closed): the Lezer `URL` child is decoded + allowlist-gated via the
 // SHARED `renderSafeMarkdownDestination` (the one render-side decode→gate choke point, also
@@ -33,7 +33,7 @@
 // The payload stores no document position (the block range lives in the record set), so a
 // shifted block keeps the same payload object with no re-parse. Performance numbers: .claude/docs/PERF.md.
 
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, Text } from "@codemirror/state";
 import type { SyntaxNodeRef } from "@lezer/common";
 import { renderSafeMarkdownDestination } from "../../../markdown/render-safe-markdown-destination.js";
 import type { AllowlistedUrl } from "../../../markdown/url-allowlist.js";
@@ -45,20 +45,30 @@ import { quollResourceBaseUri, resolveAgainstBase } from "./resource-base.js";
 export interface ImageBlock {
   readonly alt: string;
   readonly safeUrl: AllowlistedUrl | null;
-  /** Trimmed image source: the widget's eq() key. */
+  /** Image source: the widget's eq() key. */
   readonly imgText: string;
 }
 
-// Trim only ASCII *structural* whitespace: space, tab, LF, CR — the set the Lezer markdown
-// parser treats as insignificant at a line/paragraph boundary (indentation + line endings).
+// True when `[from, to)` holds only ASCII *structural* whitespace: space, tab, LF, CR — the
+// set the Lezer markdown parser treats as insignificant at a line/paragraph boundary
+// (indentation + line endings).
 // It deliberately EXCLUDES U+000B (vertical tab), U+000C (form feed), NBSP, and every other
 // Unicode space, which the parser keeps as significant paragraph content (Codex probe: a
 // leading VT stays inside the Paragraph node) — so a line whose only prefix is one of them
 // must NOT be promoted to a standalone image, and a whole-line block-replace must not
 // swallow it. `String.prototype.trim()` strips all of them and would mis-promote such lines
 // (Codex re-review N1 + N4).
-function trimAsciiWs(s: string): string {
-  return s.replace(/^[ \t\n\r]+/, "").replace(/[ \t\n\r]+$/, "");
+//
+// Stops at the first other character, so a paragraph of many images stays linear: the range
+// before an image starts with the paragraph's first character, and the range after it ends
+// the scan at the next image.
+function isAsciiWs(doc: Text, from: number, to: number): boolean {
+  for (const chunk of doc.iterRange(from, to)) {
+    if (/[^ \t\n\r]/.test(chunk)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function buildImageBlock(state: EditorState, node: SyntaxNodeRef): BuiltBlock<ImageBlock> | null {
@@ -72,14 +82,14 @@ function buildImageBlock(state: EditorState, node: SyntaxNodeRef): BuiltBlock<Im
   if (parent?.name !== "Paragraph") {
     return null;
   }
-  const imgText = trimAsciiWs(state.sliceDoc(node.from, node.to));
-  if (trimAsciiWs(state.sliceDoc(parent.from, parent.to)) !== imgText) {
+  const { doc } = state;
+  if (!isAsciiWs(doc, parent.from, node.from) || !isAsciiWs(doc, node.to, parent.to)) {
     return null;
   }
   // (3) the image's line(s) carry no prefix marker beyond the image.
-  const startLine = state.doc.lineAt(node.from);
-  const endLine = state.doc.lineAt(Math.min(node.to, state.doc.length));
-  if (trimAsciiWs(state.sliceDoc(startLine.from, endLine.to)) !== imgText) {
+  const startLine = doc.lineAt(node.from);
+  const endLine = doc.lineAt(Math.min(node.to, doc.length));
+  if (!isAsciiWs(doc, startLine.from, node.from) || !isAsciiWs(doc, node.to, endLine.to)) {
     return null;
   }
   // Render-gate, fail-closed. Shared decode→gate choke point with the table-cell renderer
@@ -104,6 +114,7 @@ function buildImageBlock(state: EditorState, node: SyntaxNodeRef): BuiltBlock<Im
   const altRaw =
     bracketIdx >= 0 ? gap.slice(0, bracketIdx).replace(/(\r\n|\r|\n)[ \t]+/g, "$1") : "";
   const alt = commonMarkAltText(altRaw);
+  const imgText = state.sliceDoc(node.from, node.to);
   return { from: startLine.from, to: endLine.to, block: { alt, safeUrl, imgText } };
 }
 

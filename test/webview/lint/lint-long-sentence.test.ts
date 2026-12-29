@@ -40,6 +40,14 @@ describe("lint rule: long-sentence", () => {
     expect(doc.slice(diags[0]!.from, diags[0]!.to)).toBe(sentence(31));
   });
 
+  it("reads a long run of periods inside a word, in linear time", () => {
+    const doc = `${".".repeat(200_000)}a`;
+    const from = performance.now();
+    expect(long(doc)).toEqual([]);
+    // Far over the linear time, so that a loaded machine does not fail it.
+    expect(performance.now() - from).toBeLessThan(2_000);
+  });
+
   it("is off unless prose is enabled", () => {
     expect(lintMarkdown(`${sentence(31)}\n`)).toHaveLength(0);
   });
