@@ -13,7 +13,7 @@ All notable changes to Quoll are documented here.
 ### Changed
 
 - The settings panel shows each font and font size as a sample, with larger buttons and a clearer mark on the chosen one.
-- Links to headings now follow GitHub's anchors more closely, for example `#a--b` for `# A & B`. Links written for the earlier form still work, unless another heading now has that anchor.
+- Links to headings now follow GitHub's anchors more closely, for example `#a--b` for `# A & B`. Links that differ only in the earlier spacing still work, unless another heading now has that anchor. Links to headings that contain a code such as `&amp;` or a reference link may need updating.
 
 ### Fixed
 
