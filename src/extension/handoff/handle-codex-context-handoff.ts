@@ -39,9 +39,9 @@ export type HandleCodexContextHandoffDeps<U> = {
   save: () => Thenable<boolean>;
   /** commands.executeCommand bound (id + single Uri arg). */
   executeCommand: (id: string, arg: U) => Thenable<unknown>;
-  /** window.showInformationMessage bound — success toast. */
+  /** `notify` bound to info — success toast. */
   showInfo: (message: string) => Thenable<unknown>;
-  /** window.showWarningMessage bound — save-failure / command-missing abort. */
+  /** `notify` bound to warning — save-failure / command-missing abort. */
   showWarn: (message: string) => Thenable<unknown>;
 };
 

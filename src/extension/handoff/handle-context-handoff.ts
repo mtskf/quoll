@@ -140,11 +140,11 @@ export type HandleContextHandoffDeps = {
   writeClipboard: (text: string) => Thenable<void>;
   /** commands.executeCommand bound (single id, no args). */
   executeCommand: (id: string) => Thenable<unknown>;
-  /** window.showInformationMessage bound — fallback-tier paste toast. */
+  /** `notify` bound to info — fallback-tier paste toast. */
   showInfo: (message: string) => Thenable<unknown>;
-  /** window.showWarningMessage bound — save-failure abort. */
+  /** `notify` bound to warning — save-failure abort. */
   showWarn: (message: string) => Thenable<unknown>;
-  /** window.showErrorMessage bound — fallback clipboard-failure abort. */
+  /** `notify` bound to error — fallback clipboard-failure abort. */
   showError: (message: string) => Thenable<unknown>;
   /** Tier-0 reveal: show THIS document as the ACTIVE text editor carrying the
    *  given selection (focus moves to it for the flash duration and returns

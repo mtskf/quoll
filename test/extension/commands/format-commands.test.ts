@@ -81,6 +81,14 @@ describe("runFormatCommand — the arms that used to be silent", () => {
     expect(String(info.mock.calls[0]?.[0])).toMatch(/bold/);
   });
 
+  it("quotes a misspelt action back without a link", () => {
+    const info = vi.spyOn(window, "showInformationMessage");
+    runFormatCommand("[x](command:y)");
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('" x (command:y)" is not a recognized action')
+    );
+  });
+
   it.each([
     ["null", null],
     ["a nested object", { action: "bold" }],

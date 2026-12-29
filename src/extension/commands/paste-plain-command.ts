@@ -6,9 +6,9 @@
 // rather than editing B (VS Code's own paste action captures its editor before
 // awaiting the clipboard for the same reason).
 
-import { commands, type Disposable, env, window } from "vscode";
+import { commands, type Disposable, env } from "vscode";
 import { buildPastePlainMessage } from "../../shared/protocol.js";
-import { showSafely } from "../surface/show-safely.js";
+import { notify } from "../surface/notify.js";
 import { getActivePanelPost } from "./active-panel.js";
 
 // Exported for tests.
@@ -17,12 +17,7 @@ export async function runPastePlainCommand(
 ) {
   const target = getActivePanelPost();
   if (target === null) {
-    showSafely(
-      window.showInformationMessage(
-        "Quoll: open a Markdown file in the Quoll editor to paste as plain text."
-      ),
-      "showInformationMessage"
-    );
+    notify("info", "Quoll: open a Markdown file in the Quoll editor to paste as plain text.");
     return;
   }
   let text: string;
@@ -30,7 +25,7 @@ export async function runPastePlainCommand(
     text = await readText();
   } catch (err) {
     console.error("[quoll] could not read the clipboard", err);
-    showSafely(window.showErrorMessage("Quoll: could not read the clipboard."), "showErrorMessage");
+    notify("error", "Quoll: could not read the clipboard.");
     return;
   }
   if (text === "" || getActivePanelPost() !== target) {

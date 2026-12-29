@@ -5,8 +5,8 @@ import { QuollEditorPanel } from "./session/quoll-editor-panel.js";
 import { createDeadTabs } from "./surface/dead-tabs.js";
 import { keptTextPlace } from "./surface/kept-text.js";
 import { registerMarkdownTextTabContext } from "./surface/markdown-text-tab.js";
+import { notify } from "./surface/notify.js";
 import { openOwnText } from "./surface/own-text-opens.js";
-import { showSafely } from "./surface/show-safely.js";
 import { __clearSurfaceMemoryForTest } from "./surface/surface-memory.js";
 import { registerSurfaceRestoreWatcher } from "./surface/surface-restore-watcher.js";
 import {
@@ -37,7 +37,7 @@ export async function activate(context: ExtensionContext) {
   const place = await keptTextPlace(env.remoteName, context.workspaceState);
   // Reads what the last host recorded, so before the provider: its pages write there.
   const deadTabs = createDeadTabs(QuollEditorPanel.viewType, context.workspaceState, (message) =>
-    showSafely(window.showWarningMessage(message), "showWarningMessage")
+    notify("warning", message)
   );
   context.subscriptions.push(QuollEditorPanel.register(context, harness, place, deadTabs));
   context.subscriptions.push(registerToggleEditor());
@@ -61,10 +61,7 @@ export async function activate(context: ExtensionContext) {
       if (!editor) {
         // Silent no-op left users wondering whether the keybinding /
         // palette invocation registered at all. Tell them what to do.
-        showSafely(
-          window.showInformationMessage("Open a Markdown file in the editor first to use Quoll."),
-          "showInformationMessage"
-        );
+        notify("info", "Open a Markdown file in the editor first to use Quoll.");
         return;
       }
       // Drive the shared in-place swap (validate → open Quoll → close the source

@@ -806,13 +806,10 @@ describe("dead tabs", () => {
 
     it("comes for a tab that was closed while no host ran, one message for all files", async () => {
       put(1, text("z.txt"));
-      startHost(recordOf(["a.md", "notes/[b](command:x).md", "c.md"]));
+      startHost(recordOf(["a.md", "notes/b.md", "c.md"]));
       await settle();
       expect(warnings).toEqual([
-        MESSAGE.replace("a.md", "a.md, notes/ b (command:x).md and c.md").replace(
-          "the file.",
-          "the files."
-        ),
+        MESSAGE.replace("a.md", "a.md, notes/b.md and c.md").replace("the file.", "the files."),
       ]);
     });
 

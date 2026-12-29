@@ -196,7 +196,7 @@ interface TestOverrides {
    *  whether a write was attempted without touching disk. */
   writeImageFile: ((uri: Uri, content: Uint8Array) => Thenable<void>) | null;
   /** When non-null, the panel routes its dirty-doc on-disk conflict prompt
-   *  through this instead of `window.showWarningMessage`. Lets the e2e observe
+   *  through this instead of `notify`. Lets the e2e observe
    *  that the prompt fired (a divergence was detected) AND inject the user's
    *  choice ("Reload from disk" / "Keep my edits" / undefined = dismissed)
    *  without a real modal the headless host cannot click. */

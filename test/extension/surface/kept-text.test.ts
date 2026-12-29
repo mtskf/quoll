@@ -128,12 +128,4 @@ describe("openKeptText", () => {
     expect(deps.showError).toHaveBeenCalledTimes(1);
     log.mockRestore();
   });
-
-  it("turns link brackets and line breaks of the name into spaces", async () => {
-    const deps = setup();
-    await openKeptText({ name: "[a](command:b)\r\n\u2028c.md", texts: [], complete: true }, deps);
-    expect(deps.showWarning.mock.calls).toEqual([
-      ["Text typed in  a (command:b)   c.md could not be kept."],
-    ]);
-  });
 });
