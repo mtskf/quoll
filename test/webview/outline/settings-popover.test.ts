@@ -20,9 +20,20 @@ function make(
   onChange = vi.fn(),
   onRequestClose = vi.fn()
 ) {
-  popover = createSettingsPopover({ getPrefs: () => prefs, onChange, onRequestClose });
+  const onReset = vi.fn();
+  popover = createSettingsPopover({ getPrefs: () => prefs, onChange, onReset, onRequestClose });
   document.body.appendChild(popover.el); // construction already synced active state
-  return { popover, onChange, onRequestClose };
+  return { popover, onChange, onReset, onRequestClose };
+}
+
+function resetButtonOf(root: HTMLElement): HTMLButtonElement {
+  return root.querySelector(".quoll-settings-reset") as HTMLButtonElement;
+}
+
+function press(target: HTMLElement, key: string, shiftKey = false): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  return event;
 }
 
 function radiosOf(root: HTMLElement, prefKey: string): HTMLButtonElement[] {
@@ -95,6 +106,7 @@ describe("createSettingsPopover", () => {
     popover = createSettingsPopover({
       getPrefs: () => prefs,
       onChange: vi.fn(),
+      onReset: vi.fn(),
       onRequestClose: vi.fn(),
     });
     document.body.appendChild(popover.el);
@@ -129,6 +141,7 @@ describe("createSettingsPopover", () => {
     popover = createSettingsPopover({
       getPrefs: () => prefs,
       onChange: vi.fn(),
+      onReset: vi.fn(),
       onRequestClose: vi.fn(),
     });
     document.body.appendChild(popover.el);
@@ -151,6 +164,7 @@ describe("createSettingsPopover", () => {
     popover = createSettingsPopover({
       getPrefs: () => prefs,
       onChange: vi.fn(),
+      onReset: vi.fn(),
       onRequestClose: vi.fn(),
     });
     document.body.appendChild(popover.el);
@@ -177,6 +191,7 @@ describe("createSettingsPopover", () => {
     popover = createSettingsPopover({
       getPrefs: () => prefs,
       onChange: vi.fn(),
+      onReset: vi.fn(),
       onRequestClose: vi.fn(),
     });
     document.body.appendChild(popover.el);
@@ -224,32 +239,51 @@ describe("createSettingsPopover", () => {
     expect(popover.el.contains(document.activeElement)).toBe(true);
   });
 
-  it("traps Tab: from the last tabbable radio it wraps to the first", () => {
-    const { popover } = make();
-    const tabbable = [...popover.el.querySelectorAll<HTMLButtonElement>("[role='radio']")].filter(
-      (r) => r.tabIndex === 0
-    );
-    const first = tabbable[0];
-    const last = tabbable[tabbable.length - 1];
-    last.focus();
-    last.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })
-    );
-    expect(document.activeElement).toBe(first);
+  it("Reset to defaults posts one request and shows no waiting state or local flip", () => {
+    const { popover, onChange, onReset } = make({ ...DEFAULT_EDITOR_PREFS, fontFamily: "serif" });
+    const reset = resetButtonOf(popover.el);
+    expect(reset.textContent).toBe("Reset to defaults");
+    reset.click();
+    expect(onReset).toHaveBeenCalledOnce();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(popover.el.querySelector(".pending, [aria-disabled]")).toBeNull();
+    const serif = popover.el.querySelector("[data-pref-value='serif']") as HTMLButtonElement;
+    expect(serif.getAttribute("aria-checked")).toBe("true"); // host is source of truth
   });
 
-  it("traps Shift+Tab: from the first tabbable radio it wraps to the last", () => {
+  it("traps Tab: Reset is the last tab stop and wraps to the first radio", () => {
     const { popover } = make();
-    const tabbable = [...popover.el.querySelectorAll<HTMLButtonElement>("[role='radio']")].filter(
-      (r) => r.tabIndex === 0
-    );
-    const first = tabbable[0];
-    const last = tabbable[tabbable.length - 1];
-    first.focus();
-    first.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })
-    );
-    expect(document.activeElement).toBe(last);
+    const first = popover.el.querySelector("[role='radio'][tabindex='0']") as HTMLButtonElement;
+    const reset = resetButtonOf(popover.el);
+    reset.focus();
+    expect(press(reset, "Tab").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(first);
+    expect(press(first, "Tab", true).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(reset);
+  });
+
+  it("Tab from the last group is left to the browser, which moves on to Reset", () => {
+    const { popover } = make();
+    const medium = popover.el.querySelector("[data-pref-value='medium']") as HTMLButtonElement;
+    medium.focus();
+    expect(press(medium, "Tab").defaultPrevented).toBe(false);
+  });
+
+  it("arrow keys stay inside a radiogroup: none reaches Reset or leaves it", () => {
+    const { popover, onChange, onReset } = make({ ...DEFAULT_EDITOR_PREFS, contentWidth: "wide" });
+    const wide = popover.el.querySelector("[data-pref-value='wide']") as HTMLButtonElement;
+    wide.focus();
+    press(wide, "ArrowDown"); // the last radio wraps within its own group
+    expect((document.activeElement as HTMLElement).dataset.prefValue).toBe("narrow");
+    onChange.mockClear();
+    const reset = resetButtonOf(popover.el);
+    reset.focus();
+    for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"]) {
+      expect(press(reset, key).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(reset);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onReset).not.toHaveBeenCalled();
   });
 
   it("Tab from a stranded radio moves to the adjacent tab stop, not the dialog edge", () => {
@@ -339,12 +373,11 @@ describe("createSettingsPopover", () => {
     expect(popover.el.contains(document.activeElement)).toBe(true);
   });
 
-  it("Shift+Tab from a stranded radio in the FIRST group wraps to the dialog's last tab stop", () => {
+  it("Shift+Tab from a stranded radio in the FIRST group wraps to Reset, the last tab stop", () => {
     vi.useFakeTimers();
     const { popover } = make({ ...DEFAULT_EDITOR_PREFS, fontFamily: "serif" }); // serif is the REAL active pref
     const groups = [...popover.el.querySelectorAll<HTMLElement>("[role='radiogroup']")];
     const fontFamilyGroup = groups[0];
-    const contentWidthGroup = groups[3];
     const radios = [...fontFamilyGroup.querySelectorAll<HTMLButtonElement>("[role='radio']")];
     // Arrow-nav from serif (idx 1, the real active/tabbable radio) back to default
     // (idx 0): default is focused, then the no-echo fallback reverts tabIndex to
@@ -358,9 +391,6 @@ describe("createSettingsPopover", () => {
     vi.advanceTimersByTime(2000);
     expect(radios[0].tabIndex).toBe(-1);
     expect(document.activeElement).toBe(radios[0]); // stranded on the FIRST radio in the dialog
-    const contentWidthDefault = contentWidthGroup.querySelector(
-      "[data-pref-value='medium']"
-    ) as HTMLButtonElement;
     const tab = new KeyboardEvent("keydown", {
       key: "Tab",
       shiftKey: true,
@@ -369,14 +399,13 @@ describe("createSettingsPopover", () => {
     });
     radios[0].dispatchEvent(tab);
     expect(tab.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(contentWidthDefault);
+    expect(document.activeElement).toBe(resetButtonOf(popover.el));
   });
 
-  it("Tab from a stranded radio in the LAST group wraps to the dialog's first tab stop", () => {
+  it("Tab from a stranded radio in the LAST group moves on to Reset", () => {
     vi.useFakeTimers();
     const { popover } = make(); // default prefs: contentWidth's real pref ("medium") != its last physical option ("wide")
     const groups = [...popover.el.querySelectorAll<HTMLElement>("[role='radiogroup']")];
-    const fontFamilyGroup = groups[0];
     const contentWidthGroup = groups[3]; // narrow, medium (default), wide
     const radios = [...contentWidthGroup.querySelectorAll<HTMLButtonElement>("[role='radio']")];
     radios[0].focus(); // narrow, not the real active radio
@@ -390,13 +419,10 @@ describe("createSettingsPopover", () => {
     vi.advanceTimersByTime(2000);
     expect(radios[2].tabIndex).toBe(-1);
     expect(document.activeElement).toBe(radios[2]); // stranded on the LAST radio in the dialog
-    const fontFamilyDefault = fontFamilyGroup.querySelector(
-      "[data-pref-value='default']"
-    ) as HTMLButtonElement;
     const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
     radios[2].dispatchEvent(tab);
     expect(tab.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(fontFamilyDefault);
+    expect(document.activeElement).toBe(resetButtonOf(popover.el));
   });
 
   it("Escape delegates to onRequestClose and stops propagation (no self-close)", () => {

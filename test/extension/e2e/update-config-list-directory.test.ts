@@ -9,9 +9,9 @@ import {
   pollUntil,
 } from "./harness";
 
-// Pins the two webview→host side channels that the unit suites only cover
-// through injected deps: the panel must bind `update-config` to a GLOBAL
-// write, and `list-directory` to a real `directory-listing` post. Folder
+// Pins the webview→host side channels that the unit suites only cover through
+// injected deps: the panel must bind `update-config` and `reset-config` to
+// GLOBAL writes, and `list-directory` to a real `directory-listing` post. Folder
 // overrides are out of reach here — the E2E host opens no workspace.
 describe("update-config + list-directory wiring", function () {
   this.timeout(20000);
@@ -55,6 +55,53 @@ describe("update-config + list-directory wiring", function () {
       await vscode.workspace
         .getConfiguration()
         .update(key, original, vscode.ConfigurationTarget.Global);
+    }
+  });
+
+  it("reset-config removes all 4 presets from Global scope and pushes the defaults", async () => {
+    const changed = {
+      "quoll.editor.fontFamily": "serif",
+      "quoll.editor.fontSize": "large",
+      "quoll.editor.lineHeight": "roomy",
+      "quoll.editor.contentWidth": "wide",
+    };
+    const config = () => vscode.workspace.getConfiguration();
+    const originals = Object.keys(changed).map(
+      (key) => [key, config().inspect(key)?.globalValue] as const
+    );
+    try {
+      for (const [key, value] of Object.entries(changed)) {
+        await config().update(key, value, vscode.ConfigurationTarget.Global);
+      }
+
+      await openFixtureWithQuoll("sample.md");
+      const harness = await getHarness();
+      await harness.waitForEvent(isDocumentEvent, 8000);
+      await harness.waitForEvent(
+        (e) => e.message.type === "editor-config" && e.message.fontFamily === "serif",
+        5000
+      );
+      const panel = harness.activePanel;
+      assert.ok(panel, "no active panel after openFixtureWithQuoll");
+
+      panel.simulateInbound({ protocol: PROTOCOL_VERSION, type: "reset-config" });
+
+      await harness.waitForEvent(
+        (e) =>
+          e.message.type === "editor-config" &&
+          e.message.fontFamily === "default" &&
+          e.message.fontSize === "default" &&
+          e.message.lineHeight === "cozy" &&
+          e.message.contentWidth === "medium",
+        5000
+      );
+      for (const key of Object.keys(changed)) {
+        assert.strictEqual(config().inspect(key)?.globalValue, undefined, key);
+      }
+    } finally {
+      for (const [key, value] of originals) {
+        await config().update(key, value, vscode.ConfigurationTarget.Global);
+      }
     }
   });
 

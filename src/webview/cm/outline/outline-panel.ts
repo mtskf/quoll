@@ -43,7 +43,7 @@ import { createChevronIcon, createMenuIcon, createPinIcon, createSettingsIcon } 
 import { createTreeNav, type RowRef, type TreeNav } from "./keyboard-tree.js";
 import { createResizeHandle, DEFAULT_WIDTH_PX, type ResizeHandle } from "./resize-handle.js";
 import { createSettingsPopover, type SettingsPopover } from "./settings-popover.js";
-import { quollUpdateConfigSink } from "./update-config-sink.js";
+import { quollResetConfigSink, quollUpdateConfigSink } from "./update-config-sink.js";
 
 // The runtime-resizable sidebar-width constant is owned by resize-handle.ts (the
 // module that reads/writes it). Re-exported here to keep the public import path
@@ -466,6 +466,7 @@ class OutlinePanel implements PluginValue {
     const popover = createSettingsPopover({
       getPrefs: () => this.view.state.field(editorPrefsField, false) ?? DEFAULT_EDITOR_PREFS,
       onChange: (key, value) => this.view.state.facet(quollUpdateConfigSink)(key, value),
+      onReset: () => this.view.state.facet(quollResetConfigSink)(),
       // Escape inside the popover delegates here — closeSettings is the SOLE
       // unmount path (removes el, resets aria-expanded, drops the pointerdown
       // listener), so the popover never half-closes itself.

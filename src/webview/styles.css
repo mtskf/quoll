@@ -1461,6 +1461,7 @@ html body {
   }
   /* focusBorder alone is 2.7:1 on the track in 2026 Dark, so mix in the text
    * colour. Raised so the next option cannot paint over the ring. */
+  .quoll-settings-reset:focus-visible,
   .quoll-settings-segment:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--vscode-focusBorder) 50%, currentColor);
     outline-offset: 1px;
@@ -1470,6 +1471,25 @@ html body {
   /* Waiting for the host: not dimmed, because at 0.6 the text falls below 4.5:1. */
   .quoll-settings-segment[aria-disabled="true"] {
     cursor: default;
+  }
+  .quoll-settings-footer {
+    padding-top: 8px;
+    border-top: 1px solid var(--vscode-menu-separatorBackground, var(--quoll-outline-sidebar-border));
+  }
+  .quoll-settings-reset {
+    width: 100%;
+    min-height: 24px;
+    padding: 2px 4px;
+    font: inherit;
+    font-size: 0.85em;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .quoll-settings-reset:hover {
+    background: color-mix(in srgb, currentColor 8%, transparent);
   }
   /* Forced colours (Windows contrast themes) replace the frame and fill and frame
    * every option alike, so give the chosen one the system selection colours. */

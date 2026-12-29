@@ -17,7 +17,10 @@ import {
   outlinePlugin,
   quollOutline,
 } from "../../../src/webview/cm/outline/outline-panel.js";
-import { quollUpdateConfigSink } from "../../../src/webview/cm/outline/update-config-sink.js";
+import {
+  quollResetConfigSink,
+  quollUpdateConfigSink,
+} from "../../../src/webview/cm/outline/update-config-sink.js";
 import { patchPersistedState, readPersistedState } from "../../../src/webview/host.js";
 
 vi.mock("../../../src/webview/host.js", () => ({
@@ -27,6 +30,7 @@ vi.mock("../../../src/webview/host.js", () => ({
 
 let view: EditorView | null = null;
 const updateConfigSpy = vi.fn();
+const resetConfigSpy = vi.fn();
 
 afterEach(() => {
   view?.destroy();
@@ -36,6 +40,7 @@ afterEach(() => {
   vi.mocked(readPersistedState).mockReturnValue({});
   vi.mocked(patchPersistedState).mockClear();
   updateConfigSpy.mockClear();
+  resetConfigSpy.mockClear();
 });
 
 function mount(doc: string): { view: EditorView; host: HTMLElement } {
@@ -50,6 +55,7 @@ function mount(doc: string): { view: EditorView; host: HTMLElement } {
         quollMarkdownLanguage(),
         editorPrefsField,
         quollUpdateConfigSink.of((key, value) => updateConfigSpy(key, value)),
+        quollResetConfigSink.of(() => resetConfigSpy()),
         quollOutline(),
       ],
     }),
@@ -1503,6 +1509,16 @@ describe("quollOutline settings popover wiring", () => {
     (host.querySelector(".quoll-outline-settings") as HTMLButtonElement).click();
     (host.querySelector("[data-pref-value='serif']") as HTMLButtonElement).click();
     expect(updateConfigSpy).toHaveBeenCalledWith("quoll.editor.fontFamily", "serif");
+  });
+
+  it("Reset to defaults posts through its sink and leaves the popover open", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { host } = mount("# H1");
+    hoverToggle(host);
+    (host.querySelector(".quoll-outline-settings") as HTMLButtonElement).click();
+    (host.querySelector(".quoll-settings-reset") as HTMLButtonElement).click();
+    expect(resetConfigSpy).toHaveBeenCalledOnce();
+    expect(host.querySelector(".quoll-settings-popover")).not.toBeNull();
   });
 
   it("Escape with the popover open closes ONLY the popover (sidebar stays open)", () => {

@@ -1288,6 +1288,20 @@ describe("isWebviewToHost: switch-to-text", () => {
   });
 });
 
+describe("isWebviewToHost: reset-config", () => {
+  it("accepts a reset-config envelope (no payload fields)", () => {
+    expect(isWebviewToHost({ protocol: PROTOCOL_VERSION, type: "reset-config" })).toBe(true);
+  });
+  it("rejects another or a missing protocol version", () => {
+    expect(isWebviewToHost({ protocol: PROTOCOL_VERSION + 1, type: "reset-config" })).toBe(false);
+    expect(isWebviewToHost({ type: "reset-config" })).toBe(false);
+  });
+  it("rejects an unknown neighbour, and the request in the host→webview direction", () => {
+    expect(isWebviewToHost({ protocol: PROTOCOL_VERSION, type: "reset-all-config" })).toBe(false);
+    expect(isHostToWebview({ protocol: PROTOCOL_VERSION, type: "reset-config" })).toBe(false);
+  });
+});
+
 describe("buildSwitchToTextMessage", () => {
   it("produces the envelope-only shape", () => {
     expect(buildSwitchToTextMessage()).toEqual({

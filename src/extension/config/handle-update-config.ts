@@ -31,7 +31,13 @@ export type HandleUpdateConfigDeps = {
   showError?: (message: string) => void;
 };
 
-export function handleUpdateConfig(key: string, value: string, deps: HandleUpdateConfigDeps): void {
+/** Settles once the write has settled (never rejects for a failed write), so the
+ *  caller can run requests in order — see config-request-queue.ts. */
+export async function handleUpdateConfig(
+  key: string,
+  value: string,
+  deps: HandleUpdateConfigDeps
+): Promise<void> {
   if (!isPrefValue(key, value)) {
     console.warn("[quoll] update-config rejected: key/value not in allowlist", { key, value });
     return;
@@ -39,8 +45,7 @@ export function handleUpdateConfig(key: string, value: string, deps: HandleUpdat
   const prefKey = key as EditorPrefKey;
   // The try spans inspectOverride + the override branch + the write so a throw
   // from inspect() (not just the write) lands on the same showError + repush
-  // path — otherwise it would unwind out of the unguarded onDidReceiveMessage
-  // callback with no toast, no repush, no log.
+  // path, with a toast and a log.
   try {
     const override = deps.inspectOverride(prefKey);
     if (override.workspace || override.folder) {
@@ -53,17 +58,13 @@ export function handleUpdateConfig(key: string, value: string, deps: HandleUpdat
     // Default id ⇒ reset (remove the settings.json entry) rather than persist
     // the literal default, per VS Code convention.
     const write = value === EDITOR_PREF_DEFAULTS[prefKey] ? undefined : value;
-    void Promise.resolve(deps.updateConfig(prefKey, write)).then(undefined, (err: unknown) => {
-      console.error("[quoll] update-config write rejected", err);
-      deps.showError?.(FAILURE_MESSAGE);
-      // On failure the config never changed → no re-push would reach the
-      // popover; re-push so its pending row clears at once (uniform with the
-      // override branch). 2s fallback stays for silent cases.
-      deps.repush();
-    });
+    await deps.updateConfig(prefKey, write);
   } catch (err) {
-    console.error("[quoll] update-config threw synchronously", err);
+    console.error("[quoll] update-config failed", err);
     deps.showError?.(FAILURE_MESSAGE);
+    // On failure the config never changed → no re-push would reach the
+    // popover; re-push so its pending row clears at once (uniform with the
+    // override branch). 2s fallback stays for silent cases.
     deps.repush();
   }
 }

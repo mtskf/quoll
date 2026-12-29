@@ -1,9 +1,9 @@
 // In-outline settings popover: 4 preset editor-surface settings, each a
-// segmented radiogroup with roving tabindex. Reads editorPrefsField (via
-// getPrefs) so the active segment reflects the HOST-pushed state; clicking a
-// segment ONLY posts update-config (onChange) — the visual flip arrives on the
-// host echo (syncFromState). Host is the single source of truth (no optimistic
-// flip). A pending click disables the row until the echo (or a 2s bounded
+// segmented radiogroup with roving tabindex, then a "Reset to defaults" button.
+// Reads editorPrefsField (via getPrefs) so the active segment reflects the
+// HOST-pushed state; clicking a segment ONLY posts update-config (onChange) —
+// the visual flip arrives on the host echo (syncFromState). Host is the single
+// source of truth (no optimistic flip). A pending click disables the row until the echo (or a 2s bounded
 // fallback) clears it, so a no-echo edge (read-only settings.json) degrades
 // rather than hangs. DOM via createElement / createElementNS — no innerHTML.
 
@@ -89,6 +89,9 @@ const ROWS: ReadonlyArray<
 export type SettingsPopoverDeps = {
   getPrefs: () => EditorPrefs;
   onChange: (key: EditorPrefKey, value: string) => void;
+  /** Ask the host to reset the presets. The button has no pending state: the host
+   *  absorbs repeats, and the result arrives on the same echo as a change. */
+  onReset: () => void;
   /** Called when the popover requests its own close (Escape). The outline owns
    *  the DOM unmount + aria-expanded + listener removal (closeSettings), so the
    *  popover NEVER half-closes itself — it delegates. */
@@ -297,14 +300,29 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
     el.appendChild(rowEl);
   }
 
+  const footerEl = document.createElement("div");
+  footerEl.className = "quoll-settings-footer";
+  const resetEl = document.createElement("button");
+  resetEl.type = "button";
+  resetEl.className = "quoll-settings-reset";
+  resetEl.textContent = "Reset to defaults";
+  resetEl.addEventListener("mousedown", (e) => e.preventDefault());
+  resetEl.addEventListener("click", (e) => {
+    e.preventDefault();
+    deps.onReset();
+  });
+  footerEl.appendChild(resetEl);
+  el.appendChild(footerEl);
+
   // The dialog's tab stops are the roving-tabindex radios (one tabbable per
-  // group). The dialog is non-modal, but Tab still wraps at the boundaries:
-  // the popover does not close itself on focus-out, so tabbing out of it could
-  // leave it open with focus elsewhere. Escape is the keyboard way out.
-  function tabbableRadios(): HTMLButtonElement[] {
-    return [...el.querySelectorAll<HTMLButtonElement>("[role='radio']")].filter(
-      (r) => r.tabIndex === 0
-    );
+  // group), then Reset. The dialog is non-modal, but Tab still wraps at the
+  // boundaries: the popover does not close itself on focus-out, so tabbing out of
+  // it could leave it open with focus elsewhere. Escape is the keyboard way out.
+  function allButtons(): HTMLButtonElement[] {
+    return [...el.querySelectorAll("button")];
+  }
+  function tabStops(): HTMLButtonElement[] {
+    return allButtons().filter((b) => b.tabIndex === 0);
   }
 
   // Escape closes ONLY the popover. The popover does NOT self-close (that would
@@ -332,16 +350,13 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
       // stranded, Tab moves to the ADJACENT tab stop in DOM order (never straight
       // to the opposite dialog edge) so navigation continues from where focus
       // actually sits; only the true boundary wraps.
-      const radios = tabbableRadios();
-      if (radios.length === 0) {
-        return;
-      }
-      const first = radios[0];
-      const last = radios[radios.length - 1];
+      const stops = tabStops();
+      const first = stops[0];
+      const last = stops[stops.length - 1];
       const active = document.activeElement;
-      const activeIsTabbable = radios.some((r) => r === active);
+      const activeIsTabbable = stops.some((stop) => stop === active);
       if (activeIsTabbable) {
-        // Normal roving case: wrap only at the boundaries; interior Tab is native.
+        // Normal case: wrap only at the boundaries; interior Tab is native.
         if (e.shiftKey && active === first) {
           e.preventDefault();
           last.focus();
@@ -354,14 +369,13 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
       // Stranded on a now-non-tabbable radio: move to the adjacent tab stop
       // (previous for Shift+Tab, next for Tab), wrapping only at the boundary.
       e.preventDefault();
-      const allRadios = [...el.querySelectorAll<HTMLButtonElement>("[role='radio']")];
-      const pos =
-        active instanceof HTMLElement ? allRadios.indexOf(active as HTMLButtonElement) : -1;
+      const buttons = allButtons();
+      const pos = active instanceof HTMLElement ? buttons.indexOf(active as HTMLButtonElement) : -1;
       if (e.shiftKey) {
-        const prev = [...radios].reverse().find((r) => allRadios.indexOf(r) < pos);
+        const prev = [...stops].reverse().find((stop) => buttons.indexOf(stop) < pos);
         (prev ?? last).focus();
       } else {
-        const next = radios.find((r) => allRadios.indexOf(r) > pos);
+        const next = stops.find((stop) => buttons.indexOf(stop) > pos);
         (next ?? first).focus();
       }
     }
@@ -399,7 +413,9 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
     focusInitial: () => {
       // First group's tab stop (the checked radio; syncFromState set its
       // tabIndex 0). Fall back to the first radio if none is tabbable yet.
-      const target = tabbableRadios()[0] ?? el.querySelector<HTMLButtonElement>("[role='radio']");
+      const target =
+        el.querySelector<HTMLButtonElement>("[role='radio'][tabindex='0']") ??
+        el.querySelector<HTMLButtonElement>("[role='radio']");
       target?.focus();
     },
     destroy: () => {

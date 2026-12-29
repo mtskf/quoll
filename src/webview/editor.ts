@@ -76,7 +76,12 @@ import { listHangIndent } from "./cm/list/list-hang-indent.js";
 import { listIndentKeymap } from "./cm/list/list-indent-keymap.js";
 import { quollMarkdownLanguage } from "./cm/markdown.js";
 import { quollOutline } from "./cm/outline/index.js";
-import { quollUpdateConfigSink, updateConfigSinkFor } from "./cm/outline/update-config-sink.js";
+import {
+  quollResetConfigSink,
+  quollUpdateConfigSink,
+  resetConfigSinkFor,
+  updateConfigSinkFor,
+} from "./cm/outline/update-config-sink.js";
 import { createClipboardPaste } from "./cm/paste/index.js";
 import { quollSecondarySelections } from "./cm/secondary-selections.js";
 import {
@@ -1040,11 +1045,12 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
         // it reads this facet at click time. Forgetting it falls back to the
         // facet's `() => false` default → table links only move the caret.
         quollTableLinkOpener(getHost()),
-        // Provide the update-config sink read by the outline settings popover
+        // Provide the update-config and reset-config sinks read by the outline settings popover
         // (cm/outline/settings-popover.ts) — same injected-facet pattern (the
-        // popover lives in a ViewPlugin and reads this at click time).
+        // popover lives in a ViewPlugin and reads them at click time).
         // Forgetting it falls back to the no-op default → settings clicks do nothing.
         quollUpdateConfigSink.of(updateConfigSinkFor(getHost())),
+        quollResetConfigSink.of(resetConfigSinkFor(getHost())),
         // Cmd+Option+K → Claude Code handoff; Cmd+J → Codex handoff. One
         // Prec.high keymap (see cm/context-handoff.ts) scoped to CM focus — no
         // package.json keybinding. Cmd+Option+K never collides with Claude's
