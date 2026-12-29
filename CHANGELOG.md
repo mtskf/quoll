@@ -2,6 +2,28 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.2.1 — 2026-12-29
+
+### Added
+
+- The outline's settings panel has a fourth font, **Mono**. It uses the font from VS Code's `editor.fontFamily` setting, as code blocks already do.
+- **Reset to defaults** at the bottom of the settings panel puts font, font size, line height and content width back to their defaults. Settings that a workspace or folder overrides stay as they are, and Quoll tells you so.
+- Headings underlined with `===` or `---` now appear in the outline, and links to them inside the document work.
+
+### Changed
+
+- The settings panel shows each font and font size as a sample, with larger buttons and a clearer mark on the chosen one.
+- Links to headings now follow GitHub's anchors more closely, for example `#a--b` for `# A & B`. Links written for the earlier form still work, unless another heading now has that anchor.
+
+### Fixed
+
+- Some unusual text, such as very long runs of spaces or invisible characters, or thousands of headings with the same text, could freeze the editor for seconds or longer when pasted or opened. The cases we found now take a fraction of that time.
+- File names and error messages in Quoll's notifications are now shown as plain text, so they can no longer turn into links.
+- The word count in the status bar recognises code blocks more accurately. Before, a line that starts with inline code in triple backticks could leave the text after it out of the count.
+- Comment lines in frontmatter no longer appear as headings in the outline.
+- After you choose an option in the settings panel with the mouse, the focus ring no longer stays on the previous button.
+- When you discard edits a second time while the notice with **Copy draft** is still open, the notice now says that only the latest draft can be copied.
+
 ## 0.2.0 — 2026-12-27
 
 ### Added
