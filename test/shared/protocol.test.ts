@@ -977,6 +977,7 @@ describe("isHostToWebview — editor-config preset fields", () => {
   it("accepts a well-formed editor-config with preset fields", () => {
     expect(isHostToWebview(valid())).toBe(true);
     expect(isHostToWebview({ ...valid(), fontFamily: "serif" })).toBe(true);
+    expect(isHostToWebview({ ...valid(), fontFamily: "mono" })).toBe(true);
     expect(isHostToWebview({ ...valid(), fontSize: "x-large" })).toBe(true);
     expect(isHostToWebview({ ...valid(), lineHeight: "roomy" })).toBe(true);
     expect(isHostToWebview({ ...valid(), contentWidth: "wide" })).toBe(true);

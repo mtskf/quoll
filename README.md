@@ -131,7 +131,7 @@ Lint & spellcheck:
 
 Reading surface:
 
-- `quoll.editor.fontFamily` (default `default`) — inherit your VS Code font, or a curated serif / sans reading font.
+- `quoll.editor.fontFamily` (default `default`) — the VS Code interface font, a curated serif / sans reading font, or `mono` for your VS Code editor font (`editor.fontFamily`).
 - `quoll.editor.fontSize`, `quoll.editor.lineHeight`, `quoll.editor.contentWidth` — size, spacing, and reading-column width.
 
 ## Known limitations

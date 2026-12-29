@@ -157,7 +157,7 @@ type Envelope = { protocol: typeof PROTOCOL_VERSION };
  *  default id of each key. Keys are the exact dotted config ids in
  *  package.json's contributes.configuration. */
 export const EDITOR_PREF_ENUMS = {
-  "quoll.editor.fontFamily": ["default", "serif", "sans"],
+  "quoll.editor.fontFamily": ["default", "serif", "sans", "mono"],
   "quoll.editor.fontSize": ["small", "default", "large", "x-large"],
   "quoll.editor.lineHeight": ["compact", "cozy", "roomy"],
   "quoll.editor.contentWidth": ["narrow", "medium", "wide"],

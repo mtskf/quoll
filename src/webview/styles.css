@@ -1444,7 +1444,7 @@ html body {
     cursor: pointer;
   }
   .quoll-settings-segments.typeface .quoll-settings-segment {
-    padding-block: 4px;
+    padding: 4px 1px; /* at 2px a side the four names have under 1px to spare at 180px */
   }
   .quoll-settings-segments.typeface .quoll-settings-sample {
     font-size: 1.5em;

@@ -4,15 +4,15 @@ import { handleUpdateConfig } from "../../../src/extension/config/handle-update-
 const noOverride = () => ({ workspace: false, folder: false });
 
 describe("handleUpdateConfig", () => {
-  it("writes a valid non-default key/value to global config", () => {
+  it.each(["serif", "mono"])("writes a valid non-default value (%s) to global config", (value) => {
     const updateConfig = vi.fn(() => Promise.resolve());
-    handleUpdateConfig("quoll.editor.fontFamily", "serif", {
+    handleUpdateConfig("quoll.editor.fontFamily", value, {
       updateConfig,
       inspectOverride: noOverride,
       repush: vi.fn(),
       showInfo: vi.fn(),
     });
-    expect(updateConfig).toHaveBeenCalledWith("quoll.editor.fontFamily", "serif");
+    expect(updateConfig).toHaveBeenCalledWith("quoll.editor.fontFamily", value);
   });
 
   it("writes undefined (reset) when the value IS the key default", () => {
