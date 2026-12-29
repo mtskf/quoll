@@ -72,12 +72,12 @@ describe("createSettingsPopover", () => {
   it("draws each font option as an Aa in that font, outside the accessible name", () => {
     const { popover } = make();
     const radios = radiosOf(popover.el, "quoll.editor.fontFamily");
-    expect(radios.map(nameOf)).toEqual(["Default", "Serif", "Sans"]);
+    expect(radios.map(nameOf)).toEqual(["Default", "Serif", "Sans", "Mono"]);
     const samples = radios.map((r) => r.querySelector<HTMLElement>("[aria-hidden='true']"));
-    expect(samples.map((s) => s?.textContent)).toEqual(["Aa", "Aa", "Aa"]);
+    expect(samples.map((s) => s?.textContent)).toEqual(["Aa", "Aa", "Aa", "Aa"]);
     // Same value the document gets, so the sample cannot drift from the result.
     expect(samples.map((s) => s?.style.fontFamily)).toEqual(
-      asInlineStyle("fontFamily", ["default", "serif", "sans"])
+      asInlineStyle("fontFamily", ["default", "serif", "sans", "mono"])
     );
   });
 

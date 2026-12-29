@@ -63,6 +63,8 @@ const CSS_VALUES = {
     default: null,
     serif: "Georgia, 'Times New Roman', serif",
     sans: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    // The code font (theme.ts): VS Code's editor.fontFamily setting.
+    mono: "var(--vscode-editor-font-family, monospace)",
   },
   "quoll.editor.fontSize": {
     small: "calc(var(--vscode-font-size) * 0.9)",

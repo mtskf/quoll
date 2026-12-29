@@ -82,7 +82,7 @@ export type ThemeMessageShape = EnvelopeShape & {
 
 // Local mirrors of the preset unions (the e2e tsconfig cannot import from src/).
 // types-equality.test.ts pins these against the real protocol unions.
-type FontFamilyPrefShape = "default" | "serif" | "sans";
+type FontFamilyPrefShape = "default" | "serif" | "sans" | "mono";
 type FontSizePrefShape = "small" | "default" | "large" | "x-large";
 type LineHeightPrefShape = "compact" | "cozy" | "roomy";
 type ContentWidthPrefShape = "narrow" | "medium" | "wide";

@@ -51,6 +51,10 @@ describe("editorPrefToCssValue", () => {
     expect(editorPrefToCssValue("quoll.editor.fontFamily", "serif")).toBe(
       "Georgia, 'Times New Roman', serif"
     );
+    // The code font (cm/theme.ts), so the text follows the editor.fontFamily setting.
+    expect(editorPrefToCssValue("quoll.editor.fontFamily", "mono")).toBe(
+      "var(--vscode-editor-font-family, monospace)"
+    );
     expect(editorPrefToCssValue("quoll.editor.fontSize", "small")).toBe(
       "calc(var(--vscode-font-size) * 0.9)"
     );

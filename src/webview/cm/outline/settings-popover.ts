@@ -47,6 +47,7 @@ const ROWS: ReadonlyArray<
       { id: "default", label: "Default" },
       { id: "serif", label: "Serif" },
       { id: "sans", label: "Sans" },
+      { id: "mono", label: "Mono" },
     ],
   } satisfies Row<"fontFamily">,
   {
