@@ -32,16 +32,34 @@ describe("handleResetConfig", () => {
     vi.restoreAllMocks();
   });
 
-  it("removes each changed setting instead of writing its default, then pushes once", async () => {
+  it("removes each changed setting instead of writing its default", async () => {
     const deps = makeDeps();
-    deps.repush.mockImplementation(() => {
-      expect(deps.updateConfig).toHaveBeenCalledTimes(4); // only after the last write
-    });
     await handleResetConfig(deps);
     expect(deps.updateConfig.mock.calls).toEqual(ALL_KEYS.map((key) => [key, undefined]));
-    expect(deps.repush).toHaveBeenCalledOnce();
     expect(deps.showInfo).not.toHaveBeenCalled();
     expect(deps.showError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { outcome: "lands", errors: 0 },
+    { outcome: "fails", errors: 1 },
+  ])("pushes once, only after the last write $outcome", async ({ outcome, errors }) => {
+    const deps = makeDeps();
+    let finishLast = () => {};
+    const lastWrite = new Promise<void>((resolve, reject) => {
+      finishLast = outcome === "lands" ? resolve : () => reject(new Error("denied"));
+    });
+    deps.updateConfig.mockImplementation((key) =>
+      key === ALL_KEYS[ALL_KEYS.length - 1] ? lastWrite : Promise.resolve()
+    );
+    const done = handleResetConfig(deps);
+    await new Promise((resolve) => setTimeout(resolve, 0)); // everything else has run
+    expect(deps.updateConfig).toHaveBeenCalledTimes(4);
+    expect(deps.repush).not.toHaveBeenCalled();
+    finishLast();
+    await done;
+    expect(deps.repush).toHaveBeenCalledOnce();
+    expect(deps.showError).toHaveBeenCalledTimes(errors);
   });
 
   it("skips a setting already at its default, without an override notice", async () => {
