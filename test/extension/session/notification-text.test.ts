@@ -229,7 +229,7 @@ const routes: Array<[name: string, drive: (s: Session) => void, shown: string[]]
   ],
 ];
 
-describe("panel notifications never carry a link from a path or an error", () => {
+describe("panel notifications", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -241,7 +241,7 @@ describe("panel notifications never carry a link from a path or an error", () =>
     vi.restoreAllMocks();
   });
 
-  it.each(routes)("%s", async (_name, drive, shown) => {
+  it.each(routes)("carry no link from a path or an error: %s", async (_name, drive, shown) => {
     const error = vi.spyOn(window, "showErrorMessage");
     const warning = vi.spyOn(window, "showWarningMessage");
     const session = setup();
@@ -252,6 +252,25 @@ describe("panel notifications never carry a link from a path or an error", () =>
       expect(messages).toContainEqual(expect.stringContaining(text));
     }
     expect(messages.join("\n")).not.toMatch(/[[\]]/);
+    session.dispose();
+  });
+
+  it("keeps the edits, with no second message, when the disk-change prompt cannot show", async () => {
+    vi.spyOn(workspace.fs, "readFile").mockResolvedValue(new TextEncoder().encode("on disk"));
+    const failure = new Error("host detached");
+    const warning = vi.spyOn(window, "showWarningMessage").mockRejectedValue(failure);
+    const error = vi.spyOn(window, "showErrorMessage");
+    const execute = vi.spyOn(commands, "executeCommand");
+    const session = setup();
+    session.fsChange();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(warning).toHaveBeenCalledOnce();
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      "[quoll] showWarningMessage rejected",
+      failure
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
     session.dispose();
   });
 });

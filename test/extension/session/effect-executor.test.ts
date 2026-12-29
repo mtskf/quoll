@@ -905,7 +905,7 @@ describe("effect-executor runEffects other cases", () => {
   // settle read also threw) resolves through the UNWRAPPED fulfilment arm rather
   // than the rejection arm's try/catch. `window.showErrorMessage` can throw
   // SYNCHRONOUSLY (the same assumption the reseed-build guard already makes, and
-  // `showSafely` only absorbs the Thenable's async rejection), and
+  // `notify` only absorbs the Thenable's async rejection), and
   // `createDrainingDispatcher` has try/finally with NO catch — so an unguarded
   // throw here escapes as an unhandled rejection AND abandons the rest of the
   // list.
