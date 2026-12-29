@@ -3,7 +3,8 @@
 // are compared as painted, so a different way to write the same look passes.
 import type { EditorSelection } from "@codemirror/state";
 import { afterEach, expect, it } from "vitest";
-import { cdp, page } from "vitest/browser";
+import { page } from "vitest/browser";
+import { emulateForcedColours } from "./helpers/forced-colours.js";
 import { productionPasteFixture } from "./helpers/production-paste-fixture.js";
 
 let fixture: Awaited<ReturnType<typeof productionPasteFixture>> | null = null;
@@ -576,14 +577,6 @@ it("keeps the current colour above a lone dash when all matches are selected", a
     expect(style.backgroundImage).toBe("none");
   }
 });
-
-async function emulateForcedColours(value: "active" | "none") {
-  // Vitest leaves the session type to the provider; this is Playwright's `send`.
-  const session = cdp() as unknown as { send(method: string, params: object): Promise<unknown> };
-  await session.send("Emulation.setEmulatedMedia", {
-    features: [{ name: "forced-colors", value }],
-  });
-}
 
 it("leaves the drawn selections alone in forced colours, where the fill is gone", async () => {
   await emulateForcedColours("active");

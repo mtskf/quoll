@@ -4,8 +4,9 @@
 
 import type { EditorSelection } from "@codemirror/state";
 import { afterEach, describe, expect, it } from "vitest";
-import { cdp, page } from "vitest/browser";
+import { page } from "vitest/browser";
 import { PROTOCOL_VERSION } from "../../src/shared/protocol.js";
+import { emulateForcedColours } from "./helpers/forced-colours.js";
 import { settled } from "./helpers/frames.js";
 import { productionPasteFixture } from "./helpers/production-paste-fixture.js";
 
@@ -100,14 +101,6 @@ function differing(a: ImageData, b: ImageData): number {
   return first.filter(
     (pixel, i) => !near.some((by) => other[i + by] && distance(pixel, other[i + by]) <= 8)
   ).length;
-}
-
-async function emulateForcedColours(value: "active" | "none") {
-  // Vitest leaves the session type to the provider; this is Playwright's `send`.
-  const session = cdp() as unknown as { send(method: string, params: object): Promise<unknown> };
-  await session.send("Emulation.setEmulatedMedia", {
-    features: [{ name: "forced-colors", value }],
-  });
 }
 
 /** The fill just inside the start of the range at `pos`, above the glyphs. */

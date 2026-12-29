@@ -10,6 +10,7 @@
 //   3. pinned mode preserves the height chain — .cm-scroller stays the real
 //      scroller, so the scroll-hide observer still fires (and the pinned
 //      sidebar survives it).
+// The settings panel at the end pins its joined rows and its forced-colours look.
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,6 +20,7 @@ import { quollFloatingToolbarScroll } from "../../src/webview/cm/floating-toolba
 import { quollMarkdownLanguage } from "../../src/webview/cm/markdown.js";
 import { outlinePlugin, quollOutline } from "../../src/webview/cm/outline/outline-panel.js";
 import { quollTheme } from "../../src/webview/cm/theme.js";
+import { emulateForcedColours } from "./helpers/forced-colours.js";
 import { settled } from "./helpers/frames.js";
 
 const DOC = "# Alpha\n\nbody\n\n## Beta\n\nmore\n";
@@ -261,5 +263,56 @@ describe("outline sidebar — real-chromium layout", () => {
       .toBe(true); // observer saw the scroll → the scroller is real
     expect(host.classList.contains("quoll-outline-open")).toBe(true); // pinned sidebar untouched
     expect(host.classList.contains("quoll-outline-pinned")).toBe(true);
+  });
+});
+
+describe("settings panel — real-chromium look", () => {
+  async function openSettings(): Promise<HTMLElement[]> {
+    const { view: v, host } = mount(DOC);
+    host.style.setProperty("--quoll-outline-sidebar-width", "400px"); // one line per row in any font
+    host.style.setProperty("--vscode-focusBorder", "#0078d4"); // VS Code always sets it
+    v.plugin(outlinePlugin)?.toggle();
+    (host.querySelector(".quoll-outline-pin") as HTMLElement).click();
+    // A real click, so this frame has the focus that the Tab key needs.
+    await userEvent.click(host.querySelector(".quoll-outline-settings") as HTMLElement);
+    await settled();
+    const groups = [...host.querySelectorAll<HTMLElement>("[role='radiogroup']")];
+    expect(groups).toHaveLength(4);
+    return groups;
+  }
+
+  it("joins each row's options on one visible track", async () => {
+    for (const group of await openSettings()) {
+      const boxes = [...group.children].map((option) => option.getBoundingClientRect());
+      for (const [i, box] of boxes.slice(1).entries()) {
+        expect(box.top).toBeCloseTo(boxes[i].top, 1);
+        expect(box.left).toBeCloseTo(boxes[i].right, 1);
+      }
+      expect(getComputedStyle(group).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    }
+  });
+
+  it("still marks the choice and its focus ring in forced colours", async () => {
+    await emulateForcedColours("active");
+    try {
+      const groups = await openSettings();
+      const probe = groups[0].appendChild(document.createElement("i"));
+      probe.style.cssText = "forced-color-adjust: none; background: Highlight; color: CanvasText";
+      const system = getComputedStyle(probe);
+      for (const group of groups) {
+        const chosen = group.querySelector("[aria-checked='true']") as HTMLElement;
+        const other = group.querySelector("[aria-checked='false']") as HTMLElement;
+        // Every option gets a frame in this mode, so the fill has to tell them apart.
+        expect(getComputedStyle(chosen).backgroundColor).toBe(system.backgroundColor);
+        expect(getComputedStyle(other).backgroundColor).not.toBe(system.backgroundColor);
+      }
+      await userEvent.tab(); // from the first row's choice to the second's
+      const focused = groups[1].querySelector("[aria-checked='true']") as HTMLElement;
+      expect(document.activeElement).toBe(focused);
+      expect(getComputedStyle(focused).outlineStyle).toBe("solid");
+      expect(getComputedStyle(focused).outlineColor).toBe(system.color);
+    } finally {
+      await emulateForcedColours("none");
+    }
   });
 });

@@ -29,6 +29,20 @@ function radiosOf(root: HTMLElement, prefKey: string): HTMLButtonElement[] {
   return [...root.querySelectorAll<HTMLButtonElement>(`[data-pref-key='${prefKey}']`)];
 }
 
+/** The CSS values the document gets for these preset ids, as an inline style
+ *  reads them back. A default preset sets nothing, so the VS Code value applies. */
+function asInlineStyle(field: "fontFamily" | "fontSize", ids: string[]): string[] {
+  const fallback = {
+    fontFamily: "var(--vscode-font-family)",
+    fontSize: "var(--vscode-font-size)",
+  }[field];
+  const probe = document.createElement("span");
+  return ids.map((id) => {
+    probe.style[field] = editorPrefToCssValue(`quoll.editor.${field}`, id) ?? fallback;
+    return probe.style[field];
+  });
+}
+
 /** The accessible name of a radio here: aria-label, else its text without the
  *  aria-hidden samples. */
 function nameOf(radio: HTMLElement): string {
@@ -62,13 +76,9 @@ describe("createSettingsPopover", () => {
     const samples = radios.map((r) => r.querySelector<HTMLElement>("[aria-hidden='true']"));
     expect(samples.map((s) => s?.textContent)).toEqual(["Aa", "Aa", "Aa"]);
     // Same value the document gets, so the sample cannot drift from the result.
-    const probe = document.createElement("span");
-    const normalised = ["default", "serif", "sans"].map((id) => {
-      probe.style.fontFamily =
-        editorPrefToCssValue("quoll.editor.fontFamily", id) ?? "var(--vscode-font-family)";
-      return probe.style.fontFamily;
-    });
-    expect(samples.map((s) => s?.style.fontFamily)).toEqual(normalised);
+    expect(samples.map((s) => s?.style.fontFamily)).toEqual(
+      asInlineStyle("fontFamily", ["default", "serif", "sans"])
+    );
   });
 
   it("draws the font sizes as an A at four sizes, named by their size", () => {
@@ -77,7 +87,7 @@ describe("createSettingsPopover", () => {
     expect(radios.map((r) => r.textContent)).toEqual(["A", "A", "A", "A"]);
     expect(radios.map(nameOf)).toEqual(["Small", "Default", "Large", "X-Large"]);
     const sizes = radios.map((r) => r.querySelector<HTMLElement>("span")?.style.fontSize);
-    expect(new Set(sizes).size).toBe(4);
+    expect(sizes).toEqual(asInlineStyle("fontSize", ["small", "default", "large", "x-large"]));
   });
 
   it("names the current font size beside its heading, changing only on the host echo", () => {

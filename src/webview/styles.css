@@ -1471,6 +1471,19 @@ html body {
   .quoll-settings-segment[aria-disabled="true"] {
     cursor: default;
   }
+  /* Forced colours (Windows contrast themes) replace the frame and fill and frame
+   * every option alike, so give the chosen one the system selection colours. */
+  @media (forced-colors: active) {
+    .quoll-settings-segment.active {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+      border-color: Highlight;
+    }
+    .quoll-settings-segment.active:focus-visible {
+      outline-color: CanvasText;
+    }
+  }
 }
 
 /* Nascent-setext de-style. A lone `-`/`=` typed on the line under a paragraph
