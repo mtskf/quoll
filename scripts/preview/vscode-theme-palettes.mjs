@@ -53,7 +53,7 @@
 // SCOPE: the tables below cover the tokens the template already stubbed, NOT
 // every --vscode-* the webview reads. A dozen-plus tokens (button-secondary*,
 // button-hoverBackground, input-*, menu-*, sideBar-background,
-// sideBarSectionHeader-foreground, toolbar-activeBackground,
+// sideBarSectionHeader-foreground,
 // editor-findMatchBackground, editor-findMatchHighlightBackground,
 // editor-selectionHighlightBackground) are unstubbed for every themeKind today
 // and stay that way. Each has a working var(--x, fallback) at its use site, with
@@ -61,11 +61,6 @@
 //   • button-hoverBackground used to be a second chain without a literal terminal;
 //     it now ends in rgba(128, 128, 128, 0.3), so every unstubbed token has a
 //     working fallback.
-//   • toolbar-activeBackground — falls back to list-activeSelectionBackground
-//     (styles.css), which HC_DARK omits because the registry hcDark default is null,
-//     so it renders unset under hc-dark. But a real hc-dark host emits neither
-//     variable either, so this one is FAITHFUL, not a harness gap. Do NOT "fix" it by
-//     stubbing the token — that would break the registry-null omit rule below.
 
 // Theme-independent: fonts (the nested-list indent is measured at runtime from the
 // proportional font's space advance — see prose-space-metric.ts — so these must stay

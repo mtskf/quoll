@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_EDITOR_PREFS, type EditorPrefs } from "../../../src/webview/cm/editor-prefs.js";
+import {
+  DEFAULT_EDITOR_PREFS,
+  type EditorPrefs,
+  editorPrefToCssValue,
+} from "../../../src/webview/cm/editor-prefs.js";
 import { createSettingsPopover } from "../../../src/webview/cm/outline/settings-popover.js";
 
 let popover: ReturnType<typeof createSettingsPopover> | null = null;
@@ -21,6 +25,38 @@ function make(
   return { popover, onChange, onRequestClose };
 }
 
+function radiosOf(root: HTMLElement, prefKey: string): HTMLButtonElement[] {
+  return [...root.querySelectorAll<HTMLButtonElement>(`[data-pref-key='${prefKey}']`)];
+}
+
+/** The CSS values the document gets for these preset ids, as an inline style
+ *  reads them back. A default preset sets nothing, so the VS Code value applies. */
+function asInlineStyle(field: "fontFamily" | "fontSize", ids: string[]): string[] {
+  const fallback = {
+    fontFamily: "var(--vscode-font-family)",
+    fontSize: "var(--vscode-font-size)",
+  }[field];
+  const probe = document.createElement("span");
+  return ids.map((id) => {
+    probe.style[field] = editorPrefToCssValue(`quoll.editor.${field}`, id) ?? fallback;
+    return probe.style[field];
+  });
+}
+
+/** The accessible name of a radio here: aria-label, else its text without the
+ *  aria-hidden samples. */
+function nameOf(radio: HTMLElement): string {
+  const label = radio.getAttribute("aria-label");
+  if (label !== null) {
+    return label;
+  }
+  const copy = radio.cloneNode(true) as HTMLElement;
+  for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) {
+    hidden.remove();
+  }
+  return copy.textContent ?? "";
+}
+
 describe("createSettingsPopover", () => {
   it("renders 4 labelled radiogroups", () => {
     const { popover } = make();
@@ -31,6 +67,46 @@ describe("createSettingsPopover", () => {
     const { popover } = make();
     const cozy = popover.el.querySelector("[data-pref-value='cozy']") as HTMLButtonElement;
     expect(cozy.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("draws each font option as an Aa in that font, outside the accessible name", () => {
+    const { popover } = make();
+    const radios = radiosOf(popover.el, "quoll.editor.fontFamily");
+    expect(radios.map(nameOf)).toEqual(["Default", "Serif", "Sans"]);
+    const samples = radios.map((r) => r.querySelector<HTMLElement>("[aria-hidden='true']"));
+    expect(samples.map((s) => s?.textContent)).toEqual(["Aa", "Aa", "Aa"]);
+    // Same value the document gets, so the sample cannot drift from the result.
+    expect(samples.map((s) => s?.style.fontFamily)).toEqual(
+      asInlineStyle("fontFamily", ["default", "serif", "sans"])
+    );
+  });
+
+  it("draws the font sizes as an A at four sizes, named by their size", () => {
+    const { popover } = make();
+    const radios = radiosOf(popover.el, "quoll.editor.fontSize");
+    expect(radios.map((r) => r.textContent)).toEqual(["A", "A", "A", "A"]);
+    expect(radios.map(nameOf)).toEqual(["Small", "Default", "Large", "X-Large"]);
+    const sizes = radios.map((r) => r.querySelector<HTMLElement>("span")?.style.fontSize);
+    expect(sizes).toEqual(asInlineStyle("fontSize", ["small", "default", "large", "x-large"]));
+  });
+
+  it("names the current font size beside its heading, changing only on the host echo", () => {
+    let prefs: EditorPrefs = DEFAULT_EDITOR_PREFS;
+    popover = createSettingsPopover({
+      getPrefs: () => prefs,
+      onChange: vi.fn(),
+      onRequestClose: vi.fn(),
+    });
+    document.body.appendChild(popover.el);
+    const value = popover.el.querySelector(".quoll-settings-value");
+    expect(value?.textContent).toBe("Default");
+    // The checked radio already says it, so a screen reader must not hear it twice.
+    expect(value?.getAttribute("aria-hidden")).toBe("true");
+    radiosOf(popover.el, "quoll.editor.fontSize")[2].click();
+    expect(value?.textContent).toBe("Default"); // posted, not echoed yet
+    prefs = { ...prefs, fontSize: "large" };
+    popover.syncFromState();
+    expect(value?.textContent).toBe("Large");
   });
 
   it("clicking a non-active segment posts update-config (no local flip yet)", () => {
