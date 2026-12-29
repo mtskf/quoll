@@ -30,6 +30,7 @@ import {
   workspace,
 } from "vscode";
 import type { EditSettledBarrier } from "../session/edit-settled-barrier.js";
+import { notify } from "../surface/notify.js";
 import { openOwnText } from "../surface/own-text-opens.js";
 import { handleCodexContextHandoff } from "./handle-codex-context-handoff.js";
 import { type HandoffRevealSelection, handleContextHandoff } from "./handle-context-handoff.js";
@@ -285,9 +286,9 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
             save: () => document.save(),
             writeClipboard: (text) => env.clipboard.writeText(text),
             executeCommand: (id) => commands.executeCommand(id),
-            showInfo: (message) => window.showInformationMessage(message),
-            showWarn: (message) => window.showWarningMessage(message),
-            showError: (message) => window.showErrorMessage(message),
+            showInfo: (message) => notify("info", message),
+            showWarn: (message) => notify("warning", message),
+            showError: (message) => notify("error", message),
             // Tier-0 activeTextEditor choreography — hoisted closures above.
             revealForMention,
             isDocumentActiveTextEditor,
@@ -328,8 +329,8 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
             isDirty: document.isDirty,
             save: () => document.save(),
             executeCommand: (id, arg) => commands.executeCommand(id, arg),
-            showInfo: (message) => window.showInformationMessage(message),
-            showWarn: (message) => window.showWarningMessage(message),
+            showInfo: (message) => notify("info", message),
+            showWarn: (message) => notify("warning", message),
           }).finally(() => {
             codexHandoffInFlight = false;
           });

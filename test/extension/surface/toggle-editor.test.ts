@@ -189,6 +189,18 @@ describe("reverse swap gates", () => {
       expect(close).not.toHaveBeenCalled();
     });
 
+    it("shows no link from the error text of a failed open", async () => {
+      const editor = mdEditor();
+      placeActiveTab(new TabInputText((editor as TextEditor).document.uri));
+      vi.spyOn(commands, "executeCommand").mockRejectedValue(new Error("[x](command:y)"));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const error = vi.spyOn(window, "showErrorMessage");
+      await reopenTextEditorAsQuoll(editor);
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        "Quoll: could not open the rich editor:  x (command:y)"
+      );
+    });
+
     it.each([
       ["a read-only file system", "file", false],
       ["a non-file scheme", "untitled", true],

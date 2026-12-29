@@ -216,9 +216,8 @@ export function createEffectExecutor<TEdit>(deps: EffectExecutorDeps<TEdit>): Ef
   //   - latch-after-success: a `showError` that DISPLAYS and then throws is never
   //     latched, so a persistently broken seam re-toasts on every failure —
   //     user-visible spam on a path that can fire once per settlement.
-  //     `showError` evaluates `window.showErrorMessage(message)` BEFORE
-  //     `showSafely` wraps it, and `showSafely` only absorbs the Thenable's async
-  //     rejection, so display-then-throw cannot be ruled out from this repo alone.
+  //     `showError` reaches `window.showErrorMessage` through `notify`, which
+  //     only absorbs the Thenable's async rejection, so display-then-throw cannot be ruled out from this repo alone.
   // Spam is the worse failure, and this placement removes it structurally rather
   // than by argument about VS Code internals.
   //

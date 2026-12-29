@@ -10,8 +10,9 @@
 // gate; the divergence/prompt/reload flow stays pinned by dirty-doc-conflict-
 // watcher's unit suite + the dirty-doc-disk-conflict e2e, which this only re-wires.
 
-import { commands, RelativePattern, Uri, window, workspace } from "vscode";
+import { commands, RelativePattern, Uri, workspace } from "vscode";
 
+import { notify } from "../surface/notify.js";
 import {
   createDirtyDocConflictWatcher,
   type DirtyDocConflictWatcher,
@@ -139,7 +140,7 @@ export interface DiskConflictWiringDeps {
   readonly readBufferText: () => string;
   /** Getter for the test override of the warning prompt
    *  (harness.diskConflictPromptOverride) — read PER PROMPT (it can be set after
-   *  resolve). null routes to window.showWarningMessage. */
+   *  resolve). null routes to `notify`. */
   readonly promptOverride: () =>
     | ((message: string, ...actions: string[]) => Thenable<string | undefined>)
     | null;
@@ -211,11 +212,7 @@ export function createDiskConflictWiring(deps: DiskConflictWiringDeps): DiskConf
       const override = deps.promptOverride();
       return override
         ? override(DISK_CONFLICT_MESSAGE, DISK_CONFLICT_RELOAD, DISK_CONFLICT_KEEP)
-        : window.showWarningMessage(
-            DISK_CONFLICT_MESSAGE,
-            DISK_CONFLICT_RELOAD,
-            DISK_CONFLICT_KEEP
-          );
+        : notify("warning", DISK_CONFLICT_MESSAGE, DISK_CONFLICT_RELOAD, DISK_CONFLICT_KEEP);
     },
     reloadChoice: DISK_CONFLICT_RELOAD,
     // User-confirmed TRUE revert, GATED on this panel becoming active first (see

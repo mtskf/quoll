@@ -17,7 +17,7 @@ import {
   workspace,
 } from "vscode";
 import type { EditSettledBarrier } from "../session/edit-settled-barrier.js";
-import { showSafely } from "./show-safely.js";
+import { notify } from "./notify.js";
 import type { SurfaceClaim } from "./surface-memory.js";
 
 /** Safety gate: close the source tab only when there is one AND the document is
@@ -193,11 +193,9 @@ export async function finalizeSurfaceSwap(
         console.warn(
           "[quoll] surface-swap: document still dirty; leaving both surfaces open to avoid a revert"
         );
-        showSafely(
-          window.showWarningMessage(
-            "Quoll: couldn't save the document, so both editors stay open. Save manually, then try again."
-          ),
-          "showWarningMessage"
+        notify(
+          "warning",
+          "Quoll: couldn't save the document, so both editors stay open. Save manually, then try again."
         );
       }
       return false;

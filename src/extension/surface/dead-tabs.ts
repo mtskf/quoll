@@ -23,7 +23,6 @@ import {
   window,
   workspace,
 } from "vscode";
-import { plainName } from "./kept-text.js";
 import { DEFAULT_TEXT_EDITOR_VIEW_TYPE, openWithOptions } from "./open-with.js";
 import { openOwnText } from "./own-text-opens.js";
 
@@ -93,7 +92,7 @@ function deadPagesIn(record: unknown): PageRecord[] {
 
 /** For files whose dead pages ended without being replaced. */
 function endedMessage(uris: readonly string[]): string {
-  const names = uris.map((uri) => plainName(workspace.asRelativePath(Uri.parse(uri))));
+  const names = uris.map((uri) => workspace.asRelativePath(Uri.parse(uri)));
   const list = new Intl.ListFormat("en-GB").format(names);
   const files = uris.length === 1 ? "the file" : "the files";
   return (

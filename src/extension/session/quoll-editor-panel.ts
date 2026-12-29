@@ -90,6 +90,7 @@ import { LintMirror } from "../lint/lint-mirror.js";
 import type { StatusBarSlots } from "../status-bar.js";
 import type { DeadTabs } from "../surface/dead-tabs.js";
 import { openKeptText } from "../surface/kept-text.js";
+import { notify } from "../surface/notify.js";
 import { openUntitled } from "../surface/open-untitled.js";
 import { DEFAULT_TEXT_EDITOR_VIEW_TYPE, openWith } from "../surface/open-with.js";
 import { isOwnTextOpen, openOwnText } from "../surface/own-text-opens.js";
@@ -99,7 +100,6 @@ import {
   revealCodeReference,
 } from "../surface/reveal-code-reference.js";
 import { createRevertRescueWiring } from "../surface/revert-rescue-wiring.js";
-import { showSafely } from "../surface/show-safely.js";
 import { claimSurface } from "../surface/surface-memory.js";
 import { finalizeForwardSwap, findSourceTab, runForwardSwitch } from "../surface/surface-swap.js";
 import {
@@ -259,14 +259,11 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       localResourceRoots: buildLocalResourceRoots(extensionUri, document),
     };
 
-    // showError centralises window.showErrorMessage with rejection handling
-    // (via showSafely). Hoisted above the try/catch below so the catch arm can
-    // reuse it instead of inlining a call that would silently swallow toast
-    // rejections — the same asymmetry showError closes for every other call
-    // site below (grep `showError(` for the full set).
+    // showError records the message for the E2E harness, then shows it through
+    // `notify`. Hoisted above the try/catch below so the catch arm can use it too.
     const showError = (message: string): void => {
       this.harness?.recordError(message);
-      showSafely(window.showErrorMessage(message), "showErrorMessage");
+      notify("error", message);
     };
 
     // Reverse editor-switch caret restore (one-shot). A text-editor→Quoll switch
@@ -479,8 +476,8 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
     const rescueDraft = (draft: UnsavedDraft): void =>
       rescueUnsavedDraft(draft, document.uri.fsPath, {
         openUntitled: openUntitledTab,
-        showWarning: (message) => window.showWarningMessage(message),
-        showError: (message) => window.showErrorMessage(message),
+        showWarning: (message) => notify("warning", message),
+        showError: (message) => notify("error", message),
       });
 
     // Effect executor — owns `post`, `runApplyEdit`, and
@@ -563,11 +560,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
               return;
             }
             startupNoticeShown = true;
-            showSafely(
-              window.showWarningMessage(
-                "Quoll: the editor has not finished starting, so the switch to text is waiting. If this persists, reload the window."
-              ),
-              "showWarningMessage"
+            notify(
+              "warning",
+              "Quoll: the editor has not finished starting, so the switch to text is waiting. If this persists, reload the window."
             );
           }, 5000);
         }
@@ -803,8 +798,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // Where nothing is written (override, failure) no onDidChangeConfiguration
       // follows, so this is the only signal that clears the popover's pending row.
       repush: () => editorConfig.push(),
-      showInfo: (message) =>
-        showSafely(window.showInformationMessage(message), "showInformationMessage"),
+      showInfo: (message) => notify("info", message),
       showError,
     };
     const configRequests = createConfigRequestQueue({
@@ -936,8 +930,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
           // the write lock.
           void openKeptText(raw, {
             openUntitled: openUntitledTab,
-            showWarning: (message) =>
-              showSafely(window.showWarningMessage(message), "showWarningMessage"),
+            showWarning: (message) => notify("warning", message),
             showError,
           }).then((ok) => post(buildKeptTextDoneMessage(raw.id, ok)));
           return;
@@ -1100,13 +1093,11 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
                 )
               ),
             onError: (err) => {
-              showSafely(
-                window.showErrorMessage(
-                  `Quoll: could not open the text editor: ${
-                    err instanceof Error ? err.message : String(err)
-                  }`
-                ),
-                "showErrorMessage"
+              notify(
+                "error",
+                `Quoll: could not open the text editor: ${
+                  err instanceof Error ? err.message : String(err)
+                }`
               );
             },
           });

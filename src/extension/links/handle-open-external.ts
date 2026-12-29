@@ -59,7 +59,7 @@ function schemeOf(url: string): string | null {
 export type HandleOpenExternalDeps = {
   /** Unit tests can override the default opener. */
   openExternal?: (url: string) => Thenable<boolean>;
-  /** Host showError (a window.showErrorMessage wrapper). Surfaces a
+  /** Host showError (a `notify` wrapper). Surfaces a
    *  user-visible toast when a launch fails so a failed link click is not
    *  silently dropped. Required so callers always provide failure feedback. */
   showError: (message: string) => void;

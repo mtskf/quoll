@@ -13,7 +13,7 @@ import { createContextHandoffWiring } from "../../../src/extension/handoff/conte
 import type { EditSettledBarrier } from "../../../src/extension/session/edit-settled-barrier.js";
 // Relative import (NOT the "vscode" alias) so the symbols type-check; vite
 // resolves both to the same stub module instance the wiring imports.
-import { commands, env, TabInputCustom, TabInputText, window } from "../vscode-stub.js";
+import { commands, env, TabInputCustom, TabInputText, window, workspace } from "../vscode-stub.js";
 
 // A fake barrier that CAPTURES the (run, onDrop) pair without running it — the
 // wiring's single-flight / disposed routing is observable without triggering the
@@ -202,14 +202,32 @@ describe("createContextHandoffWiring: reveal cleanup tab identity", () => {
     expect(openWithCalls()).toHaveLength(0);
   });
 
-  it("closes only this document's reveal-opened text tab and reopens nothing", async () => {
-    // The stub env has no clipboard; install one so the fallback's @-mention
-    // (built from workspace.asRelativePath) is observable after cleanup.
+  /** The stub env has no clipboard; install one so the fallback's @-mention
+   *  (built from workspace.asRelativePath) is observable after cleanup. */
+  function installClipboard() {
     const writeText = vi.fn((_text: string) => Promise.resolve());
     Object.defineProperty(env, "clipboard", { value: { writeText }, configurable: true });
     onTestFinished(() => {
       Reflect.deleteProperty(env, "clipboard");
     });
+    return writeText;
+  }
+
+  it("copies the exact reference but shows no link from the file name", async () => {
+    const writeText = installClipboard();
+    vi.spyOn(workspace, "asRelativePath").mockReturnValue("[x](command:y).md");
+    const info = vi.spyOn(window, "showInformationMessage");
+    handOff();
+    await vi.runAllTimersAsync();
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("@[x](command:y).md");
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      "Copied @ x (command:y).md — paste it into Claude Code."
+    );
+  });
+
+  it("closes only this document's reveal-opened text tab and reopens nothing", async () => {
+    const writeText = installClipboard();
     const docTextTab = { input: new TabInputText(uri(DOC)), isActive: false };
     revealAdds(decoyGroup(docTextTab));
     handOff();

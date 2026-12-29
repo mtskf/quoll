@@ -27,14 +27,14 @@
 // The active poster is set/cleared by the panel on its active edge (a custom
 // editor provider hands out no registry, so the active panel registers itself).
 
-import { commands, window } from "vscode";
+import { commands } from "vscode";
 import {
   buildFormatCommandMessage,
   buildFormatDocumentMessage,
   FORMAT_ACTIONS,
   type FormatAction,
 } from "../../shared/protocol.js";
-import { showSafely } from "../surface/show-safely.js";
+import { notify } from "../surface/notify.js";
 import { getActivePanelPost } from "./active-panel.js";
 
 // Both the guard below and the toast's "one of …" list read the protocol's
@@ -69,20 +69,12 @@ export function runFormatCommand(arg: unknown): void {
       typeof arg === "string"
         ? `"${arg}" is not a recognized action`
         : "this command needs a string action argument";
-    showSafely(
-      window.showInformationMessage(`Quoll: ${detail} — one of ${FORMAT_ACTIONS.join(", ")}.`),
-      "showInformationMessage"
-    );
+    notify("info", `Quoll: ${detail} — one of ${FORMAT_ACTIONS.join(", ")}.`);
     return;
   }
   const post = getActivePanelPost();
   if (post === null) {
-    showSafely(
-      window.showInformationMessage(
-        "Quoll: open a Markdown file in the Quoll editor to format a selection."
-      ),
-      "showInformationMessage"
-    );
+    notify("info", "Quoll: open a Markdown file in the Quoll editor to format a selection.");
     return;
   }
   post(buildFormatCommandMessage(action));
@@ -95,12 +87,7 @@ export function runFormatCommand(arg: unknown): void {
 export function runFormatDocumentCommand(): void {
   const post = getActivePanelPost();
   if (post === null) {
-    showSafely(
-      window.showInformationMessage(
-        "Quoll: open a Markdown file in the Quoll editor to format the document."
-      ),
-      "showInformationMessage"
-    );
+    notify("info", "Quoll: open a Markdown file in the Quoll editor to format the document.");
     return;
   }
   post(buildFormatDocumentMessage());

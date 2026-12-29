@@ -27,8 +27,8 @@ import { stashSwitchCaret, takeSwitchCaret } from "../handoff/editor-switch-care
 import { QuollEditorPanel } from "../session/quoll-editor-panel.js";
 import { canEditWith } from "./can-edit-with.js";
 import { isMarkdownTextInput } from "./markdown-text-tab.js";
+import { notify } from "./notify.js";
 import { openWith } from "./open-with.js";
-import { showSafely } from "./show-safely.js";
 import { noteSurface } from "./surface-memory.js";
 import { finalizeSurfaceSwap, findSourceTab } from "./surface-swap.js";
 import { getActiveSwitchPoster } from "./switch-poster.js";
@@ -54,12 +54,7 @@ export function decideSwitchTarget(ctx: {
 
 function surfaceError(prefix: string, err: unknown): void {
   console.error(`[quoll] ${prefix}`, err);
-  showSafely(
-    window.showErrorMessage(
-      `Quoll: ${prefix}: ${err instanceof Error ? err.message : String(err)}`
-    ),
-    "showErrorMessage"
-  );
+  notify("error", `Quoll: ${prefix}: ${err instanceof Error ? err.message : String(err)}`);
 }
 
 /** Ask the active Quoll panel to switch through its edit-sync and caret gate.
@@ -93,7 +88,7 @@ export async function reopenTextEditorAsQuoll(editor: TextEditor): Promise<void>
     workspace.fs.isWritableFileSystem(scheme)
   );
   if (!decision.ok) {
-    showSafely(window.showWarningMessage(decision.reason), "showWarningMessage");
+    notify("warning", decision.reason);
     return;
   }
   const key = editor.document.uri.toString();
@@ -161,12 +156,7 @@ export function registerToggleEditor(): { dispose(): void } {
         return;
       }
       case "none":
-        showSafely(
-          window.showInformationMessage(
-            "Quoll: open a Markdown file to toggle between the rich and text editors."
-          ),
-          "showInformationMessage"
-        );
+        notify("info", "Quoll: open a Markdown file to toggle between the rich and text editors.");
         return;
       default: {
         // Exhaustiveness guard — a new SwitchTarget without a case reds tsc,
