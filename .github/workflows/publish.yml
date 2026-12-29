@@ -38,6 +38,12 @@ on:
 # keeps it away from the build tools and anchore/sbom-action.
 # File-subject attestations need attestations: write. Registry storage records
 # would also need artifact-metadata: write.
+#
+# No job restores a dependency cache. This repo's other workflows share one pnpm
+# store cache, and a release must not depend on what an earlier run left there,
+# so each job installs from the registry. `package-manager-cache: false` opts out
+# of setup-node's automatic caching, which covers only npm today.
+# test/build/publish-workflow-no-cache.test.ts enforces this.
 permissions:
   contents: read
 
@@ -92,7 +98,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          cache: 'pnpm'
+          package-manager-cache: false
 
       - name: Install extension deps
         run: pnpm install --frozen-lockfile
@@ -285,7 +291,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          cache: 'pnpm'
+          package-manager-cache: false
 
       # For the lockfile-pinned vsce + ovsx. pnpm-workspace.yaml denies every
       # dependency build script, so no package code runs at install time.
@@ -328,7 +334,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          cache: 'pnpm'
+          package-manager-cache: false
 
       # For the lockfile-pinned vsce + ovsx. pnpm-workspace.yaml denies every
       # dependency build script, so no package code runs at install time.
