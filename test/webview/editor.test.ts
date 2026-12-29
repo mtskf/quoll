@@ -2519,6 +2519,19 @@ describe("editor — table link opener wiring", () => {
   });
 });
 
+describe("editor — the settings popover's Reset reaches the host", () => {
+  it("posts one reset-config with no payload", () => {
+    mount();
+    const root = container as HTMLElement;
+    (root.querySelector(".quoll-outline-settings") as HTMLButtonElement).click();
+    (root.querySelector(".quoll-settings-reset") as HTMLButtonElement).click();
+    const posts = postMessage.mock.calls.map((c) => c[0] as { type: string });
+    expect(posts.filter((m) => m.type.endsWith("-config"))).toEqual([
+      { protocol: PROTOCOL_VERSION, type: "reset-config" },
+    ]);
+  });
+});
+
 // setEditorPrefs writes the CSS var on view.dom (.cm-editor) AND is NOT
 // same-value-guarded: a same-value push must re-dispatch a fresh effect so the
 // field identity changes and a downstream syncFromState (outline popover pending

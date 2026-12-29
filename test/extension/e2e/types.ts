@@ -109,6 +109,10 @@ export type UpdateConfigMessageShape = EnvelopeShape & {
   value: string;
 };
 
+export type ResetConfigMessageShape = EnvelopeShape & {
+  type: "reset-config";
+};
+
 export type CaretReportMessageShape = EnvelopeShape & {
   type: "caret-report";
   line: number;
@@ -261,6 +265,7 @@ export type WebviewToHostShape =
   | CaretReportMessageShape
   | SwitchToTextMessageShape
   | UpdateConfigMessageShape
+  | ResetConfigMessageShape
   | ViewStateSaveMessageShape;
 
 export interface RecordedEventShape {

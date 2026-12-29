@@ -61,8 +61,14 @@ import {
   isWebviewToHost,
 } from "../../shared/protocol.js";
 import { clearActivePanelPost, setActivePanelPost } from "../commands/active-panel.js";
+import { createConfigRequestQueue } from "../config/config-request-queue.js";
 import { createEditorConfigWiring } from "../config/editor-config-wiring.js";
-import { isRelevantConfigChange, readEditorPrefs } from "../config/editor-prefs-config.js";
+import {
+  isRelevantConfigChange,
+  readEditorPref,
+  readEditorPrefs,
+} from "../config/editor-prefs-config.js";
+import { type HandleResetConfigDeps, handleResetConfig } from "../config/handle-reset-config.js";
 import { handleUpdateConfig } from "../config/handle-update-config.js";
 import { createThemeSyncWiring } from "../config/theme-sync-wiring.js";
 import { createDiskConflictWiring } from "../conflict/disk-conflict-wiring.js";
@@ -778,6 +784,34 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
     });
     disposables.push(editorConfig);
 
+    // Settings requests from this panel's popover. Closing the panel does not
+    // cancel an accepted one: `post` drops the re-push once disposed.
+    const configRequestDeps: HandleResetConfigDeps = {
+      readPref: (key) => readEditorPref(key, getPref),
+      updateConfig: (key, value) =>
+        workspace.getConfiguration().update(key, value, ConfigurationTarget.Global),
+      inspectOverride: (key) => {
+        // Resource-scoped inspect so a workspace-FOLDER override for THIS
+        // document is seen (workspaceFolderValue is only populated when
+        // the configuration is scoped to a resource uri).
+        const info = workspace.getConfiguration(undefined, document.uri).inspect<string>(key);
+        return {
+          workspace: info?.workspaceValue !== undefined,
+          folder: info?.workspaceFolderValue !== undefined,
+        };
+      },
+      // Where nothing is written (override, failure) no onDidChangeConfiguration
+      // follows, so this is the only signal that clears the popover's pending row.
+      repush: () => editorConfig.push(),
+      showInfo: (message) =>
+        showSafely(window.showInformationMessage(message), "showInformationMessage"),
+      showError,
+    };
+    const configRequests = createConfigRequestQueue({
+      update: (key, value) => handleUpdateConfig(key, value, configRequestDeps),
+      reset: () => handleResetConfig(configRequestDeps),
+    });
+
     // Active-edge tracking for the host commands' forward target.
     // PR6 (#179) moved the status-bar + caret-apply active edge into
     // createCaretHandoffWiring (above); this small listener owns ONLY the
@@ -1085,27 +1119,12 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
           // re-validates key+value, resets on a default id, and refuses to write
           // blind under a workspace override. onDidChangeConfiguration then
           // re-pushes editor-config to every open webview.
-          handleUpdateConfig(raw.key, raw.value, {
-            updateConfig: (key, value) =>
-              workspace.getConfiguration().update(key, value, ConfigurationTarget.Global),
-            inspectOverride: (key) => {
-              // Resource-scoped inspect so a workspace-FOLDER override for THIS
-              // document is seen (workspaceFolderValue is only populated when
-              // the configuration is scoped to a resource uri).
-              const info = workspace.getConfiguration(undefined, document.uri).inspect<string>(key);
-              return {
-                workspace: info?.workspaceValue !== undefined,
-                folder: info?.workspaceFolderValue !== undefined,
-              };
-            },
-            // Re-push the current editor-config so the popover's pending row
-            // clears immediately in the override branch (no config write → no
-            // onDidChangeConfiguration → this is the only signal that reaches it).
-            repush: () => editorConfig.push(),
-            showInfo: (message) =>
-              showSafely(window.showInformationMessage(message), "showInformationMessage"),
-            showError,
-          });
+          configRequests.update(raw.key, raw.value);
+          return;
+        case "reset-config":
+          // Pure side channel, queued with update-config: the message names no
+          // setting, so handleResetConfig alone decides what is written.
+          configRequests.reset();
           return;
         case "view-state-save":
           // Pure side channel: persist the webview's view state for this URI.

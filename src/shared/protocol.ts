@@ -723,6 +723,14 @@ export type UpdateConfigMessage = Envelope & {
   value: string;
 };
 
+/** Webview→host request to reset the 4 presets — the settings popover's "Reset to
+ *  defaults" button. Envelope-only: the host decides which settings, which
+ *  defaults and which scope, so nothing on the wire can widen the reset. A PURE
+ *  SIDE CHANNEL, reflected back through `editor-config` like `update-config`. */
+export type ResetConfigMessage = Envelope & {
+  type: "reset-config";
+};
+
 /** Webview→host one-shot caret report. Posted whenever the CodeMirror
  *  selection changes while Quoll is the active editor, so the host always
  *  holds the latest caret for the Quoll→text-editor handoff. 0-based
@@ -823,6 +831,7 @@ export type WebviewToHost =
   | CodexContextHandoffMessage
   | SwitchToTextMessage
   | UpdateConfigMessage
+  | ResetConfigMessage
   | LintDiagnosticsMessage
   | CaretReportMessage
   | ViewStateSaveMessage;
@@ -1188,6 +1197,8 @@ export function isWebviewToHost(value: unknown): value is WebviewToHost {
       return true;
     case "update-config":
       return typeof v.key === "string" && isPrefValue(v.key, v.value);
+    case "reset-config":
+      return true;
     case "view-state-save":
       return isViewStateWire(v.state);
     default:

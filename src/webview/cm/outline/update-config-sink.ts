@@ -1,7 +1,7 @@
-// Injected webview→host sink for update-config, following the table link opener pattern.
+// Injected webview→host sinks for update-config and reset-config, following the table link opener pattern.
 // The settings popover lives inside a ViewPlugin and cannot be dependency-
-// injected at construction, so it reads this facet at click time. The editor
-// provides updateConfigSinkFor(getHost()); tests provide a spy. Posts go through
+// injected at construction, so it reads these facets at click time. The editor
+// provides updateConfigSinkFor(getHost()) / resetConfigSinkFor(getHost()); tests provide a spy. Posts go through
 // safePostMessage (never a bare getHost().postMessage from cm/).
 
 import { Facet } from "@codemirror/state";
@@ -30,5 +30,20 @@ export function updateConfigSinkFor(host: PostMessageHost): UpdateConfigSink {
       value,
     };
     safePostMessage(host, message, "update-config");
+  };
+}
+
+export type ResetConfigSink = () => void;
+
+/** Facet carrying the reset-config poster; combines like quollUpdateConfigSink. */
+export const quollResetConfigSink = Facet.define<ResetConfigSink, ResetConfigSink>({
+  combine: (values) => (values.length > 0 ? values[values.length - 1] : () => {}),
+});
+
+/** Build a sink that posts a reset-config to `host` via safePostMessage. */
+export function resetConfigSinkFor(host: PostMessageHost): ResetConfigSink {
+  return () => {
+    const message: WebviewToHost = { protocol: PROTOCOL_VERSION, type: "reset-config" };
+    safePostMessage(host, message, "reset-config");
   };
 }
