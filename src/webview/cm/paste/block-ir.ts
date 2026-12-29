@@ -37,8 +37,7 @@ export type BlockNode =
  *  hand-enumerated list: it covers the zero-width joiners (ZWSP/ZWNJ/ZWJ/WJ/BOM), U+00AD SOFT
  *  HYPHEN, the U+FE00–FE0F VARIATION SELECTORs, the bidi marks/isolates, the interlinear
  *  controls U+FFF9–FFFB (`Cf` but NOT Default_Ignorable — why `\p{Cf}` is unioned in) and any
- *  future format/ignorable char. Written as ALTERNATION (`A|B`), not a `[…]` class, so biome's
- *  noMisleadingCharacterClass does not flag the property escapes.
+ *  future format/ignorable char.
  *  BOUNDARY: format+ignorable only. A SYMBOL that merely renders blank (U+2800 BRAILLE
  *  PATTERN BLANK) is CONTENT, deliberately kept — stripping symbol categories is the unbounded
  *  direction this predicate forbids.

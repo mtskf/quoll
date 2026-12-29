@@ -22,6 +22,7 @@ const VS16 = String.fromCharCode(0xfe0f); // U+FE0F VARIATION SELECTOR-16 (emoji
 const HEART = String.fromCharCode(0x2764); // U+2764 HEAVY BLACK HEART (base for ❤️)
 const IDSP = String.fromCharCode(0x3000); // U+3000 IDEOGRAPHIC SPACE (full-width CJK space)
 const NNBSP = String.fromCharCode(0x202f); // U+202F NARROW NO-BREAK SPACE (French / Mongolian)
+const LS = String.fromCharCode(0x2028); // U+2028 LINE SEPARATOR (a line start for a regex's `m` flag)
 
 /** True when `md` parses (under Quoll's shipped GFM parser) to a tree containing a
  *  node named `name` — used to prove a converted construct actually renders as the
@@ -332,6 +333,18 @@ describe("htmlToMarkdown — inline constructs", () => {
     // Pins escapeMarkers' ordered-marker regex on the multiline (post-<br>) path,
     // distinct from the `-`/`#` single-line cases already covered.
     expect(convert("<p>a<br>1. b</p>")).toBe("a\\\n1\\. b");
+  });
+  it("escapes a block-start marker after line separators and spaces", () => {
+    expect(convert(`<p>a${LS}${LS} - b${LS}1. c</p>`)).toBe(`a${LS}${LS} \\- b${LS}1\\. c`);
+  });
+  it.each([
+    ["invisible characters", `${ZWJ.repeat(10_000)}x`],
+    ["line separators", `x${LS.repeat(100_000)}y`],
+  ])("keeps a long run of %s, in linear time", (_name, text) => {
+    const from = performance.now();
+    expect(convert(`<p>${text}</p>`) === text).toBe(true); // not toBe(text): a huge diff
+    // Far over the linear time (a few ms), so that a loaded machine does not fail it.
+    expect(performance.now() - from).toBeLessThan(2_000);
   });
   it("returns null (never throws) on pathologically deep inline nesting", () => {
     const deep = `${"<b>".repeat(300)}x${"</b>".repeat(300)}`;

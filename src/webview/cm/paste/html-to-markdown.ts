@@ -130,11 +130,13 @@ function count(ctx: Ctx, s: string): string {
  *  produced by a `<br>` hard break — renders as literal text rather than opening
  *  a heading / blockquote / list / etc. `*`/`` ` ``/`_`/`~`/`=`/`<`/`&` are
  *  already escaped everywhere by escapeText; only `#`/`>`/`+`/`-` and the
- *  ordered-list marker are line-start-sensitive. */
+ *  ordered-list marker are line-start-sensitive. The indent stops at every character
+ *  that `^` starts a line after: a `\s*` that crosses lines rescans a run of them from
+ *  each one. */
 function escapeMarkers(text: string): string {
   return text
-    .replace(/^(\s*)([#>+-])/gm, "$1\\$2")
-    .replace(/^(\s*)(\d{1,9})([.)])(\s|$)/gm, "$1$2\\$3$4");
+    .replace(/^([^\S\n\r\u2028\u2029]*)([#>+-])/gm, "$1\\$2")
+    .replace(/^([^\S\n\r\u2028\u2029]*)(\d{1,9})([.)])(\s|$)/gm, "$1$2\\$3$4");
 }
 
 /** Concatenate every descendant text node of `el` VERBATIM, skipping `SKIP_TAGS`

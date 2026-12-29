@@ -105,8 +105,9 @@ interface LinkUnit {
 
 /** A token holding only `\p{Default_Ignorable_Code_Point} ∪ \p{Cf}` chars — what the
  *  converter's `blankAfterInvisible` calls blank for a whitespace-free token (a lone
- *  joiner). Visually empty, so it must not carry markers on its own. */
-const INVISIBLE_TOKEN = /^(?:\p{Default_Ignorable_Code_Point}|\p{Cf})+$/u;
+ *  joiner). Visually empty, so it must not carry markers on its own. One class, not an
+ *  alternation: the two properties overlap, and a repeated overlap backtracks. */
+const INVISIBLE_TOKEN = /^[\p{Default_Ignorable_Code_Point}\p{Cf}]+$/u;
 const WHITESPACE_RUN = /^\s+$/;
 
 /** Turn each top-level break atom into one space, keeping its style — for content
