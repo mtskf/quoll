@@ -8,14 +8,19 @@
 // rather than hangs. DOM via createElement / createElementNS — no innerHTML.
 
 import type { EditorPrefKey } from "../../../shared/protocol.js";
-import type { EditorPrefs } from "../editor-prefs.js";
-import { createCheckIcon } from "./icons.js";
+import { type EditorPrefs, editorPrefToCssValue } from "../editor-prefs.js";
 
 /** Pending-clear fallback: if the host echo never lands (read-only settings.json
  *  edge — update() resolves, no onDidChangeConfiguration fires), clear pending
  *  and re-sync so the UI is degraded-but-not-stuck. Local echo is typically
  *  <50ms; 2s is comfortably past that. */
 const PENDING_FALLBACK_MS = 2000;
+
+/** How a row draws its options, also the group's CSS class:
+ *  - `typeface`: "Aa" in that font, above the option's name
+ *  - `size`: an "A" at that size; the current name sits beside the heading
+ *  - `text`: the option's name */
+type RowLook = "typeface" | "size" | "text";
 
 /** One settings row, generic over its field name F so each row's option ids are
  *  constrained to THAT field's preset union — a typo/out-of-enum id fails
@@ -24,6 +29,7 @@ type Row<F extends keyof EditorPrefs> = {
   key: EditorPrefKey;
   label: string;
   field: F;
+  look: RowLook;
   options: ReadonlyArray<{ id: EditorPrefs[F]; label: string }>;
 };
 
@@ -36,6 +42,7 @@ const ROWS: ReadonlyArray<
     key: "quoll.editor.fontFamily",
     label: "Font",
     field: "fontFamily",
+    look: "typeface",
     options: [
       { id: "default", label: "Default" },
       { id: "serif", label: "Serif" },
@@ -46,6 +53,7 @@ const ROWS: ReadonlyArray<
     key: "quoll.editor.fontSize",
     label: "Font size",
     field: "fontSize",
+    look: "size",
     options: [
       { id: "small", label: "Small" },
       { id: "default", label: "Default" },
@@ -57,6 +65,7 @@ const ROWS: ReadonlyArray<
     key: "quoll.editor.lineHeight",
     label: "Line height",
     field: "lineHeight",
+    look: "text",
     options: [
       { id: "compact", label: "Compact" },
       { id: "cozy", label: "Cozy" },
@@ -67,6 +76,7 @@ const ROWS: ReadonlyArray<
     key: "quoll.editor.contentWidth",
     label: "Content width",
     field: "contentWidth",
+    look: "text",
     options: [
       { id: "narrow", label: "Narrow" },
       { id: "medium", label: "Medium" },
@@ -100,6 +110,27 @@ export type SettingsPopover = {
   destroy(): void;
 };
 
+/** An option's visual sample, or null for a text row. It uses the same CSS value
+ *  the document gets; the `default` preset has none, so it falls back to the VS
+ *  Code variable the document falls back to (cm/theme.ts). Hidden from assistive
+ *  tech: the option's name says the same thing. */
+function createSample(key: EditorPrefKey, look: RowLook, id: string): HTMLElement | null {
+  if (look === "text") {
+    return null;
+  }
+  const sample = document.createElement("span");
+  sample.className = "quoll-settings-sample";
+  sample.setAttribute("aria-hidden", "true");
+  if (look === "typeface") {
+    sample.textContent = "Aa";
+    sample.style.fontFamily = editorPrefToCssValue(key, id) ?? "var(--vscode-font-family)";
+  } else {
+    sample.textContent = "A";
+    sample.style.fontSize = editorPrefToCssValue(key, id) ?? "var(--vscode-font-size)";
+  }
+  return sample;
+}
+
 export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopover {
   const el = document.createElement("div");
   el.className = "quoll-settings-popover";
@@ -109,6 +140,9 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
   el.setAttribute("aria-label", "Editor settings");
 
   const buttonsByKey = new Map<EditorPrefKey, Map<string, HTMLButtonElement>>();
+  /** Current-value texts beside a heading (only rows whose options do not show
+   *  their names have one). Written by syncFromState alone, so they follow the host. */
+  const valueEls = new Map<EditorPrefKey, HTMLElement>();
   const pendingTimers = new Map<EditorPrefKey, ReturnType<typeof setTimeout>>();
 
   function clearPending(key: EditorPrefKey): void {
@@ -173,14 +207,25 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
   for (const row of ROWS) {
     const rowEl = document.createElement("div");
     rowEl.className = "quoll-settings-row";
+    const headingEl = document.createElement("div");
+    headingEl.className = "quoll-settings-heading";
     const labelEl = document.createElement("span");
     labelEl.className = "quoll-settings-label";
     labelEl.id = `quoll-settings-${row.field}-label`;
     labelEl.textContent = row.label;
-    rowEl.appendChild(labelEl);
+    headingEl.appendChild(labelEl);
+    if (row.look === "size") {
+      const valueEl = document.createElement("span");
+      valueEl.className = "quoll-settings-value";
+      // The checked radio already announces this name.
+      valueEl.setAttribute("aria-hidden", "true");
+      headingEl.appendChild(valueEl);
+      valueEls.set(row.key, valueEl);
+    }
+    rowEl.appendChild(headingEl);
 
     const group = document.createElement("div");
-    group.className = "quoll-settings-segments";
+    group.className = `quoll-settings-segments ${row.look}`;
     group.setAttribute("role", "radiogroup");
     group.setAttribute("aria-labelledby", labelEl.id);
 
@@ -194,12 +239,17 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
       btn.tabIndex = index === 0 ? 0 : -1; // roving tabindex seed; fixed by syncFromState
       btn.dataset.prefKey = row.key;
       btn.dataset.prefValue = opt.id;
-      const check = createCheckIcon();
-      check.classList.add("quoll-settings-check");
-      const text = document.createElement("span");
-      text.textContent = opt.label;
-      btn.appendChild(check);
-      btn.appendChild(text);
+      const sample = createSample(row.key, row.look, opt.id);
+      if (sample !== null) {
+        btn.appendChild(sample);
+      }
+      if (row.look === "size") {
+        btn.setAttribute("aria-label", opt.label);
+      } else {
+        const text = document.createElement("span");
+        text.textContent = opt.label;
+        btn.appendChild(text);
+      }
       btn.addEventListener("mousedown", (e) => e.preventDefault());
       btn.addEventListener("click", (e) => {
         e.preventDefault();
@@ -325,6 +375,10 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
         continue;
       }
       clearPending(row.key); // a settled state for this key clears any pending
+      const valueEl = valueEls.get(row.key);
+      if (valueEl) {
+        valueEl.textContent = row.options.find((opt) => opt.id === active)?.label ?? "";
+      }
       for (const [id, btn] of buttons) {
         const isActive = id === active;
         btn.setAttribute("aria-checked", String(isActive));

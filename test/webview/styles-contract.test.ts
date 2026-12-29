@@ -845,10 +845,37 @@ describe("settings popover CSS (source-shape)", () => {
   it("the outline footer is a positioned ancestor for the popover", () => {
     expect(css).toMatch(/\.quoll-outline-footer\s*\{[^}]*position:\s*relative/);
   });
-  it("the active segment shows its check icon", () => {
-    expect(css).toMatch(
-      /\.quoll-settings-segment\.active\s+\.quoll-settings-check\s*\{[^}]*visibility:\s*visible/
+  const body = (selector: string) =>
+    css.match(new RegExp(`${selector.replace(/[.[\]"]/g, "\\$&")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+  it("the active segment is framed and filled from the text colour, not a theme token", () => {
+    // Theme selection tokens can match the panel (2026 Dark), which hides the choice.
+    const active = body(".quoll-settings-segment.active");
+    expect(active).toMatch(/border-color:\s*color-mix\(in srgb,\s*currentColor/);
+    expect(active).toMatch(/background:\s*color-mix\(in srgb,\s*currentColor/);
+    expect(active).not.toMatch(/--vscode-/);
+  });
+  it("the focus ring is 2px, mixed with the text colour, and above the next segment", () => {
+    const focus = body(".quoll-settings-segment:focus-visible");
+    expect(focus).toMatch(
+      /outline:\s*2px solid color-mix\(in srgb,\s*var\(--vscode-focusBorder\)\s*50%,\s*currentColor\)/
     );
+    expect(focus).toMatch(/position:\s*relative/);
+    expect(focus).toMatch(/z-index:\s*1/);
+  });
+  it("a pending segment is not dimmed (0.6 drops its text below 4.5:1)", () => {
+    expect(body('.quoll-settings-segment[aria-disabled="true"]')).toMatch(/cursor:\s*default/);
+    expect(css).not.toMatch(/\.quoll-settings-segment[^{]*\{[^}]*opacity/);
+  });
+  it("segments are at least 24px in both directions (WCAG 2.5.8)", () => {
+    const segment = body(".quoll-settings-segment");
+    expect(segment).toMatch(/min-width:\s*24px/);
+    expect(segment).toMatch(/min-height:\s*24px/);
+  });
+  it("the popover scrolls inside the sidebar when the window is short", () => {
+    expect(body(".quoll-outline-sidebar")).toMatch(/container-type:\s*size/);
+    const popover = body(".quoll-settings-popover");
+    expect(popover).toMatch(/max-height:\s*calc\(100cqh/);
+    expect(popover).toMatch(/overflow-y:\s*auto/);
   });
   it("segments wrap so the 4-up font-size row survives the 180px min sidebar width", () => {
     expect(css).toMatch(/\.quoll-settings-segments\s*\{[^}]*flex-wrap:\s*wrap/);

@@ -1106,6 +1106,9 @@ html body {
      * drag-time clamp, but re-evaluated on every layout. The handle's `left`
      * and the pinned flex-basis use the SAME expression so they never desync. */
     width: min(var(--quoll-outline-sidebar-width), 80%);
+    /* Lets the settings popover cap its height with cqh. Safe because both
+     * states get their size from outside, never from the content. */
+    container-type: size;
     border-right: 1px solid var(--quoll-outline-sidebar-border);
     background: var(--quoll-outline-sidebar-background);
     color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
@@ -1382,9 +1385,15 @@ html body {
     right: 8px;
     margin-bottom: 6px;
     padding: 8px;
+    box-sizing: border-box;
+    /* Sidebar height, less the footer (100%), the 6px margin above and 8px of
+     * space at the top; a short window scrolls the rows instead of clipping. */
+    max-height: calc(100cqh - 100% - 14px);
+    overflow-y: auto;
+    scroll-padding: 8px; /* keeps the whole focus ring in view */
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
     color: var(--vscode-menu-foreground, var(--vscode-editor-foreground));
     border: 1px solid var(--vscode-menu-border, var(--quoll-outline-sidebar-border));
@@ -1397,50 +1406,70 @@ html body {
     flex-direction: column;
     gap: 4px;
   }
-  .quoll-settings-label {
+  .quoll-settings-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
     font-size: 0.85em;
     color: var(--vscode-descriptionForeground);
   }
+  /* One joined control per row: a faint track holding the options. Each option
+   * takes its content width plus an equal share of the rest; equal widths would
+   * push "Compact" out of its button at the 180px minimum sidebar width. */
   .quoll-settings-segments {
     display: flex;
-    flex-wrap: wrap; /* the 4-segment font-size row must not overflow at the 180px min sidebar width */
-    gap: 2px;
+    flex-wrap: wrap; /* fits at 180px, but a narrower sidebar or a wider font must not clip */
+    padding: 2px;
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 8%, transparent);
   }
   .quoll-settings-segment {
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
-    gap: 2px;
-    flex: 1;
-    padding: 2px 6px;
+    justify-content: center;
+    gap: 1px;
+    flex: 1 1 auto;
+    box-sizing: border-box;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 2px;
+    font: inherit;
     font-size: 0.85em;
+    white-space: nowrap;
     color: inherit;
     background: transparent;
-    border: 1px solid var(--quoll-outline-sidebar-border);
+    border: 1px solid transparent;
     border-radius: 4px;
     cursor: pointer;
   }
-  .quoll-settings-segment:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder);
-    outline-offset: 1px;
+  .quoll-settings-segments.typeface .quoll-settings-segment {
+    padding-block: 4px;
   }
+  .quoll-settings-segments.typeface .quoll-settings-sample {
+    font-size: 1.5em;
+    line-height: 1.2;
+  }
+  .quoll-settings-segments.size .quoll-settings-sample {
+    line-height: 1;
+  }
+  /* The chosen option is a frame plus a fill, both from the text colour. Not the
+   * theme's selection tokens: in 2026 Dark those are almost the panel's colour. */
+  .quoll-settings-segment.active {
+    background: color-mix(in srgb, currentColor 14%, transparent);
+    border-color: color-mix(in srgb, currentColor 75%, transparent);
+  }
+  /* focusBorder alone is 2.7:1 on the track in 2026 Dark, so mix in the text
+   * colour. Raised so the next option cannot paint over the ring. */
+  .quoll-settings-segment:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--vscode-focusBorder) 50%, currentColor);
+    outline-offset: 1px;
+    position: relative;
+    z-index: 1;
+  }
+  /* Waiting for the host: not dimmed, because at 0.6 the text falls below 4.5:1. */
   .quoll-settings-segment[aria-disabled="true"] {
     cursor: default;
-    opacity: 0.6;
-  }
-  .quoll-settings-segment.active {
-    background: var(--vscode-toolbar-activeBackground, var(--vscode-list-activeSelectionBackground));
-    border-color: var(--vscode-focusBorder);
-  }
-  .quoll-settings-segment.pending {
-    opacity: 0.7;
-  }
-  .quoll-settings-check {
-    width: 12px;
-    height: 12px;
-    visibility: hidden;
-  }
-  .quoll-settings-segment.active .quoll-settings-check {
-    visibility: visible;
   }
 }
 
