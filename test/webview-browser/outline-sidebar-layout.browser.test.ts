@@ -296,21 +296,27 @@ describe("settings panel — real-chromium look", () => {
     await emulateForcedColours("active");
     try {
       const groups = await openSettings();
-      const probe = groups[0].appendChild(document.createElement("i"));
-      probe.style.cssText = "forced-color-adjust: none; background: Highlight; color: CanvasText";
-      const system = getComputedStyle(probe);
+      const systemColour = (name: string) => {
+        const probe = groups[0].appendChild(document.createElement("i"));
+        probe.style.cssText = `forced-color-adjust: none; color: ${name}`;
+        const { color } = getComputedStyle(probe);
+        probe.remove();
+        return color;
+      };
+      const highlight = systemColour("Highlight");
       for (const group of groups) {
         const chosen = group.querySelector("[aria-checked='true']") as HTMLElement;
         const other = group.querySelector("[aria-checked='false']") as HTMLElement;
         // Every option gets a frame in this mode, so the fill has to tell them apart.
-        expect(getComputedStyle(chosen).backgroundColor).toBe(system.backgroundColor);
-        expect(getComputedStyle(other).backgroundColor).not.toBe(system.backgroundColor);
+        expect(getComputedStyle(chosen).backgroundColor).toBe(highlight);
+        expect(getComputedStyle(chosen).color).toBe(systemColour("HighlightText"));
+        expect(getComputedStyle(other).backgroundColor).not.toBe(highlight);
       }
       await userEvent.tab(); // from the first row's choice to the second's
       const focused = groups[1].querySelector("[aria-checked='true']") as HTMLElement;
       expect(document.activeElement).toBe(focused);
       expect(getComputedStyle(focused).outlineStyle).toBe("solid");
-      expect(getComputedStyle(focused).outlineColor).toBe(system.color);
+      expect(getComputedStyle(focused).outlineColor).toBe(systemColour("CanvasText"));
     } finally {
       await emulateForcedColours("none");
     }
