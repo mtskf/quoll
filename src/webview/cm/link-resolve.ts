@@ -76,17 +76,26 @@ type SlugIndex = {
  *  stale offsets across an equal-length edit — `# Alpha` → `# Gamma`. */
 const SLUG_INDEX_CACHE = new WeakMap<Tree, SlugIndex>();
 
-/** Add `pos` under `base`, or under the first free `-1`, `-2`, … (see buildSlugIndex).
- *  An empty `base` is no anchor and adds nothing. */
-function claimSlug(slugs: Map<string, number>, base: string, pos: number): void {
-  if (base === "") {
-    return;
-  }
-  let slug = base;
-  for (let n = 1; slugs.has(slug); n += 1) {
-    slug = `${base}-${n}`;
-  }
-  slugs.set(slug, pos);
+/** Returns a function that adds `pos` to `slugs` under `base`, or under the first free
+ *  `-1`, `-2`, … (see buildSlugIndex). An empty `base` is no anchor and adds nothing.
+ *
+ *  `nextSuffix` holds where the search for each base goes on. No slug is ever removed,
+ *  so every lower suffix is still taken, and many equal headings cost linear time. */
+function slugClaimer(slugs: Map<string, number>): (base: string, pos: number) => void {
+  const nextSuffix = new Map<string, number>();
+  return (base, pos) => {
+    if (base === "") {
+      return;
+    }
+    let slug = base;
+    let n = nextSuffix.get(base) ?? 1;
+    while (slugs.has(slug)) {
+      slug = `${base}-${n}`;
+      n += 1;
+    }
+    nextSuffix.set(base, n);
+    slugs.set(slug, pos);
+  };
 }
 
 /** Build the slug → line-start maps in document order. Every heading kind counts,
@@ -95,7 +104,7 @@ function claimSlug(slugs: Map<string, number>, base: string, pos: number): void 
  *
  *  Duplicate heading text follows github-slugger: the first occurrence takes the
  *  bare slug, and a later one steps through `-1`, `-2`, … until it finds a slug
- *  nobody has claimed. Stepping (rather than a per-base counter) is what keeps
+ *  nobody has claimed. That check (rather than a per-base counter alone) is what keeps
  *  `# A`, `# A-1`, `# A` addressable — the third heading lands on `a-2` instead
  *  of colliding with the literal `# A-1` and becoming unreachable.
  *
@@ -113,6 +122,8 @@ function claimSlug(slugs: Map<string, number>, base: string, pos: number): void 
 function buildSlugIndex(state: EditorState, tree: Tree): SlugIndex {
   const bySlug = new Map<string, number>();
   const byLegacySlug = new Map<string, number>();
+  const claimSlug = slugClaimer(bySlug);
+  const claimLegacySlug = slugClaimer(byLegacySlug);
   const labels = referenceLabels(state, tree);
   for (const heading of collectHeadings(state, tree)) {
     const { from, to } = heading;
@@ -143,9 +154,9 @@ function buildSlugIndex(state: EditorState, tree: Tree): SlugIndex {
     // Line start, not node start — matches the outline panel's jump target, so
     // a nested heading scrolls with its container mark visible.
     const pos = state.doc.lineAt(from).from;
-    claimSlug(bySlug, slugifyHeadingText(source), pos);
+    claimSlug(slugifyHeadingText(source), pos);
     if (labels.complete) {
-      claimSlug(byLegacySlug, legacyHeadingSlug(source), pos);
+      claimLegacySlug(legacyHeadingSlug(source), pos);
     }
   }
   return { doc: state.doc, bySlug, byLegacySlug };
