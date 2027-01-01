@@ -113,13 +113,14 @@ const ALLOWED_ROOT = new Set(["extension.vsixmanifest", "[Content_Types].xml"]);
 //      stays uppercase, so /i is defensive, not load-bearing).
 const ALLOWED_PAYLOAD = [
   /^package\.json$/i,
+  /^package\.nls(\.ja)?\.json$/,
   /^icon\.png$/i,
   /^readme\.md$/i,
   /^license(\.txt)?$/i,
   /^notice(\.txt)?$/i,
   /^changelog\.md$/i,
   /^dist\/[\w./-]+\.(cjs|js|css|json)$/,
-  /^walkthroughs\/getting-started\/[\w-]+\.md$/,
+  /^walkthroughs\/getting-started\/[\w-]+(\.nls\.ja)?\.md$/,
   // Editor title-bar toggle icons — contributes.commands `icon` { light, dark }.
   /^media\/icons\/[\w-]+\.svg$/,
 ];
@@ -130,11 +131,20 @@ const ALLOWED_PAYLOAD = [
 // src/extension/webview-html.ts (asset URIs come from webview-assets.ts).
 // A .vscodeignore regression that drops dist/webview/** would produce a
 // broken editor that the allowlist alone would let through silently.
+// The translations are also found by name only: a missing one shows raw `%key%`
+// strings or falls back to English, with no error anywhere.
 const REQUIRED_PAYLOAD = [
   "dist/extension.cjs",
   "dist/webview/index.js",
   "dist/webview/index.css",
   "dist/package.json",
+  "package.nls.json",
+  "package.nls.ja.json",
+  "walkthroughs/getting-started/open-in-quoll.nls.ja.md",
+  "walkthroughs/getting-started/caret-reveal.nls.ja.md",
+  "walkthroughs/getting-started/toggle-editor.nls.ja.md",
+  "walkthroughs/getting-started/outline.nls.ja.md",
+  "walkthroughs/getting-started/lint-settings.nls.ja.md",
 ];
 
 const payloadSet = new Set();
@@ -161,8 +171,8 @@ const missing = REQUIRED_PAYLOAD.filter((r) => !payloadSet.has(r));
 // re-run after fixing only one half. Recovery hints are per-case
 // because the likely cause differs:
 //   - Missing files: the dist/ bundle was never built (or the build
-//     failed before this script ran). .vscodeignore over-exclusion is
-//     rare — the allowlist re-includes `dist/**` wholesale.
+//     failed before this script ran), or .vscodeignore does not re-include
+//     a file it lists one by one (`dist/**` is re-included wholesale).
 //   - Violations: .vscodeignore under-excluded a new path, or the
 //     build leaked a new file type. Allowlist extension is the escape
 //     hatch when the new file is intentional.
@@ -174,7 +184,7 @@ if (missing.length > 0 || violations.length > 0) {
     }
     console.error("");
     console.error(
-      "Re-run `pnpm build && pnpm package` — most regressions here are stale or skipped builds. If files are still missing afterwards, check `.vscodeignore` did not over-exclude `dist/`."
+      "Re-run `pnpm build && pnpm package` — most regressions here are stale or skipped builds. If files are still missing afterwards, check that `.vscodeignore` re-includes them."
     );
     console.error("");
   }

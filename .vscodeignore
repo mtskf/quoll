@@ -40,5 +40,10 @@
 !NOTICE
 !icon.png
 
+# Manifest strings — VS Code resolves the `%key%` values in package.json from
+# these. Without them the raw keys show in the UI.
+!package.nls.json
+!package.nls.ja.json
+
 # Versioning — root CHANGELOG feeds the Marketplace "Changelog" tab.
 !CHANGELOG.md

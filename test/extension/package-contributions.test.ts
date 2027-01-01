@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+const english = JSON.parse(
+  readFileSync(new URL("../../package.nls.json", import.meta.url), "utf8")
+) as Record<string, string>;
 
 describe("package.json contributions — quoll.toggleEditor", () => {
   it("declares the toggle command", () => {
@@ -92,7 +95,7 @@ describe("package.json contributions — Command Palette visibility", () => {
       (c: { command: string }) => c.command === "quoll.pastePlain"
     );
     expect(entry).toBeDefined();
-    expect(entry?.title).toBe("Quoll: Paste as Plain Text");
+    expect(english[entry?.title.slice(1, -1)]).toBe("Quoll: Paste as Plain Text");
   });
 
   it("binds Ctrl/Cmd+Shift+V exactly once in the Quoll editor context", () => {
