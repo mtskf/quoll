@@ -35,9 +35,10 @@ overrides:
   parse5: ^8.1.1
   ws: ^8.23.0
   # mocha@11 pins glob ^10, which cannot process minimatch 11's Matcher
-  # segments (wildcard specs match nothing). glob 14 declares minimatch ^11.
+  # segments (wildcard specs match nothing). glob 14 and 15 declare minimatch
+  # ^11; the floor here is past the glob 15 advisories (Dependabot #118, #119).
   # Pinned by test/build/glob-minimatch-compat.test.ts.
-  'mocha>glob': ^14.0.9
+  'mocha>glob': ^15.0.14
 
 # Approved audit exceptions land here (GHSA ids, not CVE — pnpm 11 uses the
 # bulk advisory endpoint, which doesn't return CVE identifiers). Document each

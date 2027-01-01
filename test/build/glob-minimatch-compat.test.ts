@@ -6,7 +6,8 @@
 // sibling minimatch, so any wildcard pattern silently matches nothing. For
 // mocha that surfaces as ERR_MOCHA_NO_FILES_MATCH_PATTERN (mocha@11 pins
 // glob ^10). glob 13 ships a self-contained bundle with its own minimatch,
-// so the override never reaches it; glob 14 handles `Matcher` natively.
+// so the override never reaches it; glob 14 and later handle `Matcher`
+// natively.
 // Hence the scoped `mocha>glob` override.
 //
 // Reads the lockfile on disk rather than node_modules so a lockfile revert
