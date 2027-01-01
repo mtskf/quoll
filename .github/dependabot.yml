@@ -4,8 +4,8 @@
 #
 # Goal: keep dependencies visible without daily churn. Routine minor+patch
 # bumps arrive as ONE grouped PR per ecosystem per week (two npm dependencies
-# are kept out of it, see below); majors still open individually because they
-# usually need a manual look.
+# are kept out of it, see below); majors, other than those under `ignore`, still
+# open individually because they usually need a manual look.
 version: 2
 updates:
   # pnpm dependency graph (Dependabot reads pnpm-lock.yaml under the `npm`
@@ -34,6 +34,14 @@ updates:
       # extension host of the pinned VS Code (1.94, Node 20.16). Drop this
       # entry when engines.vscode moves past that (#427).
       - dependency-name: "mocha"
+        update-types:
+          - "version-update:semver-major"
+      # TypeScript 7's `typescript` package does not give the compiler API that
+      # the source-scanning guard tests under test/build/ and
+      # test/extension/temp-dir-choke-point.test.ts import (`ts.ScriptTarget`
+      # is undefined). Drop this entry when those tests no longer need that API,
+      # or the package provides it again (#721).
+      - dependency-name: "typescript"
         update-types:
           - "version-update:semver-major"
       # engines.vscode <-> @types/vscode <-> @types/node are exact-version pins
