@@ -338,6 +338,7 @@
     "preview": "node scripts/preview/serve.mjs",
     "smoke:visual": "node scripts/preview/visual-smoke.mjs",
     "smoke:restart": "pnpm build && node scripts/restart-rig/run.mjs",
+    "smoke:edit": "pnpm build && node scripts/restart-rig/run.mjs --suite=edit",
     "a11y:probe": "node scripts/preview/a11y-probe.mjs",
     "test:unit": "vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
