@@ -192,8 +192,12 @@ export const editScenarios = {
     d.check("nothing is unsaved", saved.join() === "a.md", saved);
     writeOutside(d);
     await checkText(d, THEIRS);
-    // It would come a moment after the write, and stay.
-    const asked = await d.poll("a question", () => asksAboutDisk(d), 2000).catch(() => false);
+    // It would come a moment after the write. Not with `poll`: a look that fails must not
+    // count as one that saw nothing.
+    let asked = false;
+    for (const end = Date.now() + 2000; !asked && Date.now() < end; await d.sleep(250)) {
+      asked = await asksAboutDisk(d);
+    }
     d.check("Quoll does not ask what to do", !asked, await d.toasts());
     await d.type("MINE AGAIN");
     await saveAndReopen(d, "a.md", `${THEIRS}MINE AGAIN`);
