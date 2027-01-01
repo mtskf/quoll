@@ -3,11 +3,13 @@
 // wall-clock ratio went red under load however it was sampled.
 //
 // Its own file because precise coverage is state of the whole V8 isolate: the counters
-// are on from before the converter loads, and reading them resets them.
+// are on from before the converter loads, and reading them resets them. The session is
+// never disconnected: that would turn block counts off for `vitest --coverage` as well.
+// It ends with the file's worker.
 // Work inside a built-in, such as flattening a string, is not counted; regexes have the
 // second test.
 import { Session } from "node:inspector";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 const BREAK = "\\\n";
 
@@ -27,9 +29,6 @@ describe("htmlToMarkdown — work on a long <br> run fenced by text on both side
     // Loaded only now: V8 counts blocks only in code compiled after the start.
     const { htmlToMarkdown } = await import("../../../src/webview/cm/paste/html-to-markdown.js");
     convert = (html) => htmlToMarkdown(html)?.markdown;
-  });
-  afterAll(() => {
-    session.disconnect();
   });
 
   /** Block executions in `src/` since the last call (taking the counts resets them). */
