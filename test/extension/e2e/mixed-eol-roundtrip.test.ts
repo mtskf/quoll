@@ -52,7 +52,7 @@ describe("mixed-eol-roundtrip", function () {
     const dir = await makeTempDir("mixedeol");
     tempFile = path.join(dir, "doc.md");
     // `as Uint8Array` bridges a Buffer<ArrayBuffer> vs Uint8Array<ArrayBufferLike>
-    // invariance in @types/node@20.16.0 + TS 5.9 (fs/Buffer.equals signatures);
+    // invariance in @types/node@20.16.0 + TS 5.9 and later (fs/Buffer.equals signatures);
     // the runtime values are real Buffers, so byte-level .equals() is preserved.
     await fs.writeFile(tempFile, originalBytes as Uint8Array);
     const diskBefore = await fs.readFile(tempFile);

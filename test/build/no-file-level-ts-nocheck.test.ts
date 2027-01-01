@@ -1045,6 +1045,8 @@ describe("no file in any tsc program switches its whole file off", () => {
     // exemption made here rather than a file that drifted in.
     expect(swept.declarations).toEqual([
       "src/shared/quoll-perf-flag.d.ts",
+      // Names the stylesheet esbuild extracts, for its side-effect imports; declares no types.
+      "src/webview/styles-css.d.ts",
       // Test-only CommonMark AST surface; runtime reader tests exercise this declaration.
       "test/webview/paste/commonmark.d.ts",
     ]);

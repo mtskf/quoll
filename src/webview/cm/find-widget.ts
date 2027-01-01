@@ -193,7 +193,7 @@ class FindWidget implements Panel {
       "Toggle replace",
       "Toggle replace",
       createIcon("chevron"),
-      () => this.setReplaceOpen(this.replaceRow.hidden)
+      () => this.setReplaceOpen(this.replaceRow.hidden !== false)
     );
     this.replaceToggle.classList.add("quoll-find-replace-toggle");
 
