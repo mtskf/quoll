@@ -1471,7 +1471,7 @@ describe("htmlToMarkdown — block separators", () => {
     // The run belongs to the span's inline content, so it stays a hard break —
     // splitting the serialised string here would tear `**x` from `y**`. Markdown
     // cannot express a paragraph break inside emphasis; keeping the span intact
-    // is the lesser evil and is the shape the O(n) hoist test also relies on.
+    // is the lesser evil and is the shape cm-html-to-markdown-linear.test.ts also relies on.
     expect(htmlToMarkdown("<p><strong>x<br><br>y</strong>z</p>")?.markdown).toBe("**x\\\n\\\ny**z");
   });
 });

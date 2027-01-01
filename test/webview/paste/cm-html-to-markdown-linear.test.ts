@@ -3,7 +3,9 @@
 // wall-clock ratio went red under load however it was sampled.
 //
 // Its own file because precise coverage is state of the whole V8 isolate: the counters
-// are on from before the converter loads, and reading them resets them.
+// are on from before the converter loads, and reading them resets them (so under
+// `--coverage`, the first test selected alone reports nothing). Work inside a built-in,
+// such as flattening a string, is not counted; regexes have the second test.
 import { Session } from "node:inspector";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
