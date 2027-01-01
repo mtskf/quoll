@@ -1,4 +1,5 @@
-// Restart rig: what happens to Quoll's tabs when the extension host dies.
+// Restart rig: drives Quoll in a real VS Code, while the extension host dies or while a
+// user edits, saves and reopens files.
 // Usage, scenarios and exit codes: README.md in this folder.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -20,7 +21,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { scenarios } from "./scenarios.mjs";
+import { editScenarios } from "./edit-scenarios.mjs";
+import { scenarios as restartScenarios } from "./scenarios.mjs";
+
+const SUITES = { restart: restartScenarios, edit: editScenarios };
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -90,9 +94,13 @@ async function poll(what, read, timeout = 40_000) {
 }
 
 /** Run one scenario in a VS Code of its own. */
-async function runScenario(name, { settings, noFolder, run }, { app, version, stop }) {
+async function runScenario(
+  name,
+  { settings, files, noFolder, run },
+  { app, version, stop, label }
+) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const logDir = join(root, "artifacts/restart-rig", `${stamp}-${version}-${stop}-${name}`);
+  const logDir = join(root, "artifacts/restart-rig", `${stamp}-${version}-${label}-${name}`);
   mkdirSync(logDir, { recursive: true });
   const log = (...parts) => {
     const line = parts.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(" ");
@@ -115,6 +123,9 @@ async function runScenario(name, { settings, noFolder, run }, { app, version, st
   installExtensions(join(scratch, "e"));
   for (const file of ["a", "b", "c", "d"]) {
     writeFileSync(join(workspace, `${file}.md`), `# ${file}\n\ntext of ${file}\n`);
+  }
+  for (const [file, text] of Object.entries(files ?? {})) {
+    writeFileSync(join(workspace, file), text);
   }
   writeFileSync(join(userData, "User/settings.json"), JSON.stringify({ ...SETTINGS, ...settings }));
 
@@ -254,8 +265,13 @@ async function main() {
     options: {
       app: { type: "string", default: "/Applications/Visual Studio Code.app" },
       stop: { type: "string", default: "restart" },
+      suite: { type: "string", default: "restart" },
     },
   });
+  if (!Object.hasOwn(SUITES, values.suite)) {
+    throw new Error(`Unknown: --suite=${values.suite}. Suites: ${Object.keys(SUITES).join(", ")}`);
+  }
+  const scenarios = SUITES[values.suite];
   const names = positionals.length > 0 ? positionals : Object.keys(scenarios);
   const unknown = names.filter((name) => !Object.hasOwn(scenarios, name));
   if (unknown.length > 0 || !["restart", "crash"].includes(values.stop)) {
@@ -271,13 +287,16 @@ async function main() {
   const manifest = join(app, "Contents/Resources/app/package.json");
   const { version } = JSON.parse(readFileSync(manifest, "utf8"));
 
-  console.log(`VS Code ${version}, ${values.stop}`);
+  // No host ends in the edit suite, so `--stop` says nothing about it.
+  const label = values.suite === "restart" ? values.stop : values.suite;
+  console.log(`VS Code ${version}, ${label}`);
   const count = { "ok  ": 0, FAIL: 0, "RIG?": 0 };
   for (const name of names) {
     const { failures, broken, logDir } = await runScenario(name, scenarios[name], {
       app,
       version,
       stop: values.stop,
+      label,
     });
     // A failed check was measured, whatever broke after it: often the rig stumbles over
     // the very thing that failed.
