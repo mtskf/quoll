@@ -103,9 +103,8 @@ describe("gfmParser — bare-marker list items", () => {
 describe("gfmParser — long indented line after a table-like line", () => {
   it("parses a 40,000-tab indent in linear time", () => {
     // Pin the GROWTH, not a wall-clock bound: an absolute ms limit went red under
-    // full-suite load (254 ms against 200), while load slows both sizes alike and
-    // leaves their ratio alone. Same scheme as the <br>-run test in
-    // cm-html-to-markdown.test.ts: fastest of five interleaved samples per size.
+    // full-suite load (254 ms against 200), while load slows both sizes roughly
+    // alike. The fastest of five interleaved samples per size dampens the rest.
     // For 4x the indent the quadratic 1.8.1 spelling grows about 16x; 8 separates it
     // from a linear parse.
     const K = 10_000;

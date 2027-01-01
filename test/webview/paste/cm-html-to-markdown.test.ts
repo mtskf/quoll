@@ -161,34 +161,6 @@ describe("htmlToMarkdown — inline constructs", () => {
     expect(md).toBe("**foo\\\nbar**");
     expect(parsesToNode(md, "StrongEmphasis")).toBe(true);
   });
-  it("hoists a long <br> run fenced by text on both sides in linear time", () => {
-    // Regression pin for the O(n²) backtracking a `^edge*? core edge*$` regex hit
-    // on this exact shape (a long <br> run bounded by non-hoistable text). The
-    // linear-scan hoist keeps it O(n).
-    // Pin the GROWTH, not a wall-clock bound: an absolute ms limit goes red on a
-    // loaded machine, while load slows both sizes alike and leaves their ratio
-    // alone. For 4x the input, the linear scan measured 2.0–5.0x the time and the
-    // O(n²) regex 13.1–13.6x (16x diluted by the linear DOM parse), so 8 separates
-    // them. The fastest sample per size is the least load-disturbed one, and the
-    // sizes are sampled INTERLEAVED so one load burst slows both alike. Five rounds,
-    // because interleaved min-of-3 still read 8.6x in a parallel unit+browser run.
-    // Not process CPU time: it counts the parallel GC threads, which the large input
-    // keeps busier, and put the idle ratio at 4.5–8.6x.
-    const K = 10000;
-    const sampleMs = (k: number): number => {
-      const html = `<p><strong>x${"<br>".repeat(k)}x</strong>y</p>`;
-      const t0 = performance.now();
-      expect(convert(html)).not.toBeNull();
-      return performance.now() - t0;
-    };
-    let small = Number.POSITIVE_INFINITY;
-    let large = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 5; i++) {
-      small = Math.min(small, sampleMs(K));
-      large = Math.min(large, sampleMs(4 * K));
-    }
-    expect(large / small).toBeLessThan(8);
-  }, 30_000); // ~1 s idle: the default 5 s would be the wall-clock bound this test avoids
   it("converts inline code and does NOT escape its content", () => {
     expect(convert("<p><code>a*b_c</code></p>")).toBe("`a*b_c`");
   });
@@ -1499,7 +1471,7 @@ describe("htmlToMarkdown — block separators", () => {
     // The run belongs to the span's inline content, so it stays a hard break —
     // splitting the serialised string here would tear `**x` from `y**`. Markdown
     // cannot express a paragraph break inside emphasis; keeping the span intact
-    // is the lesser evil and is the shape the O(n) hoist test also relies on.
+    // is the lesser evil and is the shape cm-html-to-markdown-linear.test.ts also relies on.
     expect(htmlToMarkdown("<p><strong>x<br><br>y</strong>z</p>")?.markdown).toBe("**x\\\n\\\ny**z");
   });
 });
