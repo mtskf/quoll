@@ -6,8 +6,9 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "module": "commonjs",
-    // Resolve packages the way esbuild does. TypeScript 6 deprecates `node10`,
-    // the resolution `commonjs` used to imply.
+    // The resolution TypeScript 6 allows with `commonjs`; it deprecates `node10`,
+    // which `commonjs` used to imply. Dual packages resolve through their
+    // `require` condition here, while esbuild follows `import`.
     "moduleResolution": "bundler",
     "lib": ["es2022", "dom"],
     "types": ["node", "vscode"],
