@@ -40,19 +40,28 @@ describe("caret-handoff", function () {
     await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE);
 
     const harness = await getHarness();
-    const seed = await harness.waitForEvent(isDocumentEvent, 8000);
-    const seedVersion = seed.message.docVersion;
+    await harness.waitForEvent(isDocumentEvent, 8000);
 
     const doc = await vscode.workspace.openTextDocument(uri);
     const textBefore = doc.getText();
     const versionBefore = doc.version;
-    void seedVersion; // (the seed wait above is the readiness gate)
 
-    // Quiesce first (Codex #2): the eager seed AND the `ready` handshake each
-    // post a Document. Let any late ready-response Document arrive BEFORE
-    // clearEvents, otherwise it could land after the clear and false-fail the
-    // "no Document event" assertion below.
-    await tick(300);
+    // Quiesce first: the eager seed AND the `ready` handshake each post a
+    // Document, and a webview cold start has no upper bound, so wait for the
+    // handshake itself. `view-state-restore` is posted only by the host's
+    // `ready` arm, right after that arm's Document, so once it is recorded the
+    // ready-response Document is too.
+    const restore = await harness.waitForEvent(
+      (e) => e.message.type === "view-state-restore" && e.uri === uri.toString(),
+      8000
+    );
+    // Count only what was recorded BEFORE the restore: a total would also pass
+    // if the host posted its ready-response Document after it.
+    const beforeRestore = harness.events.slice(0, harness.events.indexOf(restore));
+    assert.ok(
+      beforeRestore.filter((e) => isDocumentEvent(e) && e.uri === uri.toString()).length >= 2,
+      "the seed and ready-response Documents must both precede view-state-restore"
+    );
     harness.clearEvents();
 
     // Explicit non-null guard (Codex #3): `activePanel?.` would make this a
