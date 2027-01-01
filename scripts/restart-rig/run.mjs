@@ -57,6 +57,7 @@ function installExtensions(target) {
     join(quoll, "package.json"),
     JSON.stringify({ ...manifest, main: "./host-entry.cjs" })
   );
+  cpSync(join(root, "package.nls.json"), join(quoll, "package.nls.json"));
   cpSync(join(here, "host-entry.cjs"), join(quoll, "host-entry.cjs"));
   const bundle = join(quoll, "dist/webview/index.js");
   const prelude = readFileSync(join(here, "page-prelude.js"), "utf8");
