@@ -1,0 +1,92 @@
+// @vitest-environment happy-dom
+// Growth of the rich-paste conversion, judged by counted work instead of time: a
+// wall-clock ratio went red under load however it was sampled.
+//
+// Its own file because precise coverage is state of the whole V8 isolate: the counters
+// are on from before the converter loads, and reading them resets them.
+import { Session } from "node:inspector";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const BREAK = "\\\n";
+
+// A long <br> run fenced by text: the shape on which an `^edge*? core edge*$` regex
+// backtracked in O(n²), and on which a per-unit search for the nearest text would too.
+const htmlWithBreaks = (k: number): string => `<p><strong>x${"<br>".repeat(k)}x</strong>y</p>`;
+const markdownWithBreaks = (k: number): string => `**x${BREAK.repeat(k)}x**y`;
+
+describe("htmlToMarkdown — work on a long <br> run fenced by text on both sides", () => {
+  const session = new Session();
+  let convert: (html: string) => string | undefined;
+
+  beforeAll(async () => {
+    session.connect();
+    session.post("Profiler.enable");
+    session.post("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
+    // Loaded only now: V8 counts blocks only in code compiled after the start.
+    const { htmlToMarkdown } = await import("../../../src/webview/cm/paste/html-to-markdown.js");
+    convert = (html) => htmlToMarkdown(html)?.markdown;
+  });
+  afterAll(() => {
+    session.disconnect();
+  });
+
+  /** Block executions in `src/` since the last call (taking the counts resets them). */
+  function takeBlockCount(): number {
+    let total = 0;
+    session.post("Profiler.takePreciseCoverage", (err, taken) => {
+      if (err) {
+        throw err;
+      }
+      for (const script of taken.result.filter((s) => s.url.includes("/src/"))) {
+        for (const range of script.functions.flatMap((f) => f.ranges)) {
+          total += range.count;
+        }
+      }
+    });
+    return total;
+  }
+
+  function blocksRun(k: number): number {
+    const html = htmlWithBreaks(k);
+    takeBlockCount();
+    const markdown = convert(html);
+    const blocks = takeBlockCount();
+    expect(markdown === markdownWithBreaks(k)).toBe(true); // not toBe(text): a huge diff
+    return blocks;
+  }
+
+  it("runs a number of code blocks that grows linearly with the run", () => {
+    const small = blocksRun(500);
+    const large = blocksRun(2_000);
+    // The counters are live: every <br> is visited at least once.
+    expect(small).toBeGreaterThan(500);
+    // 4x the input: linear work is at most 4x, a rescan per break is close to 16x.
+    expect(large / small).toBeLessThan(5);
+  });
+
+  // Backtracking happens inside the regex engine, where no block is counted.
+  it("hands the whole run to no regex but the line-by-line marker escapes", () => {
+    const html = htmlWithBreaks(500);
+    const run = BREAK.repeat(100);
+    const given = new Set<string>();
+    // Every regex operation, String's included, goes through a replaced `exec`.
+    const exec = RegExp.prototype.exec;
+    RegExp.prototype.exec = function (subject) {
+      if (String(subject).includes(run)) {
+        given.add(String(this));
+      }
+      return exec.call(this, subject);
+    };
+    try {
+      convert(html);
+    } finally {
+      RegExp.prototype.exec = exec;
+    }
+    // `escapeMarkers`: neither can match across a line end, so neither rescans the run.
+    // Before adding a regex here, check that it cannot backtrack over the run.
+    expect([...given]).toEqual([
+      String.raw`/^([^\S\n\r\u2028\u2029]*)([#>+-])/gm`,
+      String.raw`/^([^\S\n\r\u2028\u2029]*)(\d{1,9})([.)])(\s|$)/gm`,
+    ]);
+  });
+});
