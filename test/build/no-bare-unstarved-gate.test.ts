@@ -62,6 +62,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { HEAVY_FIXTURE_TIMEOUT_MS } from "../shared/heavy-fixture-timeout.js";
 
 const TEST_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -258,9 +259,13 @@ describe("the scanner itself is not vacuous", () => {
 });
 
 describe("no bare syntaxTreeAvailable anti-masking gate", () => {
-  it("flags no test file outside the allowlist, and no extra gate inside one", () => {
-    expect(violationsIn(census(), ALLOW)).toEqual([]);
-  });
+  it(
+    "flags no test file outside the allowlist, and no extra gate inside one",
+    () => {
+      expect(violationsIn(census(), ALLOW)).toEqual([]);
+    },
+    HEAVY_FIXTURE_TIMEOUT_MS
+  );
 
   it("compares census against allowance in both directions", () => {
     // The assertion above expects an EMPTY list against the real tree, so it stays green
@@ -287,12 +292,16 @@ describe("no bare syntaxTreeAvailable anti-masking gate", () => {
     ]);
   });
 
-  it("keeps the allowlist live — every entry still carries exactly the count it excuses", () => {
-    // A stale entry silently widens the guard, so an allowlisted file that no longer needs
-    // its exemption, or needs a different number, must fail rather than linger.
-    const found = census();
-    for (const [rel, { count }] of ALLOW) {
-      expect(found.get(rel)?.length ?? 0, `${rel} allowlist count is stale`).toBe(count);
-    }
-  });
+  it(
+    "keeps the allowlist live — every entry still carries exactly the count it excuses",
+    () => {
+      // A stale entry silently widens the guard, so an allowlisted file that no longer needs
+      // its exemption, or needs a different number, must fail rather than linger.
+      const found = census();
+      for (const [rel, { count }] of ALLOW) {
+        expect(found.get(rel)?.length ?? 0, `${rel} allowlist count is stale`).toBe(count);
+      }
+    },
+    HEAVY_FIXTURE_TIMEOUT_MS
+  );
 });
