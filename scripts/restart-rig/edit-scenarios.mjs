@@ -19,12 +19,26 @@ async function caretIn(d, text, end) {
   await d.page.keyboard.press(end === "start" ? "Meta+ArrowLeft" : "Meta+ArrowRight");
 }
 
+/** Whether `look` comes true within `timeout`. For checks, where `poll` with a catch would
+ *  take a look that failed, which is the rig's trouble, for one that saw nothing. The last
+ *  look comes after the time is up, so nothing that came in time is missed. */
+async function comesTrue(d, look, timeout) {
+  for (const end = Date.now() + timeout; ; await d.sleep(250)) {
+    const last = Date.now() >= end;
+    if (await look()) {
+      return true;
+    }
+    if (last) {
+      return false;
+    }
+  }
+}
+
 /** The file holds exactly these bytes, within a moment. */
 async function checkBytes(d, file, text) {
   const wanted = Buffer.from(text, "utf8");
   const read = () => readFileSync(join(d.workspace, file));
-  const same = async () => read().equals(wanted);
-  await d.poll("the bytes", same, 5000).catch(() => {});
+  await comesTrue(d, () => read().equals(wanted), 5000);
   const found = read();
   return d.check(`${file} holds the expected bytes`, found.equals(wanted), {
     found: found.toString("utf8"),
@@ -32,14 +46,14 @@ async function checkBytes(d, file, text) {
   });
 }
 
-/** The page in front shows what `read` looks for. */
+/** The page in front shows what `read` looks for. `read` must not wait for it: Playwright
+ *  throws when such a wait runs out. */
 async function checkShown(d, what, read) {
   const shown = async () => {
     const page = await d.livePage();
     return page && read(page);
   };
-  const seen = await d.poll(what, shown, 8000).catch(() => false);
-  // Throws if the window is gone, which is no failure of Quoll's.
+  const seen = await comesTrue(d, shown, 8000);
   return d.check(what, seen, { view: await d.view(), text: (await d.livePage())?.text });
 }
 /** For a file without Markdown syntax: the page shows all of its text, and only that. */
@@ -64,7 +78,7 @@ async function saveAndReopen(d, file, text, mark) {
   // Outside the check: if one of these two fails, the rig is broken, not Quoll.
   await d.openAsText(file);
   await d.leaveText();
-  const opened = await d.poll("its page", () => d.inQuoll(file, mark)).catch(() => false);
+  const opened = await comesTrue(d, () => d.inQuoll(file, mark), 40_000);
   d.check(`${file} opens in Quoll again`, opened, await d.view());
   await checkBytes(d, file, text); // opening it wrote nothing
 }
@@ -86,7 +100,7 @@ const typeInFixture = (convert) =>
         text.includes("Heading typed\na new line\n")
       );
       await checkShown(d, "the page draws the table", async ({ frame }) =>
-        (await frame.locator(".cm-content table").first().innerText()).includes("left")
+        (await frame.locator(".cm-content table").allInnerTexts()).join().includes("left")
       );
       // Only the lines near the screen are in the page, so go there.
       await caretIn(d, "Heading", "end");
@@ -114,7 +128,7 @@ async function conflict(d, answer) {
     d.check("typing leaves unsaved changes", false, await d.view());
   }
   writeOutside(d);
-  const asked = await d.poll("the question", () => asksAboutDisk(d), 10_000).catch(() => false);
+  const asked = await comesTrue(d, () => asksAboutDisk(d), 10_000);
   if (!d.check("Quoll asks what to do", asked, await d.toasts())) {
     return false;
   }
@@ -192,12 +206,7 @@ export const editScenarios = {
     d.check("nothing is unsaved", saved.join() === "a.md", saved);
     writeOutside(d);
     await checkText(d, THEIRS);
-    // It would come a moment after the write. Not with `poll`: a look that fails must not
-    // count as one that saw nothing.
-    let asked = false;
-    for (const end = Date.now() + 2000; !asked && Date.now() < end; await d.sleep(250)) {
-      asked = await asksAboutDisk(d);
-    }
+    const asked = await comesTrue(d, () => asksAboutDisk(d), 2000);
     d.check("Quoll does not ask what to do", !asked, await d.toasts());
     await d.type("MINE AGAIN");
     await saveAndReopen(d, "a.md", `${THEIRS}MINE AGAIN`);
@@ -225,14 +234,14 @@ export const editScenarios = {
 
   theme: scenario(
     async (d) => {
-      const look = async () =>
-        (await d.pageInFront()).frame.evaluate(() => ({
+      const look = (page) =>
+        page.frame.evaluate(() => ({
           kind: document.body.dataset.vscodeThemeKind,
           text: getComputedStyle(document.querySelector(".cm-content")).color,
         }));
       await d.openInQuoll("smoke.md", FIXTURE_MARK);
       await caretIn(d, "Heading", "end");
-      const light = await look();
+      const light = await look(await d.pageInFront());
       if (light.kind !== "vscode-light") {
         throw new Error(`the window starts as ${light.kind}`);
       }
@@ -243,8 +252,12 @@ export const editScenarios = {
         ["vscode-light", " three"],
       ]) {
         await d.command("Preferences: Toggle between Light/Dark Themes");
-        await checkShown(d, `the page turns ${kind}`, async () => (await look()).kind === kind);
-        const { text } = await look();
+        await checkShown(
+          d,
+          `the page turns ${kind}`,
+          async (page) => (await look(page)).kind === kind
+        );
+        const { text } = await look(await d.pageInFront());
         d.check(
           "the text has the theme's colour",
           (text === light.text) === (kind === light.kind),
