@@ -3,9 +3,9 @@
 // wall-clock ratio went red under load however it was sampled.
 //
 // Its own file because precise coverage is state of the whole V8 isolate: the counters
-// are on from before the converter loads, and reading them resets them (so under
-// `--coverage`, the first test selected alone reports nothing). Work inside a built-in,
-// such as flattening a string, is not counted; regexes have the second test.
+// are on from before the converter loads, and reading them resets them.
+// Work inside a built-in, such as flattening a string, is not counted; regexes have the
+// second test.
 import { Session } from "node:inspector";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -64,6 +64,8 @@ describe("htmlToMarkdown — work on a long <br> run fenced by text on both side
     expect(small).toBeGreaterThan(500);
     // 4x the input: linear work is at most 4x, a rescan per break is close to 16x.
     expect(large / small).toBeLessThan(5);
+    // Leave counts behind for `vitest --coverage`, which reads the same counters.
+    convert(htmlWithBreaks(1));
   });
 
   // Backtracking happens inside the regex engine, where no block is counted.
