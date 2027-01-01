@@ -24,7 +24,7 @@
 
 ## Why Quoll?
 
-- **Plain Markdown on disk.** The file is the only source of truth. Quoll renders it but doesn't rewrite it behind your back: what you didn't edit is saved byte-for-byte.
+- **Plain Markdown on disk.** The file is the only source of truth. Quoll renders it but doesn't rewrite it behind your back: it doesn't reformat the parts you didn't edit.
 - **Nothing leaves your machine.** No telemetry and no background network requests. Remote images are blocked rather than fetched. Details in [Security Scope](SECURITY.md#scope).
 - **Opt-in.** `.md` files keep opening in your usual editor until you choose Quoll, per file or as the default.
 

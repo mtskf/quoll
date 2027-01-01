@@ -2,6 +2,12 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.2.2 — 2027-01-02
+
+### Fixed
+
+- Sending the same untitled document to Claude Code twice could empty the file it had just been saved to. Quoll no longer hands off untitled documents to Claude Code or Codex. Save the document first, then open the saved file in Quoll.
+
 ## 0.2.1 — 2026-12-29
 
 ### Added
