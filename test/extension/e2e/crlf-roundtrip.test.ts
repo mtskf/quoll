@@ -243,9 +243,13 @@ describe("crlf-roundtrip", function () {
     await harness.waitForEvent(isDocumentEvent, 8000);
     const doc = await vscode.workspace.openTextDocument(uri);
     assert.strictEqual(doc.eol, vscode.EndOfLine.LF, "fixture opens as LF");
-    // Let the open settle (the webview's `ready` resync, view-state posts) so a
-    // Document observed below can only come from the switch.
-    await tick(400);
+    // Let the open settle so a Document observed below can only come from the
+    // switch. `view-state-restore` is posted only by the host's `ready` arm, right
+    // after that arm's Document; a fixed delay has no bound on a slow page start.
+    await harness.waitForEvent(
+      (e) => e.message.type === "view-state-restore" && e.uri === uri.toString(),
+      8000
+    );
     const settled = harness.events.filter(isDocumentEvent).at(-1);
     assert.ok(settled, "no Document after open");
     harness.clearEvents();

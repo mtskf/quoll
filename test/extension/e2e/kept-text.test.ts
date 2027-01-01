@@ -117,7 +117,12 @@ describe("kept-text", function () {
         "kept-text-twice",
         other.panel
       );
-      await harness.waitForEvent((e) => isDocumentEvent(e) && e.uri === uri.toString(), 8000);
+      // The host posts this only in answer to the page's `ready`. The seed Document
+      // goes out before the page listens, and a message sent then is lost.
+      await harness.waitForEvent(
+        (e) => e.message.type === "view-state-restore" && e.uri === uri.toString(),
+        8000
+      );
       const gate = deferred<boolean>();
       let applies = 0;
       harness.applyEditOverride = () => {
