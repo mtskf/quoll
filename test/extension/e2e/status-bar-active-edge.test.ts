@@ -3,7 +3,14 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { PROTOCOL_VERSION } from "./constants";
-import { cleanupBetweenTests, getHarness, makeTempDir, tick, VIEW_TYPE } from "./harness";
+import {
+  cleanupBetweenTests,
+  getHarness,
+  makeTempDir,
+  tick,
+  VIEW_TYPE,
+  writeUntilObserved,
+} from "./harness";
 import type { PanelControlsShape, StatusBarItemProbeShape, TestHarnessShape } from "./types";
 
 // Pins the panel-side status-bar wiring PR #158 left untested: the item shows on
@@ -366,10 +373,15 @@ describe("status-bar-active-edge", function () {
     // Out-of-process write to hidden B's file → watcher → auto-revert →
     // documentChanged → refreshCount (no active edge can fire on hidden B).
     // "one two three four five\n" = 5 words, 24 chars, 1 min.
-    await fs.writeFile(b.file, "one two three four five\n");
-    await pollUntil(
-      () => countSlotText(b.panel) === "5 words · 24 chars · 1 min read",
-      "hidden panel B's count slot re-rendered after an external edit"
+    // Under load a single write can be lost before the watch is live, and then no
+    // poll budget is long enough — writeUntilObserved repeats it.
+    await writeUntilObserved(
+      b.file,
+      "one two three four five\n",
+      pollUntil(
+        () => countSlotText(b.panel) === "5 words · 24 chars · 1 min read",
+        "hidden panel B's count slot re-rendered after an external edit"
+      )
     );
   });
 });
