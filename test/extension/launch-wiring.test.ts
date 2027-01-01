@@ -16,7 +16,7 @@ const fakeRoot = (): RunTempRoot & { dispose: Mock<() => void> } => ({
   dispose: vi.fn<() => void>(),
 });
 
-// The launch every platform but a local Mac gets. Fixed here so these tests mean
+// The launch every platform but a Mac gets. Fixed here so these tests mean
 // the same thing on a Mac and on CI.
 const normalLaunch = {
   preflight: (): void => undefined,
@@ -187,11 +187,11 @@ describe("runE2E signal wiring", () => {
 });
 
 describe("background launch", () => {
-  it("is the default on a local Mac only", () => {
+  it("is the default on a Mac only, whether CI is set or not", () => {
     expect(launchesInBackground("darwin", {})).toBe(true);
     expect(launchesInBackground("linux", {})).toBe(false);
     expect(launchesInBackground("win32", {})).toBe(false);
-    expect(launchesInBackground("darwin", { CI: "true" })).toBe(false);
+    expect(launchesInBackground("darwin", { CI: "1" })).toBe(true);
   });
 
   it("gives way to the variable that shows the window", () => {

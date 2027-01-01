@@ -22,14 +22,15 @@ const VS_CODE_VERSION = "1.94.0";
 // Both are pinned by test/build/insiders-canary-workflow.test.ts.
 export const VSCODE_VERSION_ENV = "QUOLL_E2E_VSCODE_VERSION";
 
-// On a local Mac the suite runs in the background, so it does not take keyboard
-// focus from whoever is working there: scripts/background-vscode.mjs stands in for
-// the VS Code binary. `QUOLL_E2E_SHOW_WINDOW=1` launches the binary itself, to watch
-// or debug a run. Every other platform, and CI, always does that.
+// On a Mac the suite runs in the background, so it does not take keyboard focus from
+// whoever is working there: scripts/background-vscode.mjs stands in for the VS Code
+// binary. `QUOLL_E2E_SHOW_WINDOW=1` launches the binary itself, to watch or debug a
+// run. Every other platform always does that. `CI` does not count: local check scripts
+// set it too, to keep test runners out of watch mode.
 export const SHOW_WINDOW_ENV = "QUOLL_E2E_SHOW_WINDOW";
 
 export function launchesInBackground(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): boolean {
-  return platform === "darwin" && !env.CI && !env[SHOW_WINDOW_ENV];
+  return platform === "darwin" && !env[SHOW_WINDOW_ENV];
 }
 
 // Preflight: fixtures directory must exist before we spawn Electron.
