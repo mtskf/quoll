@@ -32,35 +32,35 @@ describe("htmlToMarkdown — work on a long <br> run fenced by text on both side
   });
 
   /** Block executions in `src/` since the last call (taking the counts resets them). */
-  function takeBlockCount(): number {
-    let total = 0;
-    session.post("Profiler.takePreciseCoverage", (err, taken) => {
-      if (err) {
-        throw err;
-      }
-      for (const script of taken.result.filter((s) => s.url.includes("/src/"))) {
-        for (const range of script.functions.flatMap((f) => f.ranges)) {
-          total += range.count;
+  function takeBlockCount(): Promise<number> {
+    return new Promise((resolve, reject) => {
+      session.post("Profiler.takePreciseCoverage", (err, taken) => {
+        if (err) {
+          reject(err); // a throw in here would only be a warning
+          return;
         }
-      }
+        const ranges = taken.result
+          .filter((script) => script.url.includes("/src/"))
+          .flatMap((script) => script.functions.flatMap((fn) => fn.ranges));
+        resolve(ranges.reduce((total, range) => total + range.count, 0));
+      });
     });
-    return total;
   }
 
-  function blocksRun(k: number): number {
+  async function blocksRun(k: number): Promise<number> {
     const html = htmlWithBreaks(k);
-    takeBlockCount();
+    await takeBlockCount();
     const markdown = convert(html);
-    const blocks = takeBlockCount();
+    const blocks = await takeBlockCount();
     expect(markdown === markdownWithBreaks(k)).toBe(true); // not toBe(text): a huge diff
+    // The counters are live: every <br> is visited at least once.
+    expect(blocks).toBeGreaterThan(k);
     return blocks;
   }
 
-  it("runs a number of code blocks that grows linearly with the run", () => {
-    const small = blocksRun(500);
-    const large = blocksRun(2_000);
-    // The counters are live: every <br> is visited at least once.
-    expect(small).toBeGreaterThan(500);
+  it("runs a number of code blocks that grows linearly with the run", async () => {
+    const small = await blocksRun(500);
+    const large = await blocksRun(2_000);
     // 4x the input: linear work is at most 4x, a rescan per break is close to 16x.
     expect(large / small).toBeLessThan(5);
     // Leave counts behind for `vitest --coverage`, which reads the same counters.
