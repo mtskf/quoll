@@ -33,9 +33,11 @@ export type HandleCodexContextHandoffDeps<U> = {
   /** document.uri — the whole-file reference Codex adds. Host-owned; the webview
    *  never sends a path. */
   documentUri: U;
-  /** document.isDirty — gate the save. */
+  /** The save gate: document.isDirty, or true for an untitled document, which the
+   *  wiring refuses (see context-handoff-wiring.ts `saveForHandoff`). */
   isDirty: boolean;
-  /** document.save() bound. Resolves false on failure. */
+  /** Saves the document. Resolves false when the save failed, or when the wiring
+   *  refused to try (untitled); either way the handoff stops with a warning. */
   save: () => Thenable<boolean>;
   /** commands.executeCommand bound (id + single Uri arg). */
   executeCommand: (id: string, arg: U) => Thenable<unknown>;
@@ -50,8 +52,9 @@ export async function handleCodexContextHandoff<U>(
 ): Promise<void> {
   // Save first so Codex reads the file on disk, not stale bytes. A FAILED save
   // (false / throw) means the disk is still stale — abort with a warning that
-  // names the FAILURE (not "just save it": the automatic save just failed, so
-  // "save this file" would misdirect a read-only / permission error). Note:
+  // names the FAILURE (not "just save it": usually the automatic save just failed,
+  // so that would misdirect a read-only / permission error; an untitled document
+  // is refused without trying and gets the same warning). Note:
   // document.save() flushes APPLIED edits; the webview posts this message only
   // once the host has acked the text on screen (cm/context-handoff.ts
   // `afterSettled`), so those are the user's latest keystrokes.
