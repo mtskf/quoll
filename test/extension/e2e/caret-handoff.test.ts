@@ -51,11 +51,16 @@ describe("caret-handoff", function () {
     // handshake itself. `view-state-restore` is posted only by the host's
     // `ready` arm, right after that arm's Document, so once it is recorded the
     // ready-response Document is too.
-    await harness.waitForEvent((e) => e.message.type === "view-state-restore", 8000);
-    // Fails here, by name, if the host ever stops posting the Document first.
+    const restore = await harness.waitForEvent(
+      (e) => e.message.type === "view-state-restore" && e.uri === uri.toString(),
+      8000
+    );
+    // Count only what was recorded BEFORE the restore: a total would also pass
+    // if the host posted its ready-response Document after it.
+    const beforeRestore = harness.events.slice(0, harness.events.indexOf(restore));
     assert.ok(
-      harness.events.filter((e) => isDocumentEvent(e)).length >= 2,
-      "the seed and ready-response Documents must both be recorded before the clear"
+      beforeRestore.filter((e) => isDocumentEvent(e) && e.uri === uri.toString()).length >= 2,
+      "the seed and ready-response Documents must both precede view-state-restore"
     );
     harness.clearEvents();
 
