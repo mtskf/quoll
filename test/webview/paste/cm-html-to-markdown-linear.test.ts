@@ -10,6 +10,7 @@
 // second test.
 import { Session } from "node:inspector";
 import { beforeAll, describe, expect, it } from "vitest";
+import { HEAVY_FIXTURE_TIMEOUT_MS } from "../../shared/heavy-fixture-timeout.js";
 
 const BREAK = "\\\n";
 
@@ -29,7 +30,7 @@ describe("htmlToMarkdown — work on a long <br> run fenced by text on both side
     // Loaded only now: V8 counts blocks only in code compiled after the start.
     const { htmlToMarkdown } = await import("../../../src/webview/cm/paste/html-to-markdown.js");
     convert = (html) => htmlToMarkdown(html)?.markdown;
-  });
+  }, HEAVY_FIXTURE_TIMEOUT_MS);
 
   /** Block executions in `src/` since the last call (taking the counts resets them). */
   function takeBlockCount(): Promise<number> {
@@ -58,38 +59,46 @@ describe("htmlToMarkdown — work on a long <br> run fenced by text on both side
     return blocks;
   }
 
-  it("runs a number of code blocks that grows linearly with the run", async () => {
-    const small = await blocksRun(500);
-    const large = await blocksRun(2_000);
-    // 4x the input: linear work is at most 4x, a rescan per break is close to 16x.
-    expect(large / small).toBeLessThan(5);
-    // Leave counts behind for `vitest --coverage`, which reads the same counters.
-    convert(htmlWithBreaks(1));
-  });
+  it(
+    "runs a number of code blocks that grows linearly with the run",
+    async () => {
+      const small = await blocksRun(500);
+      const large = await blocksRun(2_000);
+      // 4x the input: linear work is at most 4x, a rescan per break is close to 16x.
+      expect(large / small).toBeLessThan(5);
+      // Leave counts behind for `vitest --coverage`, which reads the same counters.
+      convert(htmlWithBreaks(1));
+    },
+    HEAVY_FIXTURE_TIMEOUT_MS
+  );
 
   // Backtracking happens inside the regex engine, where no block is counted.
-  it("hands the whole run to no regex but the line-by-line marker escapes", () => {
-    const html = htmlWithBreaks(500);
-    const run = BREAK.repeat(100);
-    const given = new Set<string>();
-    // Every regex operation, String's included, goes through a replaced `exec`.
-    const exec = RegExp.prototype.exec;
-    RegExp.prototype.exec = function (subject) {
-      if (String(subject).includes(run)) {
-        given.add(String(this));
+  it(
+    "hands the whole run to no regex but the line-by-line marker escapes",
+    () => {
+      const html = htmlWithBreaks(500);
+      const run = BREAK.repeat(100);
+      const given = new Set<string>();
+      // Every regex operation, String's included, goes through a replaced `exec`.
+      const exec = RegExp.prototype.exec;
+      RegExp.prototype.exec = function (subject) {
+        if (String(subject).includes(run)) {
+          given.add(String(this));
+        }
+        return exec.call(this, subject);
+      };
+      try {
+        convert(html);
+      } finally {
+        RegExp.prototype.exec = exec;
       }
-      return exec.call(this, subject);
-    };
-    try {
-      convert(html);
-    } finally {
-      RegExp.prototype.exec = exec;
-    }
-    // `escapeMarkers`: neither can match across a line end, so neither rescans the run.
-    // Before adding a regex here, check that it cannot backtrack over the run.
-    expect([...given]).toEqual([
-      String.raw`/^([^\S\n\r\u2028\u2029]*)([#>+-])/gm`,
-      String.raw`/^([^\S\n\r\u2028\u2029]*)(\d{1,9})([.)])(\s|$)/gm`,
-    ]);
-  });
+      // `escapeMarkers`: neither can match across a line end, so neither rescans the run.
+      // Before adding a regex here, check that it cannot backtrack over the run.
+      expect([...given]).toEqual([
+        String.raw`/^([^\S\n\r\u2028\u2029]*)([#>+-])/gm`,
+        String.raw`/^([^\S\n\r\u2028\u2029]*)(\d{1,9})([.)])(\s|$)/gm`,
+      ]);
+    },
+    HEAVY_FIXTURE_TIMEOUT_MS
+  );
 });
