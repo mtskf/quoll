@@ -4,8 +4,8 @@
 #
 # Goal: keep dependencies visible without daily churn. Routine minor+patch
 # bumps arrive as ONE grouped PR per ecosystem per week (two npm dependencies
-# are kept out of it, see below); majors still open individually because they
-# usually need a manual look.
+# are kept out of it, see below); majors, except those an `ignore` rule covers,
+# still open individually because they usually need a manual look.
 version: 2
 updates:
   # pnpm dependency graph (Dependabot reads pnpm-lock.yaml under the `npm`
@@ -36,6 +36,17 @@ updates:
       - dependency-name: "mocha"
         update-types:
           - "version-update:semver-major"
+      # TypeScript 7's `typescript` package does not give the compiler API that
+      # the source-scanning guard tests under test/build/ and
+      # test/extension/temp-dir-choke-point.test.ts import (`ts.ScriptTarget`
+      # is undefined, #721). The range starts at 7 so that 6.x is still
+      # proposed. Unlike `update-types`, `versions` also applies to security
+      # updates: a fix released only in 7 or later is not offered, which is
+      # accepted because the guards could not run on it. Drop this entry when
+      # those tests no longer need that API, or a later release provides it.
+      - dependency-name: "typescript"
+        versions:
+          - ">=7"
       # engines.vscode <-> @types/vscode <-> @types/node are exact-version pins
       # bumped together by hand on a matching VS Code Electron-Node release
       # (CLAUDE.md "Dependency pins"). Silence only their routine VERSION updates
