@@ -108,14 +108,19 @@ function desk(rig) {
     await rig.page.locator(row).click();
     await sleep(900);
   }
-  /** `mark`: text that only this file has, in its first screen. */
-  async function toQuoll(file, mark = `text of ${file[0]}`) {
+  /** Switch the active text editor to Quoll, whether or not a page comes up. */
+  async function leaveText() {
     for (let i = 0; i < 8 && (await textInFront()); i++) {
       await toggle();
     }
-    const visible = async () =>
-      (await quollPages()).some((p) => p.visible && !p.old && p.text.includes(mark));
-    await poll(`${file} in Quoll`, visible);
+  }
+  /** A living page shows this file, in any group. `mark`: text that only this file has, in
+   *  its first screen. */
+  const inQuoll = async (file, mark = `text of ${file[0]}`) =>
+    (await quollPages()).some((p) => p.visible && !p.old && p.text.includes(mark));
+  async function toQuoll(file, mark) {
+    await leaveText();
+    await poll(`${file} in Quoll`, () => inQuoll(file, mark));
     await sleep(500);
   }
   async function openInQuoll(file, mark) {
@@ -343,6 +348,8 @@ function desk(rig) {
     keys,
     toggle,
     openAsText,
+    leaveText,
+    inQuoll,
     toQuoll,
     openInQuoll,
     newGroup,

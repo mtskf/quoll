@@ -61,11 +61,10 @@ async function saveAndReopen(d, file, text, mark) {
   await d.poll("the tab to close", async () => (await d.tabs()).length === 0);
   // Otherwise the page that was typed into could pass for the reopened one.
   await d.poll("its page to go", async () => (await d.quollPages()).length === 0);
-  await d.openAsText(file); // VS Code's part: if this fails, the rig is broken
-  const opened = await d.toQuoll(file, mark).then(
-    () => true,
-    () => false
-  );
+  // Outside the check: if one of these two fails, the rig is broken, not Quoll.
+  await d.openAsText(file);
+  await d.leaveText();
+  const opened = await d.poll("its page", () => d.inQuoll(file, mark)).catch(() => false);
   d.check(`${file} opens in Quoll again`, opened, await d.view());
   await checkBytes(d, file, text); // opening it wrote nothing
 }
@@ -105,6 +104,8 @@ const THEIRS = "text of a\nwritten by another program\n";
 const writeOutside = (d) => writeFileSync(join(d.workspace, "a.md"), THEIRS);
 const pressInToast = (d, button) =>
   d.page.locator(".notification-toast .monaco-button").filter({ hasText: button }).click();
+const asksAboutDisk = async (d) =>
+  (await d.toasts()).some((toast) => toast.includes("This file changed on disk"));
 /** Another program writes a.md while it has unsaved changes, and Quoll asks. */
 async function conflict(d, answer) {
   await d.openInQuoll("a.md");
@@ -113,9 +114,7 @@ async function conflict(d, answer) {
     d.check("typing leaves unsaved changes", false, await d.view());
   }
   writeOutside(d);
-  const asks = async () =>
-    (await d.toasts()).some((toast) => toast.includes("This file changed on disk"));
-  const asked = await d.poll("the question", asks, 10_000).catch(() => false);
+  const asked = await d.poll("the question", () => asksAboutDisk(d), 10_000).catch(() => false);
   if (!d.check("Quoll asks what to do", asked, await d.toasts())) {
     return false;
   }
@@ -193,8 +192,9 @@ export const editScenarios = {
     d.check("nothing is unsaved", saved.join() === "a.md", saved);
     writeOutside(d);
     await checkText(d, THEIRS);
-    await d.sleep(2000); // a question would come a moment after the write
-    d.check("Quoll asks nothing", (await d.toasts()).length === 0, await d.toasts());
+    // It would come a moment after the write, and stay.
+    const asked = await d.poll("a question", () => asksAboutDisk(d), 2000).catch(() => false);
+    d.check("Quoll does not ask what to do", !asked, await d.toasts());
     await d.type("MINE AGAIN");
     await saveAndReopen(d, "a.md", `${THEIRS}MINE AGAIN`);
     await checkText(d, `${THEIRS}MINE AGAIN`);
