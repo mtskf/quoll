@@ -64,7 +64,7 @@
     "commands": [
       {
         "command": "quoll.editWith",
-        "title": "Edit with Quoll",
+        "title": "%command.editWith.title%",
         "icon": {
           "light": "media/icons/cat-light.svg",
           "dark": "media/icons/cat-dark.svg"
@@ -72,11 +72,11 @@
       },
       {
         "command": "quoll.toggleEditor",
-        "title": "Quoll: Toggle Between Rich and Text Editor"
+        "title": "%command.toggleEditor.title%"
       },
       {
         "command": "quoll.reopenInTextEditor",
-        "title": "Quoll: Reopen in Text Editor",
+        "title": "%command.reopenInTextEditor.title%",
         "icon": {
           "light": "media/icons/file-code-light.svg",
           "dark": "media/icons/file-code-dark.svg"
@@ -84,15 +84,15 @@
       },
       {
         "command": "quoll.format",
-        "title": "Quoll: Format Selection (bold / italic / code / strike / link)"
+        "title": "%command.format.title%"
       },
       {
         "command": "quoll.pastePlain",
-        "title": "Quoll: Paste as Plain Text"
+        "title": "%command.pastePlain.title%"
       },
       {
         "command": "quoll.formatDocument",
-        "title": "Quoll: Format Document"
+        "title": "%command.formatDocument.title%"
       }
     ],
     "menus": {
@@ -122,7 +122,7 @@
     "customEditors": [
       {
         "viewType": "quoll.editMarkdown",
-        "displayName": "Markdown (Quoll)",
+        "displayName": "%customEditor.editMarkdown.displayName%",
         "selector": [
           {
             "filenamePattern": "*.md"
@@ -137,22 +137,22 @@
         "quoll.lint.problems.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Mirror Quoll's advisory Markdown lint findings into the **Problems** panel. When off, in-editor lint underlines still appear; only the workspace-wide Problems entries are suppressed."
+          "markdownDescription": "%config.lint.problems.enabled.description%"
         },
         "quoll.lint.gutter.enabled": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Show an opt-in gutter dot on each line that has an advisory Markdown lint finding (severity-coloured: warning vs info). Off by default to keep the clean centred reading column; turning it on adds a thin gutter to the left of the text. The in-editor underlines and the **Problems** mirror are unaffected."
+          "markdownDescription": "%config.lint.gutter.enabled.description%"
         },
         "quoll.lint.prose.enabled": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Add advisory writing-style hints — passive voice, filler words, and over-long sentences — as info-level squiggles in prose paragraphs. Off by default so the lint layer stays purely structural. Advisory only: these never change the document and never block a save; headings, code, tables, and links are exempt."
+          "markdownDescription": "%config.lint.prose.enabled.description%"
         },
         "quoll.editor.spellcheck": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable the editor's native spellchecker (red squiggly underlines) on the Quoll editing surface. On by default. Turning it off sets the `spellcheck` attribute on the editor to `false` so no native spell suggestions appear."
+          "markdownDescription": "%config.editor.spellcheck.description%"
         },
         "quoll.editor.fontFamily": {
           "type": "string",
@@ -164,12 +164,12 @@
           ],
           "default": "default",
           "enumDescriptions": [
-            "Use the VS Code interface font (current behaviour).",
-            "A serif reading font (Georgia).",
-            "A sans-serif reading font.",
-            "Use your VS Code editor font (the editor.fontFamily setting)."
+            "%config.editor.fontFamily.enum.default%",
+            "%config.editor.fontFamily.enum.serif%",
+            "%config.editor.fontFamily.enum.sans%",
+            "%config.editor.fontFamily.enum.mono%"
           ],
-          "markdownDescription": "Font family for the Quoll editing surface. **Default** uses the VS Code interface font; **Serif** / **Sans** apply a curated reading font; **Mono** uses your `#editor.fontFamily#` font. Set from the outline sidebar's Settings popover."
+          "markdownDescription": "%config.editor.fontFamily.description%"
         },
         "quoll.editor.fontSize": {
           "type": "string",
@@ -181,12 +181,12 @@
           ],
           "default": "default",
           "enumDescriptions": [
-            "Slightly smaller than the default reading size.",
-            "The default reading size (current behaviour).",
-            "Larger reading size.",
-            "Largest reading size."
+            "%config.editor.fontSize.enum.small%",
+            "%config.editor.fontSize.enum.default%",
+            "%config.editor.fontSize.enum.large%",
+            "%config.editor.fontSize.enum.xLarge%"
           ],
-          "markdownDescription": "Font size for the Quoll editing surface, relative to your VS Code font size. **Default** keeps the current reading size. Set from the outline sidebar's Settings popover."
+          "markdownDescription": "%config.editor.fontSize.description%"
         },
         "quoll.editor.lineHeight": {
           "type": "string",
@@ -197,11 +197,11 @@
           ],
           "default": "cozy",
           "enumDescriptions": [
-            "Tighter line spacing.",
-            "The default line spacing (current behaviour).",
-            "Looser line spacing."
+            "%config.editor.lineHeight.enum.compact%",
+            "%config.editor.lineHeight.enum.cozy%",
+            "%config.editor.lineHeight.enum.roomy%"
           ],
-          "markdownDescription": "Line height for the Quoll editing surface. **Cozy** is the current spacing. Set from the outline sidebar's Settings popover."
+          "markdownDescription": "%config.editor.lineHeight.description%"
         },
         "quoll.editor.contentWidth": {
           "type": "string",
@@ -212,11 +212,11 @@
           ],
           "default": "medium",
           "enumDescriptions": [
-            "Narrower reading column.",
-            "The default reading column width (current behaviour).",
-            "Wider reading column."
+            "%config.editor.contentWidth.enum.narrow%",
+            "%config.editor.contentWidth.enum.medium%",
+            "%config.editor.contentWidth.enum.wide%"
           ],
-          "markdownDescription": "Reading-column width for the Quoll editing surface. **Medium** is the current width. Set from the outline sidebar's Settings popover."
+          "markdownDescription": "%config.editor.contentWidth.description%"
         }
       }
     },
@@ -272,45 +272,45 @@
     "walkthroughs": [
       {
         "id": "quoll.gettingStarted",
-        "title": "Get Started with Quoll",
-        "description": "A Notion- and Obsidian-style Markdown editor, right inside VS Code.",
+        "title": "%walkthrough.gettingStarted.title%",
+        "description": "%walkthrough.gettingStarted.description%",
         "steps": [
           {
             "id": "openInQuoll",
-            "title": "Open a Markdown file in Quoll",
-            "description": "Quoll turns any `.md` file into a rich, Notion- and Obsidian-style editor — while keeping raw Markdown as the single source of truth underneath.",
+            "title": "%walkthrough.gettingStarted.openInQuoll.title%",
+            "description": "%walkthrough.gettingStarted.openInQuoll.description%",
             "media": {
               "markdown": "walkthroughs/getting-started/open-in-quoll.md"
             }
           },
           {
             "id": "caretReveal",
-            "title": "Watch your caret reveal the Markdown",
-            "description": "Move your caret over bold text, a heading, or a link, and its raw Markdown syntax reveals for editing. Move away, and it conceals back into clean, rendered text.",
+            "title": "%walkthrough.gettingStarted.caretReveal.title%",
+            "description": "%walkthrough.gettingStarted.caretReveal.description%",
             "media": {
               "markdown": "walkthroughs/getting-started/caret-reveal.md"
             }
           },
           {
             "id": "toggleEditor",
-            "title": "Toggle between rich and text editing",
-            "description": "Switch to VS Code's built-in text editor to see the raw Markdown, then switch back — your cursor position carries over either way.",
+            "title": "%walkthrough.gettingStarted.toggleEditor.title%",
+            "description": "%walkthrough.gettingStarted.toggleEditor.description%",
             "media": {
               "markdown": "walkthroughs/getting-started/toggle-editor.md"
             }
           },
           {
             "id": "outline",
-            "title": "Navigate with the outline panel",
-            "description": "Quoll's outline panel lists every heading in your document. Click one to jump there instead of scrolling through a long file.",
+            "title": "%walkthrough.gettingStarted.outline.title%",
+            "description": "%walkthrough.gettingStarted.outline.description%",
             "media": {
               "markdown": "walkthroughs/getting-started/outline.md"
             }
           },
           {
             "id": "lintSettings",
-            "title": "Tune inline lint feedback",
-            "description": "Quoll lints your Markdown as you type. Adjust the gutter marker, the Problems-panel mirror, and native spellcheck to taste.",
+            "title": "%walkthrough.gettingStarted.lintSettings.title%",
+            "description": "%walkthrough.gettingStarted.lintSettings.description%",
             "media": {
               "markdown": "walkthroughs/getting-started/lint-settings.md"
             },

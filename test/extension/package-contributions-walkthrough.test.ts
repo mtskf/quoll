@@ -89,6 +89,19 @@ describe("package.json contributions — quoll.gettingStarted walkthrough", () =
     }
   });
 
+  it("has a Japanese page with the same command: links for every step", () => {
+    // VS Code looks for `<page>.nls.ja.md` next to the page and silently shows the
+    // English one when it is missing.
+    const commandLinks = (path: string) =>
+      readFileSync(fileURLToPath(new URL(path, repoRootUrl)), "utf8").match(/\(command:[^)]+\)/g);
+    for (const step of walkthrough.steps) {
+      const page: string = step.media.markdown;
+      const japanese = page.replace(/\.md$/, ".nls.ja.md");
+      expect(existsSync(fileURLToPath(new URL(japanese, repoRootUrl))), japanese).toBe(true);
+      expect(commandLinks(japanese), japanese).toEqual(commandLinks(page));
+    }
+  });
+
   it("encodes the lint-settings.md Settings command URI argument as a JSON array", () => {
     const absolutePath = fileURLToPath(
       new URL("walkthroughs/getting-started/lint-settings.md", repoRootUrl)

@@ -1,0 +1,38 @@
+// A translation that is left out of the .vsix breaks nothing visible in English: VS
+// Code shows a raw `%key%`, or falls back to the English walkthrough page. So the
+// audit has to name the missing file.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+// @ts-expect-error — plain .mjs with no bundled types; vitest transpiles it.
+import { checkVsixEntries } from "../../scripts/audit-vsix.mjs";
+
+const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+
+const pages: string[] = pkg.contributes.walkthroughs.flatMap(
+  (w: { steps: { media: { markdown: string } }[] }) => w.steps.map((s) => s.media.markdown)
+);
+const translations = [
+  "package.nls.json",
+  "package.nls.ja.json",
+  ...pages.map((page) => page.replace(/\.md$/, ".nls.ja.md")),
+];
+const entries = [
+  "package.json",
+  "dist/extension.cjs",
+  "dist/package.json",
+  "dist/webview/index.js",
+  "dist/webview/index.css",
+  ...pages,
+  ...translations,
+].map((file) => `extension/${file}`);
+
+describe("audit-vsix and the translation files", () => {
+  it("accepts an archive that has them all", () => {
+    expect(checkVsixEntries(entries)).toEqual({ missing: [], violations: [] });
+  });
+
+  it.each(translations)("rejects an archive without %s", (file) => {
+    const rest = entries.filter((entry) => entry !== `extension/${file}`);
+    expect(checkVsixEntries(rest)).toEqual({ missing: [file], violations: [] });
+  });
+});
