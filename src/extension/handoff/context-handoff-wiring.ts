@@ -255,6 +255,13 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
   const isDocumentActiveTextEditor = (): boolean =>
     window.activeTextEditor?.document.uri.toString() === document.uri.toString();
 
+  // Refuse an untitled document; both handlers then warn and stop. VS Code empties
+  // an untitled model after saving it to its associated path, while document.save()
+  // leaves this panel on that model, still dirty — so the next handoff would save
+  // the empty text over the file just written.
+  const saveForHandoff = async (): Promise<boolean> =>
+    document.uri.scheme !== "untitled" && (await document.save());
+
   return {
     handleContextHandoff(payload): void {
       // Direct host-side side effect (no document-state mutation → not a
@@ -283,7 +290,7 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
             relativePath: workspace.asRelativePath(document.uri),
             getLineCount: () => document.lineCount,
             isDirty: document.isDirty,
-            save: () => document.save(),
+            save: saveForHandoff,
             writeClipboard: (text) => env.clipboard.writeText(text),
             executeCommand: (id) => commands.executeCommand(id),
             showInfo: (message) => notify("info", message),
@@ -327,7 +334,7 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
           void handleCodexContextHandoff({
             documentUri: document.uri,
             isDirty: document.isDirty,
-            save: () => document.save(),
+            save: saveForHandoff,
             executeCommand: (id, arg) => commands.executeCommand(id, arg),
             showInfo: (message) => notify("info", message),
             showWarn: (message) => notify("warning", message),

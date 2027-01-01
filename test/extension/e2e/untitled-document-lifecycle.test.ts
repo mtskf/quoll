@@ -90,8 +90,15 @@ describe("untitled-document-lifecycle", function () {
       baseDocVersion: seed.message.docVersion,
     });
     await harness.waitForEvent(isDocumentEvent, 3000);
-    const saved = await vscode.workspace.save(uri);
-    assert.strictEqual(saved?.toString(), vscode.Uri.file(file).toString());
+    // Save the active Quoll tab only, never `workspace.save(uri)`: that saves every
+    // tab on the document. VS Code opens a second, text tab on a dirty untitled doc
+    // up to 800ms after it turned dirty, and empties the untitled model after the
+    // first save, so with [text, Quoll] tabs the second save leaves an empty file.
+    assert.ok(
+      vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputCustom,
+      "the Quoll tab must be the active one"
+    );
+    await vscode.commands.executeCommand("workbench.action.files.save");
     assert.strictEqual(await fs.readFile(file, "utf8"), "# saved body\n");
     assert.strictEqual(applyEditCalls, 0, "Quoll must not write to an untitled doc");
   });
