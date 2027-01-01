@@ -61,7 +61,8 @@ async function saveAndReopen(d, file, text, mark) {
   await d.poll("the tab to close", async () => (await d.tabs()).length === 0);
   // Otherwise the page that was typed into could pass for the reopened one.
   await d.poll("its page to go", async () => (await d.quollPages()).length === 0);
-  const opened = await d.openInQuoll(file, mark).then(
+  await d.openAsText(file); // VS Code's part: if this fails, the rig is broken
+  const opened = await d.toQuoll(file, mark).then(
     () => true,
     () => false
   );
@@ -88,6 +89,10 @@ const typeInFixture = (convert) =>
       await checkShown(d, "the page draws the table", async ({ frame }) =>
         (await frame.locator(".cm-content table").first().innerText()).includes("left")
       );
+      // Only the lines near the screen are in the page, so go there.
+      await caretIn(d, "Heading", "end");
+      await d.page.keyboard.press("Meta+ArrowDown");
+      await checkShown(d, "the page shows the typed end", ({ text }) => text.endsWith("\nthe end"));
     },
     { files: { "smoke.md": convert(fixture) } }
   );
@@ -184,8 +189,12 @@ export const editScenarios = {
     await d.type("MINE");
     await d.save();
     await checkBytes(d, "a.md", `${LINES}MINE`);
+    const saved = await d.tabs();
+    d.check("nothing is unsaved", saved.join() === "a.md", saved);
     writeOutside(d);
     await checkText(d, THEIRS);
+    await d.sleep(2000); // a question would come a moment after the write
+    d.check("Quoll asks nothing", (await d.toasts()).length === 0, await d.toasts());
     await d.type("MINE AGAIN");
     await saveAndReopen(d, "a.md", `${THEIRS}MINE AGAIN`);
     await checkText(d, `${THEIRS}MINE AGAIN`);
