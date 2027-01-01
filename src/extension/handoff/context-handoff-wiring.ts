@@ -255,12 +255,15 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
   const isDocumentActiveTextEditor = (): boolean =>
     window.activeTextEditor?.document.uri.toString() === document.uri.toString();
 
-  // Refuse an untitled document; both handlers then warn and stop. VS Code empties
-  // an untitled model after saving it to its associated path, while document.save()
-  // leaves this panel on that model, still dirty — so the next handoff would save
-  // the empty text over the file just written.
-  const saveForHandoff = async (): Promise<boolean> =>
-    document.uri.scheme !== "untitled" && (await document.save());
+  // Refuse an untitled document, dirty or not: report it as needing a save, then
+  // fail that save, so both handlers warn and stop. There is no file to hand off
+  // yet, and saving it here can lose text: VS Code empties an untitled model after
+  // saving it to its associated path, while document.save() leaves this panel on
+  // that model, still dirty — so the next handoff would save the empty text over
+  // the file just written.
+  const isUntitled = document.uri.scheme === "untitled";
+  const needsSave = (): boolean => isUntitled || document.isDirty;
+  const saveForHandoff = async (): Promise<boolean> => !isUntitled && (await document.save());
 
   return {
     handleContextHandoff(payload): void {
@@ -289,7 +292,7 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
           {
             relativePath: workspace.asRelativePath(document.uri),
             getLineCount: () => document.lineCount,
-            isDirty: document.isDirty,
+            isDirty: needsSave(),
             save: saveForHandoff,
             writeClipboard: (text) => env.clipboard.writeText(text),
             executeCommand: (id) => commands.executeCommand(id),
@@ -333,7 +336,7 @@ export function createContextHandoffWiring(deps: ContextHandoffWiringDeps): Cont
         () => {
           void handleCodexContextHandoff({
             documentUri: document.uri,
-            isDirty: document.isDirty,
+            isDirty: needsSave(),
             save: saveForHandoff,
             executeCommand: (id, arg) => commands.executeCommand(id, arg),
             showInfo: (message) => notify("info", message),

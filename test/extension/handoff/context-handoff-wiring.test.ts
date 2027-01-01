@@ -110,7 +110,13 @@ describe("createContextHandoffWiring", () => {
 
   // VS Code empties an untitled model once it has been saved, but this panel stays
   // on it, still dirty: a second handoff would save the empty text over the file.
-  it.each(["claude", "codex"] as const)("never saves an untitled document (%s)", async (arm) => {
+  // A clean one (emptied, no target path) has no file to hand off either.
+  it.each([
+    ["claude", true],
+    ["claude", false],
+    ["codex", true],
+    ["codex", false],
+  ] as const)("refuses an untitled document (%s, dirty: %s)", async (arm, isDirty) => {
     const warn = vi.spyOn(window, "showWarningMessage");
     const command = vi.spyOn(commands, "executeCommand");
     onTestFinished(() => {
@@ -121,7 +127,7 @@ describe("createContextHandoffWiring", () => {
     const wiring = createContextHandoffWiring({
       document: {
         uri: { scheme: "untitled", path: "/doc.md", toString: () => "untitled:/doc.md" },
-        isDirty: true,
+        isDirty,
         lineCount: 1,
         lineAt: () => ({ text: "" }),
         save,
@@ -137,7 +143,9 @@ describe("createContextHandoffWiring", () => {
       wiring.handleCodexContextHandoff();
     }
 
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/save this file/))
+    );
     expect(save).not.toHaveBeenCalled();
     expect(command).not.toHaveBeenCalled();
   });
