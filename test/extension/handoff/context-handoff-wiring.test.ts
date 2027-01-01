@@ -107,6 +107,48 @@ describe("createContextHandoffWiring", () => {
     wiring.handleCodexContextHandoff();
     expect(calls).toHaveLength(2);
   });
+
+  // VS Code empties an untitled model once it has been saved, but this panel stays
+  // on it, still dirty: a second handoff would save the empty text over the file.
+  // A clean one (emptied, no target path) has no file to hand off either.
+  it.each([
+    ["claude", true],
+    ["claude", false],
+    ["codex", true],
+    ["codex", false],
+  ] as const)("refuses an untitled document (%s, dirty: %s)", async (arm, isDirty) => {
+    const warn = vi.spyOn(window, "showWarningMessage");
+    const command = vi.spyOn(commands, "executeCommand");
+    onTestFinished(() => {
+      warn.mockRestore();
+      command.mockRestore();
+    });
+    const save = vi.fn(() => Promise.resolve(true));
+    const wiring = createContextHandoffWiring({
+      document: {
+        uri: { scheme: "untitled", path: "/doc.md", toString: () => "untitled:/doc.md" },
+        isDirty,
+        lineCount: 1,
+        lineAt: () => ({ text: "" }),
+        save,
+      } as never,
+      viewType: "quoll.editMarkdown",
+      editSettledBarrier: { run: (run) => run(), settle: () => {} },
+      isDisposed: () => false,
+      armRevealCaretSuppression: () => {},
+    });
+    if (arm === "claude") {
+      wiring.handleContextHandoff({ hasSelection: false, startLine: 1, endLine: 1 });
+    } else {
+      wiring.handleCodexContextHandoff();
+    }
+
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/save this file/))
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(command).not.toHaveBeenCalled();
+  });
 });
 
 // The tier-0 reveal cleanup (revealForMention's returned closure) must only

@@ -132,9 +132,11 @@ export type HandleContextHandoffDeps = {
    *  range to the file the @-mention actually resolves against (a save
    *  participant, e.g. format-on-save, can add/remove lines). */
   getLineCount: () => number;
-  /** document.isDirty — gate the save. */
+  /** The save gate: document.isDirty, or true for an untitled document, which the
+   *  wiring refuses (see context-handoff-wiring.ts `saveForHandoff`). */
   isDirty: boolean;
-  /** document.save() bound. Resolves false on failure. */
+  /** Saves the document. Resolves false when the save failed, or when the wiring
+   *  refused to try (untitled); either way the handoff stops with a warning. */
   save: () => Thenable<boolean>;
   /** env.clipboard.writeText bound. */
   writeClipboard: (text: string) => Thenable<void>;

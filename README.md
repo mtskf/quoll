@@ -66,7 +66,7 @@ The outline panel lists the document's headings. Click one to jump to it, collap
 
 `Ctrl/Cmd+Alt+K` puts an `@file#L10-20` reference to the current file or selection into Claude Code. `Ctrl/Cmd+J` adds the whole file to the current Codex thread (tested on macOS only).
 
-Unsaved edits are saved first, so the agent reads what you see; if that save can't be confirmed, nothing is sent.
+Unsaved edits are saved first, so the agent reads what you see; if that save can't be confirmed, nothing is sent. An untitled document can't be handed off: save it first, then open the saved file in Quoll.
 
 ### And the rest
 
