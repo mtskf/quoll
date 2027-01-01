@@ -51,8 +51,9 @@ describe("mixed-eol-roundtrip", function () {
   async function assertContract(originalBytes: Buffer): Promise<void> {
     const dir = await makeTempDir("mixedeol");
     tempFile = path.join(dir, "doc.md");
-    // `as Uint8Array` bridges a Buffer<ArrayBuffer> vs Uint8Array<ArrayBufferLike>
-    // invariance in @types/node@20.16.0 + TS 5.9 (fs/Buffer.equals signatures);
+    // `as Uint8Array` bridges a type mismatch between `Buffer` in @types/node@20.16.0
+    // and `Uint8Array` in TS 5.9 and later: `slice().buffer` is an `ArrayBufferLike`
+    // on the first and an `ArrayBuffer` on the second. It affects `writeFile` and `equals`;
     // the runtime values are real Buffers, so byte-level .equals() is preserved.
     await fs.writeFile(tempFile, originalBytes as Uint8Array);
     const diskBefore = await fs.readFile(tempFile);
