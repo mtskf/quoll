@@ -149,7 +149,7 @@ it("shows a notice in Japanese", async () => {
 it("shows a lint message in Japanese, in the tooltip and to the host", async () => {
   const f = await mount(600, "# one\n\n### three\n");
   const message =
-    "見出しのレベルは 1 つずつ増やしてください。h1 の次に h3 があります (h2 以下を想定)。";
+    "見出しのレベルは 1 つずつ増やしてください。h1 の次に h3 があります (h2 までを想定)。";
   await expect
     .poll(() => f.messages.flatMap((m) => (m.type === "lint-diagnostics" ? m.diagnostics : [])))
     .toContainEqual(expect.objectContaining({ code: "heading-increment", message }));
