@@ -10,11 +10,14 @@ function parseTable(json: string | undefined): ReadonlyMap<string, string> | nul
     return null;
   }
   try {
-    const entries = Object.entries(JSON.parse(json) as object);
-    if (entries.every(([, text]) => typeof text === "string")) {
-      return new Map(entries);
+    const parsed: unknown = JSON.parse(json);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      const entries = Object.entries(parsed);
+      if (entries.every(([, text]) => typeof text === "string")) {
+        return new Map(entries);
+      }
     }
-    console.warn("[quoll] translations hold something other than text");
+    console.warn("[quoll] the translations are not a table of texts");
   } catch (err) {
     console.warn("[quoll] could not read the translations", err);
   }

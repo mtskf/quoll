@@ -27,17 +27,24 @@ describe("createL10n", () => {
     expect(t("Task: {0}{1}", "$& {1} $1", "x")).toBe("タスク: $& {1} $1x");
   });
 
-  it.each(["{", "null", '{"Find":["検索"],"Replace":"置換"}', '{"Find":1}'])(
-    "falls back to English for a broken table: %s",
-    (json) => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const { t, translated } = createL10n(json);
-      expect(translated).toBe(false);
-      expect([t("Find"), t("Replace")]).toEqual(["Find", "Replace"]);
-      expect(warn).toHaveBeenCalledOnce();
-      warn.mockRestore();
-    }
-  );
+  it.each([
+    "{",
+    "null",
+    "false",
+    "1",
+    '"x"',
+    "[]",
+    '["a"]',
+    '{"Find":["検索"],"Replace":"置換"}',
+    '{"Find":1}',
+  ])("falls back to English for a broken table: %s", (json) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { t, translated } = createL10n(json);
+    expect(translated).toBe(false);
+    expect([t("Find"), t("Replace")]).toEqual(["Find", "Replace"]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
 });
 
 // A phrase that CodeMirror renames would quietly go back to English.
