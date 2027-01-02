@@ -232,8 +232,9 @@ const wordSegmenter = new Intl.Segmenter("en", { granularity: "word" });
 export function countWords(text: string): number {
   const runs: string[] = [];
   const rest = stripNonProse(text).replace(SPACELESS_RUN, (run) => {
-    // A run of punctuation alone, such as `・`, must not cut a URL or Korean text.
-    if (!LETTER_OR_NUMBER.test(run)) {
+    // A run of punctuation or kana marks alone, such as `・` or `ー`, must not cut
+    // a URL or Korean text. `Lo` leaves out the marks, which are `Lm`.
+    if (!/[\p{Lo}\p{N}]/u.test(run)) {
       return run;
     }
     runs.push(run);

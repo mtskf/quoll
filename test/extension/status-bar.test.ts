@@ -268,14 +268,21 @@ describe("countWords", () => {
     expect(countWords("한국어 문장입니다")).toBe(2);
   });
 
-  // Katakana middle dot, ideographic comma, Burmese and Khmer punctuation, and a
-  // combining voiced sound mark.
-  it.each(["\u30fb", "\u3001", "\u104a", "\u17d4", "\u3099"])(
-    "does not cut a URL or Korean text at a mark that is no word: %j",
-    (mark) => {
-      expect(countWords(`https://example.com/a${mark}b 한국어${mark}한국어`)).toBe(2);
-    }
-  );
+  // Katakana middle dot, ideographic comma, Burmese and Khmer punctuation, and the
+  // kana marks on their own: combining and halfwidth sound marks, long vowels.
+  it.each([
+    "\u30fb",
+    "\u3001",
+    "\u104a",
+    "\u17d4",
+    "\u3099",
+    "\uff9e",
+    "\uff9f",
+    "\u30fc",
+    "\uff70",
+  ])("does not cut a URL or Korean text at a mark that is no word: %j", (mark) => {
+    expect(countWords(`https://example.com/a${mark}b 한국어${mark}한국어`)).toBe(2);
+  });
 });
 
 describe("estimateReadingMinutes", () => {
