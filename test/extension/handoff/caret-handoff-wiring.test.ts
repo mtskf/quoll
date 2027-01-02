@@ -952,6 +952,26 @@ describe("caret-handoff wiring: debounced count refresh", () => {
     expect(doc.getTextCalls).toBe(callsAfterEdge);
   });
 
+  it("the active edge does not count an unchanged document again", () => {
+    const { slots, doc, setActive } = setup({ active: true });
+    const callsAfterSeed = doc.getTextCalls;
+    setActive(false);
+    setActive(true);
+    expect(doc.getTextCalls).toBe(callsAfterSeed);
+    expect(slots.count.text).toBe("1 word · 4 chars · 1 min read");
+  });
+
+  it("the active edge counts again after a scan that failed", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { slots, doc, flush, setActive } = setup({ active: false });
+    flush("a b c\n");
+    doc.getTextThrows = true;
+    vi.advanceTimersByTime(500);
+    doc.getTextThrows = false;
+    setActive(true);
+    expect(slots.count.text).toBe("3 words · 6 chars · 1 min read");
+  });
+
   it("a hidden panel's count still catches up once the edits pause", () => {
     const { slots, flush } = setup({ active: false });
     flush("a b c d e\n");

@@ -48,9 +48,12 @@ import {
 } from "./caret-handoff-owner.js";
 
 // Quiet period after the last documentChanged before the count slot rescans.
-// The scan is O(document) on the extension host (about 2.5 ms at 100 KB and
-// 27 ms at 1 MB, PERF-log "PERF-02"), so it stays off every edit-sync flush:
-// the cost moves to one scan after typing pauses, it is not removed.
+// The scan is O(document) on the extension host: about 2.5 ms at 100 KB and
+// 27 ms at 1 MB (PERF-log "PERF-02"), and for Japanese, which needs a word
+// segmenter, about 27 ms at 100,000 characters and 270 ms at 1,000,000 (VS Code
+// 1.94's runtime). So it stays off every edit-sync flush: the cost moves to one
+// scan after typing pauses, it is not removed. The panel also scans once when it
+// opens, and at once when it becomes active with a change not counted yet.
 const COUNT_REFRESH_DEBOUNCE_MS = 500;
 
 export interface CaretHandoffWiringDeps {
@@ -176,13 +179,16 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
   // The SINGLE writer of the count slot after the seed: scan the live text and
   // record the version it reflects, so the count text and lastCountedVersion
   // stay in lockstep. Both the active-edge refresh and refreshCount() route
-  // through here (refreshCount adds a version-advance guard in front).
+  // through here, each behind a check that the version is not counted yet.
   // Every scan supersedes a pending debounced one (it reads the same live
   // text), so the active edge's immediate scan cancels the timer here.
   const scanCountSlot = (): void => {
     scheduledCountScan.cancel();
-    lastCountedVersion = document.version;
+    const version = document.version;
     statusBar.updateCount(document.getText());
+    // After the scan: one that throws leaves the version uncounted, so the next
+    // active edge tries again.
+    lastCountedVersion = version;
   };
   // Trailing scan for refreshCount(). The fire runs from a bare setTimeout,
   // outside VS Code's listener tryCatch, so it must not throw (see
@@ -367,9 +373,11 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
       // Refresh the count too: bind it to the active edge like caret/EOL so the
       // slot is authoritative whenever the panel is shown, independent of
       // whether an edit-driven refreshCount() happened to fire while inactive.
-      // Unconditional (no version guard) so re-activation always re-asserts the
-      // slot; scanCountSlot keeps lastCountedVersion in step with it.
-      scanCountSlot();
+      // Skipped when the slot already shows this version: the scan blocks the
+      // extension host, and switching tabs must not pay for it again.
+      if (document.version !== lastCountedVersion) {
+        scanCountSlot();
+      }
       statusBar.show();
     } else {
       statusBar.hide();

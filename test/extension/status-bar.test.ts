@@ -240,9 +240,48 @@ describe("countWords", () => {
     expect(countWords("---\r\ntitle: My Post\r\n---\r\nBody words here")).toBe(3);
   });
 
-  it("counts a space-free CJK run as one word (documented v1 limitation)", () => {
-    expect(countWords("日本語のテキスト")).toBe(1);
-    expect(countWords("日本語 の テキスト")).toBe(3); // spaces still delimit
+  it.each([
+    ["Japanese", "今日は公園に行きます。", 6],
+    ["a katakana word with a long vowel mark", "サーバー", 1],
+    ["halfwidth kana: long vowel and voiced marks", "\uff7b\uff70\uff8a\uff9e\uff70", 1],
+    ["halfwidth kana: semi-voiced mark", "\uff8a\uff9f\uff9d\uff80\uff9e", 1],
+    ["decomposed kana: voiced mark", "\u30ab\u3099\u30e9\u30b9", 1],
+    ["decomposed kana: semi-voiced mark", "\u30d5\u309a\u30ea\u30f3", 1],
+    ["Chinese", "我们今天去公园", 4],
+    ["Thai", "ภาษาไทยไม่มีช่องว่าง", 5],
+    ["Lao", "ພາສາລາວ", 2],
+    ["Khmer", "ខ្ញុំស្រឡាញ់អ្នក", 3],
+    ["Burmese", "မြန်မာစာ", 2],
+  ])("counts the words of a script without spaces: %s", (_name, text, words) => {
+    expect(countWords(text)).toBe(words);
+  });
+
+  it("counts text between Japanese characters as a space-delimited token", () => {
+    // 設定 | は | URL | を | 見る
+    expect(countWords("設定はhttps://example.com/a/bを見る")).toBe(5);
+    // Runs on either side of other text stay separate words.
+    expect(countWords("東-京")).toBe(2);
+  });
+
+  it("keeps one word per token in scripts that use spaces", () => {
+    expect(countWords("don't foo-bar https://example.com/a-b?c=d foo·bar")).toBe(4);
+    expect(countWords("한국어 문장입니다")).toBe(2);
+  });
+
+  // Katakana middle dot, ideographic comma, Burmese and Khmer punctuation, and the
+  // kana marks on their own: combining and halfwidth sound marks, long vowels.
+  it.each([
+    "\u30fb",
+    "\u3001",
+    "\u104a",
+    "\u17d4",
+    "\u3099",
+    "\uff9e",
+    "\uff9f",
+    "\u30fc",
+    "\uff70",
+  ])("does not cut a URL or Korean text at a mark that is no word: %j", (mark) => {
+    expect(countWords(`https://example.com/a${mark}b 한국어${mark}한국어`)).toBe(2);
   });
 });
 

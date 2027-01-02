@@ -330,8 +330,9 @@ describe("status-bar-active-edge", function () {
   // new content — the feature's core promise ("the count tracks edits").
   //
   // ISOLATION (why B is HIDDEN and the edit is EXTERNAL): the active-edge refresh
-  // reads document.getText() LIVE on every onDidChangeViewState where the panel
-  // is active, so it is a redundant competing writer of the count slot. Three
+  // reads document.getText() LIVE on an onDidChangeViewState where the panel is
+  // active and the document has a version not counted yet, so it is a redundant
+  // competing writer of the count slot. Three
   // masking paths were verified to keep the revert-check GREEN with
   // refreshCount() removed: an fs.writeFile to the ACTIVE panel, a webview `edit`
   // (applyEdit reveals + activates the panel), and an fs.writeFile to a
