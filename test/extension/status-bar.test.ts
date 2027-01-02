@@ -240,9 +240,25 @@ describe("countWords", () => {
     expect(countWords("---\r\ntitle: My Post\r\n---\r\nBody words here")).toBe(3);
   });
 
-  it("counts a space-free CJK run as one word (documented v1 limitation)", () => {
-    expect(countWords("日本語のテキスト")).toBe(1);
-    expect(countWords("日本語 の テキスト")).toBe(3); // spaces still delimit
+  it.each([
+    ["Japanese", "今日は公園に行きます。", 6],
+    ["a katakana word with a long vowel mark", "サーバー", 1],
+    ["Chinese", "我们今天去公园", 4],
+    ["Thai", "ภาษาไทยไม่มีช่องว่าง", 5],
+  ])("counts the words of a script without spaces: %s", (_name, text, words) => {
+    expect(countWords(text)).toBe(words);
+  });
+
+  it("counts text between Japanese characters as a space-delimited token", () => {
+    // 設定 | は | URL | を | 見る
+    expect(countWords("設定はhttps://example.com/a/bを見る")).toBe(5);
+    // Runs on either side of other text stay separate words.
+    expect(countWords("東-京")).toBe(2);
+  });
+
+  it("keeps one word per token in scripts that use spaces", () => {
+    expect(countWords("don't foo-bar https://example.com/a-b?c=d foo·bar")).toBe(4);
+    expect(countWords("한국어 문장입니다")).toBe(2);
   });
 });
 

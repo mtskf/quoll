@@ -209,15 +209,42 @@ function stripNonProse(text: string): string {
   return out.join("\n");
 }
 
-/** Prose word count: whitespace-delimited tokens of the frontmatter/code-
- *  stripped text that contain at least one Unicode letter or number. The
- *  alphanumeric test keeps bare Markdown punctuation (`#`, `-`, `>`, `|`) from
- *  counting as words. Known limitation: scripts without inter-word spaces (e.g.
- *  CJK) count a run as one word — accepted for a v1 status-bar estimate. */
+/** A run of text in a script written without spaces between words. The captured
+ *  run is kept by `split`. Korean is absent because it puts spaces between words.
+ *  `scx` (not `sc`) for kana, so the long vowel mark `ー`, which both kana share,
+ *  does not cut a word such as `サーバー`. */
+const SPACELESS_RUN =
+  /([\p{scx=Hiragana}\p{scx=Katakana}\p{sc=Han}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]+)/u;
+
+/** The locale is fixed so the count does not follow VS Code's display language.
+ *  It does not limit which scripts are segmented: ICU picks its dictionary by
+ *  script. */
+const wordSegmenter = new Intl.Segmenter("en", { granularity: "word" });
+
+/** Prose word count of the frontmatter/code-stripped text. Text is cut at
+ *  whitespace, and a piece counts as one word when it holds at least one Unicode
+ *  letter or number, so bare Markdown punctuation (`#`, `-`, `>`, `|`) does not.
+ *  Scripts without spaces between words (Japanese, Chinese, Thai, ...) are cut
+ *  out of each piece and counted by `Intl.Segmenter` instead; what is left around
+ *  them, such as a URL, still counts by the first rule. Only those runs go to the
+ *  segmenter: it would split `foo-bar` and URLs. */
 export function countWords(text: string): number {
   let count = 0;
+  const spacelessRuns: string[] = [];
   for (const token of stripNonProse(text).split(/\s+/)) {
-    if (/[\p{L}\p{N}]/u.test(token)) {
+    // Odd indexes are the captured runs.
+    for (const [i, part] of token.split(SPACELESS_RUN).entries()) {
+      if (i % 2 === 1) {
+        spacelessRuns.push(part);
+      } else if (/[\p{L}\p{N}]/u.test(part)) {
+        count++;
+      }
+    }
+  }
+  // One call for all runs: a call per run is several times slower on text that
+  // switches script often. The newline keeps the runs separate words.
+  for (const segment of wordSegmenter.segment(spacelessRuns.join("\n"))) {
+    if (segment.isWordLike) {
       count++;
     }
   }

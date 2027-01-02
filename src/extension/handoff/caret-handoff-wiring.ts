@@ -48,9 +48,11 @@ import {
 } from "./caret-handoff-owner.js";
 
 // Quiet period after the last documentChanged before the count slot rescans.
-// The scan is O(document) on the extension host (about 2.5 ms at 100 KB and
-// 27 ms at 1 MB, PERF-log "PERF-02"), so it stays off every edit-sync flush:
-// the cost moves to one scan after typing pauses, it is not removed.
+// The scan is O(document) on the extension host: about 2.5 ms at 100 KB and
+// 27 ms at 1 MB (PERF-log "PERF-02"), and for Japanese, which needs a word
+// segmenter, about 27 ms at 100,000 characters and 270 ms at 1,000,000 (VS Code
+// 1.94's runtime). So it stays off every edit-sync flush: the cost moves to one
+// scan after typing pauses, it is not removed.
 const COUNT_REFRESH_DEBOUNCE_MS = 500;
 
 export interface CaretHandoffWiringDeps {
