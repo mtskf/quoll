@@ -243,6 +243,10 @@ describe("countWords", () => {
   it.each([
     ["Japanese", "今日は公園に行きます。", 6],
     ["a katakana word with a long vowel mark", "サーバー", 1],
+    ["halfwidth kana: long vowel and voiced marks", "\uff7b\uff70\uff8a\uff9e\uff70", 1],
+    ["halfwidth kana: semi-voiced mark", "\uff8a\uff9f\uff9d\uff80\uff9e", 1],
+    ["decomposed kana: voiced mark", "\u30ab\u3099\u30e9\u30b9", 1],
+    ["decomposed kana: semi-voiced mark", "\u30d5\u309a\u30ea\u30f3", 1],
     ["Chinese", "我们今天去公园", 4],
     ["Thai", "ภาษาไทยไม่มีช่องว่าง", 5],
     ["Lao", "ພາສາລາວ", 2],
@@ -262,9 +266,16 @@ describe("countWords", () => {
   it("keeps one word per token in scripts that use spaces", () => {
     expect(countWords("don't foo-bar https://example.com/a-b?c=d foo·bar")).toBe(4);
     expect(countWords("한국어 문장입니다")).toBe(2);
-    // Punctuation shared with Japanese does not cut them.
-    expect(countWords("https://example.com/a・b 한국어・한국어 Word、Excel")).toBe(3);
   });
+
+  // Katakana middle dot, ideographic comma, Burmese and Khmer punctuation, and a
+  // combining voiced sound mark.
+  it.each(["\u30fb", "\u3001", "\u104a", "\u17d4", "\u3099"])(
+    "does not cut a URL or Korean text at a mark that is no word: %j",
+    (mark) => {
+      expect(countWords(`https://example.com/a${mark}b 한국어${mark}한국어`)).toBe(2);
+    }
+  );
 });
 
 describe("estimateReadingMinutes", () => {

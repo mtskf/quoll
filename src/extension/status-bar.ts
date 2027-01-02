@@ -209,43 +209,45 @@ function stripNonProse(text: string): string {
   return out.join("\n");
 }
 
-/** A run of text in a script written without spaces between words. The captured
- *  run is kept by `split`. Korean is absent because it puts spaces between words.
- *  The listed marks belong to kana words (`サーバー`) but Unicode gives them no
- *  single script: the long vowel mark and the combining voiced sound marks, and
- *  the halfwidth forms of both. `scx` would cover them, but it also matches
- *  punctuation such as `・`, which must not cut a URL or Korean text. */
+/** A run of text in a script written without spaces between words. Korean is
+ *  absent because it puts spaces between words. `scx` (not `sc`) for kana, so the
+ *  marks both kana share (`ー` and the voiced sound marks) stay inside a word such
+ *  as `サーバー`. */
 const SPACELESS_RUN =
-  /([\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\u30fc\uff70\u3099\u309a\uff9e\uff9f]+)/u;
+  /[\p{scx=Hiragana}\p{scx=Katakana}\p{sc=Han}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]+/gu;
+
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 
 /** The locale is fixed so the count does not follow VS Code's display language.
  *  It does not limit which scripts are segmented: ICU picks its dictionary by
  *  script. */
 const wordSegmenter = new Intl.Segmenter("en", { granularity: "word" });
 
-/** Prose word count of the frontmatter/code-stripped text. Text is cut at
- *  whitespace, and a piece counts as one word when it holds at least one Unicode
- *  letter or number, so bare Markdown punctuation (`#`, `-`, `>`, `|`) does not.
- *  Scripts without spaces between words (Japanese, Chinese, Thai, ...) are cut
- *  out of each piece and counted by `Intl.Segmenter` instead; what is left around
- *  them, such as a URL, still counts by the first rule. Only those runs go to the
- *  segmenter: it would split `foo-bar` and URLs. */
+/** Prose word count of the frontmatter/code-stripped text. Runs of scripts
+ *  without spaces between words (Japanese, Chinese, Thai, ...) are taken out and
+ *  counted by `Intl.Segmenter`. The rest is cut at whitespace, and a piece counts
+ *  as one word when it holds at least one Unicode letter or number, so bare
+ *  Markdown punctuation (`#`, `-`, `>`, `|`) does not. The segmenter never sees
+ *  the rest: it would split `foo-bar` and URLs. */
 export function countWords(text: string): number {
+  const runs: string[] = [];
+  const rest = stripNonProse(text).replace(SPACELESS_RUN, (run) => {
+    // A run of punctuation alone, such as `・`, must not cut a URL or Korean text.
+    if (!LETTER_OR_NUMBER.test(run)) {
+      return run;
+    }
+    runs.push(run);
+    return " ";
+  });
   let count = 0;
-  const spacelessRuns: string[] = [];
-  for (const token of stripNonProse(text).split(/\s+/)) {
-    // Odd indexes are the captured runs.
-    for (const [i, part] of token.split(SPACELESS_RUN).entries()) {
-      if (i % 2 === 1) {
-        spacelessRuns.push(part);
-      } else if (/[\p{L}\p{N}]/u.test(part)) {
-        count++;
-      }
+  for (const token of rest.split(/\s+/)) {
+    if (LETTER_OR_NUMBER.test(token)) {
+      count++;
     }
   }
   // One call for all runs: a call per run is several times slower on text that
   // switches script often. The newline keeps the runs separate words.
-  for (const segment of wordSegmenter.segment(spacelessRuns.join("\n"))) {
+  for (const segment of wordSegmenter.segment(runs.join("\n"))) {
     if (segment.isWordLike) {
       count++;
     }
