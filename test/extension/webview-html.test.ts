@@ -22,6 +22,7 @@ describe("buildWebviewHtml", () => {
     place: "local",
     takeFocus: false,
     name: "notes/a.md",
+    translation: undefined,
   };
 
   it("declares default-src 'none' (default-deny)", () => {
@@ -345,6 +346,23 @@ describe("buildWebviewHtml", () => {
 
   it("omits data-place when there is none, so the page keeps no text", () => {
     expect(buildWebviewHtml({ ...fixture, place: undefined })).not.toContain("data-place");
+  });
+
+  it("adds nothing for the language without a translation", () => {
+    const html = buildWebviewHtml(fixture);
+    expect(html).toContain('<html lang="en">');
+    expect(html).toContain('data-name="notes/a.md"></div>');
+  });
+
+  it("carries a translation through the attribute unchanged", () => {
+    const bundle = { 'Open "{0}"': `</div><script>'&quot;' & "{0}"</script>`, Find: "検索" };
+    const html = buildWebviewHtml({ ...fixture, translation: { language: "ja", bundle } });
+    expect(html).toContain('<html lang="ja">');
+    const value = / data-l10n="([^"]*)"><\/div>/.exec(html)?.[1] ?? "";
+    expect(value).not.toMatch(/[<>']/);
+    // What an HTML parser makes of the value.
+    const parsed = value.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+    expect(JSON.parse(parsed)).toEqual(bundle);
   });
 
   it("escapes a name that would leave its attribute", () => {

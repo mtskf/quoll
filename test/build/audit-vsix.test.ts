@@ -39,7 +39,7 @@ describe("audit-vsix and the translation files", () => {
   });
 
   // VS Code looks for the bundle only in the folder that package.json names. Without
-  // that property, or with another folder, the host stays English and says nothing.
+  // that property, or with another folder, Quoll stays English and says nothing.
   it("requires the host bundle where package.json tells VS Code to look for it", () => {
     const folder = pkg.l10n ?? "(package.json has no l10n)";
     expect(checkVsixEntries([]).missing).toContain(posix.join(folder, "bundle.l10n.ja.json"));

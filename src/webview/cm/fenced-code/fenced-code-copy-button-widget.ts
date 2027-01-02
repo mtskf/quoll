@@ -33,12 +33,13 @@
 
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { t } from "../../l10n.js";
 import { QuollWidget } from "../widget-base.js";
 import type { OpenLineOffset } from "./fenced-code-node.js";
 
-const COPY_LABEL = "Copy code";
-const COPIED_LABEL = "Copied";
-const FAILED_LABEL = "Copy failed";
+const COPY_LABEL = t("Copy code");
+const COPIED_LABEL = t("Copied");
+const FAILED_LABEL = t("Copy failed");
 const COPIED_FEEDBACK_MS = 1500;
 
 const SVG_NS = "http://www.w3.org/2000/svg";

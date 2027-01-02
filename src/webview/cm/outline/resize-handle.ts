@@ -15,6 +15,7 @@
 // module never touches the sidebar's own state.
 
 import { patchPersistedState, readPersistedState } from "../../host.js";
+import { t } from "../../l10n.js";
 
 /** Runtime-resizable sidebar width bounds (px). The stylesheet default
  *  (--quoll-outline-sidebar-width: 260px) applies until the user drags; a drag
@@ -231,7 +232,7 @@ export function createResizeHandle(deps: ResizeHandleDeps): ResizeHandle {
   // AT; aria-controls ties the separator to the sidebar it sizes.
   el.setAttribute("role", "separator");
   el.setAttribute("aria-orientation", "vertical");
-  el.setAttribute("aria-label", "Resize outline sidebar");
+  el.setAttribute("aria-label", t("Resize outline sidebar"));
   el.setAttribute("aria-controls", deps.sidebarId);
   el.setAttribute("aria-valuemin", String(MIN_WIDTH_PX));
   el.setAttribute("aria-valuemax", String(MAX_WIDTH_PX));

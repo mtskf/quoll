@@ -1418,7 +1418,7 @@ html body {
    * push "Compact" out of its button at the 180px minimum sidebar width. */
   .quoll-settings-segments {
     display: flex;
-    flex-wrap: wrap; /* fits at 180px, but a narrower sidebar or a wider font must not clip */
+    flex-wrap: wrap; /* English fits at 180px, but a translation, a narrower sidebar or a wider font must not clip */
     padding: 2px;
     border-radius: 6px;
     background: color-mix(in srgb, currentColor 8%, transparent);
@@ -1444,7 +1444,7 @@ html body {
     cursor: pointer;
   }
   .quoll-settings-segments.typeface .quoll-settings-segment {
-    padding: 4px 1px; /* at 2px a side the four names have under 1px to spare at 180px */
+    padding: 4px 1px; /* at 2px a side the four English names have under 1px to spare at 180px */
   }
   .quoll-settings-segments.typeface .quoll-settings-sample {
     font-size: 1.5em;

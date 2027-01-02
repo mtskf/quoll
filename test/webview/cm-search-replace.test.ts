@@ -552,11 +552,20 @@ describe("find widget", () => {
   });
 
   it("reports an invalid regular expression on the Find field", () => {
-    const { ui } = open("foo", "[");
+    const pattern = "[";
+    const { ui } = open("foo", pattern);
     ui.button("Use regular expression").click();
     expect(ui.find.getAttribute("aria-invalid")).toBe("true");
     const message = ui.dom.querySelector(`#${ui.find.getAttribute("aria-describedby")}`);
-    expect(message?.textContent).toMatch(/regular expression/i);
+    // Without a translation the browser's own reason shows, word for word.
+    let reason = "";
+    try {
+      new RegExp(pattern, "gmu");
+    } catch (err) {
+      reason = (err as Error).message;
+    }
+    expect(reason).toMatch(/regular expression/i);
+    expect(message?.textContent).toBe(reason);
     expect(ui.find.title).toBe(message?.textContent);
     expect(ui.count()).toBe("No results");
     type(ui.find, "[f]");

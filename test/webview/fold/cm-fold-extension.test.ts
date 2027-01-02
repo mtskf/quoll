@@ -201,9 +201,8 @@ describe("markerDOM — Lucide chevron SVG (replaces ⌄ / › glyphs)", () => {
 });
 
 describe("foldPlaceholderDOM — inline collapsed-region pill (Lucide ellipsis)", () => {
-  // `state.phrase` returns its key verbatim absent a translation, so a minimal
-  // stub is enough to exercise the builder's title / aria-label wiring.
-  const fakeView = { state: { phrase: (s: string) => s } } as unknown as EditorView;
+  // The builder takes the view only because CodeMirror passes it.
+  const fakeView = {} as EditorView;
 
   it("renders a three-dot Lucide ellipsis SVG in a pill — not CM's default box", () => {
     const el = foldPlaceholderDOM(fakeView, () => {});

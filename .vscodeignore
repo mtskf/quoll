@@ -45,7 +45,8 @@
 !package.nls.json
 !package.nls.ja.json
 
-# Notification and status bar translations — `l10n` in package.json.
+# Translations of the host's texts and of the editor page's controls — `l10n` in
+# package.json.
 !l10n/
 !l10n/**
 

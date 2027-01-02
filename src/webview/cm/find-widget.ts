@@ -36,13 +36,14 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 
+import { t, translated } from "../l10n.js";
 import { MatchCounter, type MatchResult } from "./find-match-counter.js";
 
 const WIDGET_CLASS = "quoll-find-widget";
 const ERROR_ID = "quoll-find-error";
 
 /** Shown when Alt+Enter hits selectMatches' own limit of 1,000. */
-const SELECT_LIMIT_NOTICE = "Too many matches to select (limit: 1,000)";
+const SELECT_LIMIT_NOTICE = t("Too many matches to select (limit: 1,000)");
 
 /** Expand the replace row of the open widget and focus the named field. */
 const showReplaceRow = StateEffect.define<"find" | "replace">();
@@ -102,18 +103,21 @@ function createButton(
   return button;
 }
 
-/** Why the regexp does not compile, or null. Same flags as @codemirror/search,
- *  whose `SearchQuery.valid` only says whether it does. */
+/** Why the regexp does not compile, or null. Same flags as @codemirror/search, whose
+ *  `SearchQuery.valid` only says whether it does. The browser gives its reason in
+ *  English only, so a translated page says just that the regexp is invalid. */
 function regexpError(query: SearchQuery): string | null {
   if (!query.regexp || !query.search || query.valid) {
     return null;
   }
-  try {
-    new RegExp(query.search, "gmu");
-  } catch (err) {
-    return err instanceof Error ? err.message : String(err);
+  if (!translated) {
+    try {
+      new RegExp(query.search, "gmu");
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
   }
-  return "Invalid regular expression";
+  return t("Invalid regular expression");
 }
 
 /** Run a search command without losing the replacement. All of them open the
@@ -172,13 +176,13 @@ class FindWidget implements Panel {
   constructor(private readonly view: EditorView) {
     this.query = getSearchQuery(view.state);
 
-    this.findField = this.createField("Find");
+    this.findField = this.createField(t("Find"));
     this.findField.setAttribute("main-field", "true");
-    this.replaceField = this.createField("Replace");
+    this.replaceField = this.createField(t("Replace"));
     this.options = {
-      caseSensitive: this.createOption("caseSensitive", "Match case", "Aa"),
-      wholeWord: this.createOption("wholeWord", "Match whole word", "ab"),
-      regexp: this.createOption("regexp", "Use regular expression", ".*"),
+      caseSensitive: this.createOption("caseSensitive", t("Match case"), "Aa"),
+      wholeWord: this.createOption("wholeWord", t("Match whole word"), "ab"),
+      regexp: this.createOption("regexp", t("Use regular expression"), ".*"),
     };
     this.options.wholeWord.classList.add("quoll-find-whole-word");
 
@@ -190,8 +194,8 @@ class FindWidget implements Panel {
     this.noticeEl.setAttribute("role", "status");
 
     this.replaceToggle = createButton(
-      "Toggle replace",
-      "Toggle replace",
+      t("Toggle replace"),
+      t("Toggle replace"),
       createIcon("chevron"),
       () => this.setReplaceOpen(this.replaceRow.hidden !== false)
     );
@@ -213,13 +217,18 @@ class FindWidget implements Panel {
       createDiv(
         "quoll-find-actions",
         this.countEl,
-        createButton("Previous match", "Previous match (Shift+Enter)", createIcon("previous"), () =>
-          findPreviousMatch(view)
+        createButton(
+          t("Previous match"),
+          t("Previous match (Shift+Enter)"),
+          createIcon("previous"),
+          () => findPreviousMatch(view)
         ),
-        createButton("Next match", "Next match (Enter)", createIcon("next"), () =>
+        createButton(t("Next match"), t("Next match (Enter)"), createIcon("next"), () =>
           findNextMatch(view)
         ),
-        createButton("Close", "Close (Escape)", createIcon("close"), () => closeSearchPanel(view))
+        createButton(t("Close"), t("Close (Escape)"), createIcon("close"), () =>
+          closeSearchPanel(view)
+        )
       )
     );
     this.replaceRow = createDiv(
@@ -227,10 +236,10 @@ class FindWidget implements Panel {
       createDiv("quoll-find-field", this.replaceField),
       createDiv(
         "quoll-find-actions",
-        createButton("Replace next match", "Replace (Enter)", createIcon("replace"), () =>
+        createButton(t("Replace next match"), t("Replace (Enter)"), createIcon("replace"), () =>
           replaceNextMatch(view)
         ),
-        createButton("Replace all", "Replace all", createIcon("replaceAll"), () =>
+        createButton(t("Replace all"), t("Replace all"), createIcon("replaceAll"), () =>
           replaceAllMatches(view)
         )
       )
@@ -238,7 +247,7 @@ class FindWidget implements Panel {
 
     this.dom = createDiv(WIDGET_CLASS, this.replaceToggle, findRow, this.replaceRow, this.noticeEl);
     this.dom.setAttribute("role", "search");
-    this.dom.setAttribute("aria-label", "Find and replace");
+    this.dom.setAttribute("aria-label", t("Find and replace"));
     this.dom.addEventListener("keydown", (e) => this.onKeydown(e));
 
     this.replaceToggle.hidden = view.state.readOnly;
@@ -427,8 +436,11 @@ class FindWidget implements Panel {
     const { total, capped, indexOf } = this.matches;
     const { from, to } = state.selection.main;
     const index = indexOf(from, to);
-    const text =
-      total === 0 ? "No results" : `${index < 0 ? "?" : index + 1} of ${total}${capped ? "+" : ""}`;
+    const position = index < 0 ? "?" : index + 1;
+    let text = t("No results");
+    if (total > 0) {
+      text = capped ? t("{0} of {1}+", position, total) : t("{0} of {1}", position, total);
+    }
     // A live region: writing the same text again could re-announce it.
     if (this.countEl.textContent !== text) {
       this.countEl.textContent = text;

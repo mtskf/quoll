@@ -8,6 +8,7 @@
 // rather than hangs. DOM via createElement / createElementNS — no innerHTML.
 
 import type { EditorPrefKey } from "../../../shared/protocol.js";
+import { t } from "../../l10n.js";
 import { type EditorPrefs, editorPrefToCssValue } from "../editor-prefs.js";
 
 /** Pending-clear fallback: if the host echo never lands (read-only settings.json
@@ -40,48 +41,48 @@ const ROWS: ReadonlyArray<
 > = [
   {
     key: "quoll.editor.fontFamily",
-    label: "Font",
+    label: t("Font"),
     field: "fontFamily",
     look: "typeface",
     options: [
-      { id: "default", label: "Default" },
-      { id: "serif", label: "Serif" },
-      { id: "sans", label: "Sans" },
-      { id: "mono", label: "Mono" },
+      { id: "default", label: t("Default") },
+      { id: "serif", label: t("Serif") },
+      { id: "sans", label: t("Sans") },
+      { id: "mono", label: t("Mono") },
     ],
   } satisfies Row<"fontFamily">,
   {
     key: "quoll.editor.fontSize",
-    label: "Font size",
+    label: t("Font size"),
     field: "fontSize",
     look: "size",
     options: [
-      { id: "small", label: "Small" },
-      { id: "default", label: "Default" },
-      { id: "large", label: "Large" },
-      { id: "x-large", label: "X-Large" },
+      { id: "small", label: t("Small") },
+      { id: "default", label: t("Default") },
+      { id: "large", label: t("Large") },
+      { id: "x-large", label: t("X-Large") },
     ],
   } satisfies Row<"fontSize">,
   {
     key: "quoll.editor.lineHeight",
-    label: "Line height",
+    label: t("Line height"),
     field: "lineHeight",
     look: "text",
     options: [
-      { id: "compact", label: "Compact" },
-      { id: "cozy", label: "Cozy" },
-      { id: "roomy", label: "Roomy" },
+      { id: "compact", label: t("Compact") },
+      { id: "cozy", label: t("Cozy") },
+      { id: "roomy", label: t("Roomy") },
     ],
   } satisfies Row<"lineHeight">,
   {
     key: "quoll.editor.contentWidth",
-    label: "Content width",
+    label: t("Content width"),
     field: "contentWidth",
     look: "text",
     options: [
-      { id: "narrow", label: "Narrow" },
-      { id: "medium", label: "Medium" },
-      { id: "wide", label: "Wide" },
+      { id: "narrow", label: t("Narrow") },
+      { id: "medium", label: t("Medium") },
+      { id: "wide", label: t("Wide") },
     ],
   } satisfies Row<"contentWidth">,
 ];
@@ -141,7 +142,7 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
   el.setAttribute("role", "dialog");
   // No aria-modal: the page behind stays usable while this is open. The outside
   // press that closes it also acts on what it hit (outline-panel.ts openSettings).
-  el.setAttribute("aria-label", "Editor settings");
+  el.setAttribute("aria-label", t("Editor settings"));
 
   const buttonsByKey = new Map<EditorPrefKey, Map<string, HTMLButtonElement>>();
   /** Current-value texts beside a heading (only rows whose options do not show
@@ -313,7 +314,7 @@ export function createSettingsPopover(deps: SettingsPopoverDeps): SettingsPopove
   const resetEl = document.createElement("button");
   resetEl.type = "button";
   resetEl.className = "quoll-settings-reset";
-  resetEl.textContent = "Reset to defaults";
+  resetEl.textContent = t("Reset to defaults");
   resetEl.addEventListener("click", (e) => {
     e.preventDefault();
     deps.onReset();

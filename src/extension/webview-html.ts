@@ -37,6 +37,10 @@ export type BuildWebviewHtmlInput = {
   place: string | undefined;
   /** The document's path: for messages, and to know its focus note (focus-note.ts). */
   name: string;
+  /** VS Code's display language and the extension's table for it (`l10n.bundle`), for
+   *  the texts of the page (src/webview/l10n.ts). Missing in English, and in a language
+   *  without a translation. */
+  translation: { language: string; bundle: Record<string, string> } | undefined;
   /** The page replaces one that may have had the keyboard focus (`DeadTabs`). */
   takeFocus: boolean;
 };
@@ -56,13 +60,14 @@ const NONCE_RE = /^[A-Za-z0-9+/=_-]+$/;
 const CSP_KEYWORD_RE = /^'[A-Za-z0-9-]+'$/;
 const CSP_SOURCE_TOKEN_RE = /^[^;"'<>&\s]+$/;
 
-/** A file name is free text: escape it, where the URIs above it are refused. */
+/** A file name or a translation is free text: escape it, where the URIs above it are refused. */
 function escapeAttribute(value: string): string {
   return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
 export function buildWebviewHtml(input: BuildWebviewHtmlInput): string {
-  const { cspSource, scriptUri, stylesUri, nonce, resourceBaseUri, place, name, takeFocus } = input;
+  const { cspSource, scriptUri, stylesUri, nonce, resourceBaseUri, place, name } = input;
+  const { translation, takeFocus } = input;
   if (!nonce || !NONCE_RE.test(nonce)) {
     throw new Error(`buildWebviewHtml: invalid nonce (must match ${NONCE_RE})`);
   }
@@ -151,7 +156,7 @@ export function buildWebviewHtml(input: BuildWebviewHtmlInput): string {
     "form-action 'none'",
   ].join("; ");
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escapeAttribute(translation?.language ?? "en")}">
   <head>
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="${csp}">
@@ -162,7 +167,9 @@ export function buildWebviewHtml(input: BuildWebviewHtmlInput): string {
   <body>
     <div id="root" data-nonce="${nonce}"${
       resourceBaseUri ? ` data-resource-base-uri="${resourceBaseUri}"` : ""
-    }${place === undefined ? "" : ` data-place="${escapeAttribute(place)}"`} data-name="${escapeAttribute(name)}"${takeFocus ? " data-take-focus" : ""}></div>
+    }${place === undefined ? "" : ` data-place="${escapeAttribute(place)}"`} data-name="${escapeAttribute(name)}"${
+      translation ? ` data-l10n="${escapeAttribute(JSON.stringify(translation.bundle))}"` : ""
+    }${takeFocus ? " data-take-focus" : ""}></div>
     <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
   </body>
 </html>`;

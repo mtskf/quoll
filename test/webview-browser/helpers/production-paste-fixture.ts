@@ -20,7 +20,9 @@ export async function productionPasteFixture(
   canWrite = true,
   // `navigator.platform` for the frame, set before the bundle loads, since
   // CodeMirror reads it once at import to pick each binding's platform chord.
-  platform?: string
+  platform?: string,
+  /** A Japanese page, as webview-html.ts makes one from this table. */
+  ja?: Readonly<Record<string, string>>
 ) {
   const frame = document.createElement("iframe");
   frame.style.cssText = "width:800px;height:360px;border:0";
@@ -35,6 +37,10 @@ export async function productionPasteFixture(
   await loaded;
   const win = frame.contentWindow as Window & typeof globalThis;
   const doc = win.document;
+  if (ja !== undefined) {
+    doc.documentElement.lang = "ja";
+    (doc.getElementById("root") as HTMLElement).dataset.l10n = JSON.stringify(ja);
+  }
   const messages: WebviewToHost[] = [];
   const warnings: unknown[][] = [];
   const warn = win.console.warn.bind(win.console);

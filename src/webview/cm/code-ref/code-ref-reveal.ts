@@ -10,6 +10,7 @@
 
 import { Decoration, type DecorationSet } from "@codemirror/view";
 
+import { t } from "../../l10n.js";
 import type { DecorationProvider } from "../decorations/types.js";
 import { buildSortedRangeSet } from "../sorted-range-set.js";
 import { hasLinkAncestor, inlineCodeInterior } from "./inline-code-ref.js";
@@ -29,7 +30,7 @@ const CLICKABLE = Decoration.mark({
   class: "quoll-code-ref-clickable",
   attributes: {
     role: "link",
-    title: "Open referenced file (Cmd/Ctrl+Enter)",
+    title: t("Open referenced file (Cmd/Ctrl+Enter)"),
     "aria-keyshortcuts": "Meta+Enter Control+Enter",
   },
 });

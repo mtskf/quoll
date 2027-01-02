@@ -34,6 +34,7 @@
 // its own (see widget-base.ts, and the note above `pickerState`).
 
 import type { EditorView } from "@codemirror/view";
+import { t } from "../../l10n.js";
 import { QuollWidget } from "../widget-base.js";
 import { setFenceLanguage } from "./fenced-code-language-command.js";
 import { LANGUAGE_OPTIONS } from "./fenced-code-languages.js";
@@ -49,7 +50,7 @@ export const PICKER_CLASS = "quoll-language-picker";
 export const PICKER_LABEL_CLASS = "quoll-language-picker-label";
 // Exported for tests.
 export const PICKER_LABELED_CLASS = "is-labeled";
-const PICKER_LABEL = "Code block language";
+const PICKER_LABEL = t("Code block language");
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 

@@ -21,14 +21,18 @@
 // SEES (status + markup), and the clamp regression is invisible at the config
 // level — a clamped config is a perfectly valid config.
 //
-// Fast by construction: `override` short-circuits loadConfig's file read, and the
+// Fast by construction: `override` short-circuits loadConfig's file read (only the
+// --lang cases read a small config file), and the
 // /instance route only fills the template. No esbuild bundle is built on this path.
 //
 // The .mjs import below is untyped, so it carries a line-scoped
 // `@ts-expect-error`; everything this file itself authors stays checked by
 // `test/build/tsconfig.json` under `pnpm compile`.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Script } from "node:vm";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +41,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as previewServer from "../../scripts/preview/serve.mjs";
 import { PROTOCOL_VERSION } from "../../src/shared/protocol.js";
 
-const { createPreviewServer, listenPreview, PREVIEW_HOST, PREVIEW_PROTOCOL_VERSION } =
+const { createPreviewServer, listenPreview, parseArgs, PREVIEW_HOST, PREVIEW_PROTOCOL_VERSION } =
   previewServer;
 
 // The <body> stamps a real VS Code webview host applies, restated here as
@@ -67,8 +71,13 @@ afterEach(async () => {
 });
 
 /** Boot the preview server on an ephemeral port and fetch one route (default: the first instance). */
-async function fetchInstance(override: Record<string, unknown>, path = "/instance?v=0") {
-  const server = createPreviewServer({ override });
+function fetchInstance(override: Record<string, unknown>, path?: string) {
+  return fetchFrom({ override }, path);
+}
+
+/** The same, from the server's own options. */
+async function fetchFrom(opts: Record<string, unknown>, path = "/instance?v=0") {
+  const server = createPreviewServer(opts);
   open = server;
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
   const address = server.address();
@@ -173,6 +182,38 @@ describe("preview server — the seed carries the current protocol and a wire eo
   });
 });
 
+describe("preview server — the language of the controls", () => {
+  it("is English, with no table, unless asked for", async () => {
+    const { body } = await fetchInstance({ content: "a\n" });
+    expect(body).toContain('<html lang="en">');
+    expect(body).not.toContain("data-l10n");
+  });
+
+  it('lang: "ja" serves the shipped table as the host does', async () => {
+    const { body } = await fetchInstance({ content: "a\n", lang: "ja" });
+    expect(body).toContain('<html lang="ja">');
+    expect(body).toMatch(/<div id="root" [^>]* data-l10n="[^"]*&quot;検索&quot;[^"]*"><\/div>/);
+  });
+
+  // The command line and the config file, as `pnpm preview` reads them.
+  it.each([
+    ["ja", [], "ja"],
+    ["en", ["--lang", "ja"], "ja"],
+    ["ja", ["--lang=en"], "en"],
+  ])("config %s with %j serves %s", async (configured, flags, served) => {
+    const dir = mkdtempSync(join(tmpdir(), "quoll-preview-"));
+    try {
+      const config = join(dir, "config.mjs");
+      writeFileSync(config, `export default { content: "a", lang: "${configured}" };`);
+      const { body } = await fetchFrom(parseArgs(["--config", config, ...flags]));
+      expect(body).toContain(`<html lang="${served}">`);
+      expect(body.includes("data-l10n=")).toBe(served === "ja");
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+});
+
 // The template is filled per request, and the document body is user content: it
 // must reach DOC byte for byte whatever it contains. Two ways a chained
 // string-replacement fill corrupts it: a `$` pattern in the inserted value is read
@@ -191,6 +232,8 @@ describe("preview server — the document body reaches DOC verbatim", () => {
     "{{LABEL}}",
     "{{VARIATION_CSS}}",
     "{{VARIATION_JS}}",
+    "{{HTML_LANG}}",
+    "{{ROOT_ATTRS}}",
   ];
   // LF-only on purpose, so the EOL canonicalisation leaves the bytes untouched.
   const content = ["# $& $$ $` $' $1 $<x>", ...TOKENS, "echo $'hi'", ""].join("\n");
