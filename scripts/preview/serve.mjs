@@ -51,6 +51,7 @@ function parseArgs(argv) {
     config: resolve(__dirname, "preview.config.mjs"),
     build: true,
     doc: null,
+    lang: null,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -64,6 +65,8 @@ function parseArgs(argv) {
       opts.port = Number(nextValue());
     } else if (flag === "--config") {
       opts.config = resolve(process.cwd(), nextValue());
+    } else if (flag === "--lang") {
+      opts.lang = nextValue();
     } else if (flag.startsWith("--")) {
       // Ignore unknown flags rather than crash the dev server.
     } else {
@@ -170,7 +173,19 @@ function normaliseConfig(cfg) {
     );
   }
   const content = raw.replace(/\r\n|\r|\n/g, eol);
-  return { theme, variations, content, eol };
+  return { theme, variations, content, eol, lang: cfg.lang ?? "en" };
+}
+
+// The page attributes the host writes for a translated page (webview-html.ts).
+async function translationAttrs(lang) {
+  if (lang === "en") {
+    return { HTML_LANG: "en", ROOT_ATTRS: "" };
+  }
+  if (!/^[a-z-]+$/.test(lang)) {
+    throw new Error(`preview: unknown lang ${JSON.stringify(lang)}`);
+  }
+  const table = await readFile(resolve(repoRoot, "l10n", `bundle.l10n.${lang}.json`), "utf8");
+  return { HTML_LANG: lang, ROOT_ATTRS: ` data-l10n="${escapeHtml(table)}"` };
 }
 
 // Read the config FRESH each request (cache-busted dynamic import) so editing
@@ -181,7 +196,7 @@ function normaliseConfig(cfg) {
 // theme can be driven in-memory without a config file.
 async function loadConfig(opts) {
   if (opts.override) {
-    return normaliseConfig(opts.override);
+    return normaliseConfig({ lang: opts.lang, ...opts.override });
   }
   const mod = await import(`${pathToFileURL(opts.config).href}?t=${Date.now()}`);
   const cfg = mod.default ?? {};
@@ -192,7 +207,7 @@ async function loadConfig(opts) {
   if (docPath) {
     content = await readFile(docPath, "utf8");
   }
-  return normaliseConfig({ ...cfg, content });
+  return normaliseConfig({ ...cfg, content, lang: opts.lang ?? cfg.lang });
 }
 
 async function renderInstance(cfg, index) {
@@ -217,6 +232,7 @@ async function renderInstance(cfg, index) {
     LABEL: escapeHtml(label),
     VARIATION_CSS: escapeStyle(variation.css ?? ""),
     VARIATION_JS: escapeScript(variation.js ?? ""),
+    ...(await translationAttrs(cfg.lang)),
   };
   // One pass over the template only, with a function replacement: a string
   // replacement would read `$&` / `$$` / `` $` `` / `$'` in the document as

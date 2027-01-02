@@ -30,6 +30,7 @@ On start it prints the bound URL, `http://127.0.0.1:4599/` by default (it binds 
 | `[doc]` (positional) | `preview.config.mjs` `doc`      | Render this markdown file instead of the config's. |
 | `--port <n>`     | `4599`                              | Listen port. On `EADDRINUSE`, increments up to 10× |
 | `--config <path>`| `scripts/preview/preview.config.mjs`| Alternate config module.                           |
+| `--lang <code>`  | `en`                                | Show the controls in that language, from `l10n/bundle.l10n.<code>.json` (`ja`). |
 | `--no-build`     | (build)                             | Skip the esbuild step and reuse existing `dist/webview`. |
 
 ## Visual smoke (`pnpm smoke:visual`)
@@ -63,6 +64,7 @@ every request, so CSS tweaks show immediately.
 export default {
   doc: "test/markdown/fixtures/nested-lists.md", // repo-root-relative; or `content: "..."`
   theme: "light",                                 // "light" | "dark" | "hc-light" | "hc-dark"
+  // lang: "ja",                                  // as --lang, which wins over it
   // eol: "crlf",                                 // "lf" | "crlf"; absent → read off the doc's bytes
   variations: [
     { label: "baseline", css: "" },

@@ -9,6 +9,7 @@
 // no CSP/inline-style concern). Same approach as fenced-code-copy-button-widget.ts.
 
 import type { EditorView } from "@codemirror/view";
+import { t } from "../../l10n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -79,9 +80,14 @@ export function renderCollapseBar(args: {
   button.appendChild(makeChevron(expanded ? CHEVRON_UP_PATH : CHEVRON_DOWN_PATH));
   const label = document.createElement("span");
   label.className = classes.label;
-  label.textContent = expanded
-    ? "Show less"
-    : `Show ${hiddenCount} more ${hiddenCount === 1 ? "line" : "lines"}`;
+  if (expanded) {
+    label.textContent = t("Show less");
+  } else {
+    label.textContent =
+      hiddenCount === 1
+        ? t("Show {0} more line", hiddenCount)
+        : t("Show {0} more lines", hiddenCount);
+  }
   button.appendChild(label);
 
   // mousedown: block CodeMirror's caret-on-mousedown so clicking never moves the selection

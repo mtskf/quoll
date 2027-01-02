@@ -36,6 +36,7 @@
 
 import { decodeMarkdownDestination } from "../../../markdown/url-decode.js";
 import { MAX_HREF_LENGTH } from "../../../shared/protocol.js";
+import { t } from "../../l10n.js";
 import { resolveAgainstBase } from "../image/resource-base.js";
 import type { Resolved, Span } from "../inline/inline-emphasis.js";
 import {
@@ -54,7 +55,7 @@ import {
 } from "./cell-source-map.js";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
-const LINK_TOOLTIP = `${IS_MAC ? "Cmd" : "Ctrl"}+click to open`;
+const LINK_TOOLTIP = IS_MAC ? t("Cmd+click to open") : t("Ctrl+click to open");
 const anchorDestinations = new WeakMap<HTMLAnchorElement, string>();
 
 export function anchorDestination(a: HTMLAnchorElement): string | null {

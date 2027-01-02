@@ -58,6 +58,8 @@
 
 import { type EditorView, WidgetType } from "@codemirror/view";
 
+import { t } from "../l10n.js";
+
 /** Which contained hook failed. Part of the log's latch key. */
 type WidgetHook = "render" | "patchDOM" | "sameAs" | "dispose" | "estimate";
 
@@ -447,8 +449,9 @@ function makePlaceholder(el: HTMLElement, widgetName: string): HTMLElement {
   // discarded-edit notice does) — which `cm/` must not import directly. Out of
   // scope for this change; dropping `inert` is not the alternative (it is what
   // keeps a half-built widget from taking input).
-  el.title =
-    "Quoll could not draw this element. Your Markdown source is unchanged — reload the editor window to try again.";
+  el.title = t(
+    "Quoll could not draw this element. Your Markdown source is unchanged — reload the editor window to try again."
+  );
   el.textContent = "⚠";
   return el;
 }

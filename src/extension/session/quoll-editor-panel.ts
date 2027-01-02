@@ -41,6 +41,7 @@ import type {
 import {
   ConfigurationTarget,
   Disposable,
+  env,
   l10n,
   languages,
   StatusBarAlignment,
@@ -1281,6 +1282,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       resourceBaseUri: buildResourceBaseUri(webview, document),
       place,
       name: workspace.asRelativePath(document.uri).slice(-MAX_NAME_LENGTH),
+      translation: l10n.bundle && { language: env.language, bundle: l10n.bundle },
       takeFocus,
       ...assetUris,
     });

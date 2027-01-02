@@ -33,6 +33,7 @@
 
 import type { EditorView } from "@codemirror/view";
 
+import { t } from "../../l10n.js";
 import { QuollWidget } from "../widget-base.js";
 import { toggleTaskCheckbox } from "./task-checkbox-command.js";
 
@@ -100,7 +101,7 @@ export class CheckboxWidget extends QuollWidget {
     span.setAttribute("aria-checked", this.checked ? "true" : "false");
     span.setAttribute(
       "aria-label",
-      this.label.length > 0 ? `Task: ${this.label}` : "Task list item"
+      this.label.length > 0 ? t("Task: {0}", this.label) : t("Task list item")
     );
     span.tabIndex = 0;
     span.dataset.checked = this.checked ? "true" : "false";
@@ -187,7 +188,7 @@ export class CheckboxWidget extends QuollWidget {
     toggleTarget.set(dom, this.from);
     dom.setAttribute(
       "aria-label",
-      this.label.length > 0 ? `Task: ${this.label}` : "Task list item"
+      this.label.length > 0 ? t("Task: {0}", this.label) : t("Task list item")
     );
     return true;
   }

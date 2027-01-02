@@ -80,6 +80,7 @@ import {
   keymap,
 } from "@codemirror/view";
 
+import { t } from "../../l10n.js";
 // The list-fold gutter offset must stay in lock-step with the `.quoll-list-hang`
 // content-line padding it compensates for, so it reuses the SAME eligibility
 // predicates as list-hang-indent.ts: `isRenderableListItem` (the O(1) form of
@@ -119,7 +120,7 @@ export const CHEVRON_DOWN_PATH = "m6 9 6 6 6-6";
 export function markerDOM(open: boolean): HTMLElement {
   const el = document.createElement("span");
   el.className = open ? "quoll-fold-marker" : "quoll-fold-marker quoll-fold-marker--folded";
-  el.title = open ? "Fold" : "Unfold";
+  el.title = open ? t("Fold") : t("Unfold");
 
   const svg = document.createElementNS(SVG_NS, "svg");
   for (const [k, v] of Object.entries({
@@ -156,8 +157,8 @@ export const ELLIPSIS_DOT_CX = [5, 12, 19] as const;
  *  the page background so they read as holes punched out of the fill; hover tints
  *  the square the shared fold-green).
  *  CM calls this as `placeholderDOM(view, onclick, prepared)`; we wire the supplied
- *  `onclick` for click-to-unfold and keep the default's `title` + `aria-label`
- *  (via `state.phrase`, mirroring widgetToDOM in @codemirror/language). We
+ *  `onclick` for click-to-unfold and keep a `title` + `aria-label`, as the default
+ *  does (widgetToDOM in @codemirror/language). We
  *  deliberately DON'T set the `cm-foldPlaceholder` class, so CM's default box theme
  *  never matches — our own `quoll-fold-placeholder` class carries the whole look
  *  (see quollFoldTheme). View-layer only: folds are display-only, byte-identical
@@ -170,12 +171,15 @@ export const ELLIPSIS_DOT_CX = [5, 12, 19] as const;
  *  with its own test, because no structural guard can notice if this wrapper
  *  is ever dropped. */
 // Exported for tests.
-export function foldPlaceholderDOM(view: EditorView, onclick: (event: Event) => void): HTMLElement {
+export function foldPlaceholderDOM(
+  _view: EditorView,
+  onclick: (event: Event) => void
+): HTMLElement {
   return containWidgetRender("foldPlaceholder", () => {
     const el = document.createElement("span");
     el.className = "quoll-fold-placeholder";
-    el.title = view.state.phrase("unfold");
-    el.setAttribute("aria-label", view.state.phrase("folded content"));
+    el.title = t("unfold");
+    el.setAttribute("aria-label", t("folded content"));
     el.onclick = onclick;
 
     const svg = document.createElementNS(SVG_NS, "svg");

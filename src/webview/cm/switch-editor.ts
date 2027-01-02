@@ -29,6 +29,7 @@
 import { type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, type PluginValue, ViewPlugin } from "@codemirror/view";
 
+import { t } from "../l10n.js";
 import { requireQuollEditorHost } from "./editor-host.js";
 
 /** Switch lock: on from the moment `switch-to-text` is posted, so a keystroke
@@ -115,8 +116,8 @@ class SwitchEditorButton implements PluginValue {
     this.buttonEl = document.createElement("button");
     this.buttonEl.type = "button";
     this.buttonEl.className = "quoll-switch-editor-toggle";
-    this.buttonEl.title = "Open in text editor (⌘⌥E / Ctrl+Alt+E)";
-    this.buttonEl.setAttribute("aria-label", "Open in text editor");
+    this.buttonEl.title = t("Open in text editor (⌘⌥E / Ctrl+Alt+E)");
+    this.buttonEl.setAttribute("aria-label", t("Open in text editor"));
     this.buttonEl.appendChild(createFileCodeIcon());
     // preventDefault on mousedown so clicking does not blur/move the selection
     // before we act (mirrors the outline toggle).

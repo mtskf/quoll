@@ -7,6 +7,7 @@
 // always a plain language identifier (no whitespace/braces), so the picker's
 // output is a known-safe token. The leading empty-value entry is the "clear the
 // language" (bare fence) choice.
+import { t } from "../../l10n.js";
 
 export type LanguageOption = {
   /** Canonical fence identifier written to the info string ("" clears it). */
@@ -16,7 +17,7 @@ export type LanguageOption = {
 };
 
 export const LANGUAGE_OPTIONS: readonly LanguageOption[] = [
-  { value: "", label: "Plain text" },
+  { value: "", label: t("Plain text") },
   { value: "js", label: "JavaScript" },
   { value: "ts", label: "TypeScript" },
   { value: "jsx", label: "JSX" },

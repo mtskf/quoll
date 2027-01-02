@@ -179,6 +179,20 @@ describe("preview server — the seed carries the current protocol and a wire eo
 // as replacement syntax (`$&`, `$$`, `$\``, `$'`), and a token spelled in the body
 // is substituted again by a later pass. Either one hands the webview a document
 // that differs from the file — or a script that no longer parses.
+describe("preview server — the language of the controls", () => {
+  it("is English, with no table, unless asked for", async () => {
+    const { body } = await fetchInstance({ content: "a\n" });
+    expect(body).toContain('<html lang="en">');
+    expect(body).not.toContain("data-l10n");
+  });
+
+  it('lang: "ja" serves the shipped table as the host does', async () => {
+    const { body } = await fetchInstance({ content: "a\n", lang: "ja" });
+    expect(body).toContain('<html lang="ja">');
+    expect(body).toMatch(/<div id="root" [^>]* data-l10n="[^"]*&quot;検索&quot;[^"]*"><\/div>/);
+  });
+});
+
 describe("preview server — the document body reaches DOC verbatim", () => {
   const TOKENS = [
     "{{DOC_JSON}}",

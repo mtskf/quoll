@@ -36,6 +36,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import { documentTextAttrs, t } from "../../l10n.js";
 import { requireQuollEditorHost } from "../editor-host.js";
 import { DEFAULT_EDITOR_PREFS, editorPrefsField } from "../editor-prefs.js";
 import { extractOutline, type OutlineHeading } from "./build-outline.js";
@@ -174,8 +175,8 @@ class OutlinePanel implements PluginValue {
     this.toggleEl = document.createElement("button");
     this.toggleEl.type = "button";
     this.toggleEl.className = "quoll-outline-toggle";
-    this.toggleEl.title = "Show document outline (Ctrl/Cmd+Alt+O)";
-    this.toggleEl.setAttribute("aria-label", "Show document outline");
+    this.toggleEl.title = t("Show document outline (Ctrl/Cmd+Alt+O)");
+    this.toggleEl.setAttribute("aria-label", t("Show document outline"));
     this.toggleEl.setAttribute("aria-pressed", "false");
     this.toggleEl.appendChild(createMenuIcon());
     // preventDefault on mousedown so clicking the button does not blur/move the
@@ -239,8 +240,8 @@ class OutlinePanel implements PluginValue {
     this.pinEl = document.createElement("button");
     this.pinEl.type = "button";
     this.pinEl.className = "quoll-outline-pin";
-    this.pinEl.title = "Pin outline sidebar";
-    this.pinEl.setAttribute("aria-label", "Pin outline sidebar");
+    this.pinEl.title = t("Pin outline sidebar");
+    this.pinEl.setAttribute("aria-label", t("Pin outline sidebar"));
     this.pinEl.setAttribute("aria-pressed", "false");
     this.pinEl.appendChild(createPinIcon());
     this.pinEl.addEventListener("mousedown", (e) => e.preventDefault());
@@ -256,7 +257,7 @@ class OutlinePanel implements PluginValue {
     const titleEl = document.createElement("span");
     titleEl.className = "quoll-outline-title";
     titleEl.id = "quoll-outline-title";
-    titleEl.textContent = "Outline";
+    titleEl.textContent = t("Outline");
     header.appendChild(titleEl);
     header.appendChild(this.pinEl);
 
@@ -283,13 +284,13 @@ class OutlinePanel implements PluginValue {
     const settingsEl = document.createElement("button");
     settingsEl.type = "button";
     settingsEl.className = "quoll-outline-settings";
-    settingsEl.title = "Editor settings";
-    settingsEl.setAttribute("aria-label", "Editor settings");
+    settingsEl.title = t("Editor settings");
+    settingsEl.setAttribute("aria-label", t("Editor settings"));
     settingsEl.setAttribute("aria-haspopup", "dialog");
     settingsEl.setAttribute("aria-expanded", "false");
     settingsEl.appendChild(createSettingsIcon());
     const settingsLabel = document.createElement("span");
-    settingsLabel.textContent = "Settings";
+    settingsLabel.textContent = t("Settings");
     settingsEl.appendChild(settingsLabel);
     settingsEl.addEventListener("mousedown", (e) => e.preventDefault());
     settingsEl.addEventListener("click", (e) => {
@@ -742,7 +743,7 @@ class OutlinePanel implements PluginValue {
       // Not a tree node — neutralise the implicit listitem role so the empty
       // message never masquerades as a treeitem inside role="tree".
       empty.setAttribute("role", "none");
-      empty.textContent = "No headings";
+      empty.textContent = t("No headings");
       this.listEl.appendChild(empty);
       return;
     }
@@ -801,7 +802,14 @@ class OutlinePanel implements PluginValue {
 
       const label = document.createElement("span");
       label.className = `quoll-outline-item level-${heading.level}`;
-      label.textContent = heading.text.length > 0 ? heading.text : "(untitled)";
+      if (heading.text.length > 0) {
+        label.textContent = heading.text;
+        for (const [name, value] of Object.entries(documentTextAttrs)) {
+          label.setAttribute(name, value);
+        }
+      } else {
+        label.textContent = t("(untitled)");
+      }
       label.dataset.from = String(heading.from);
       li.appendChild(label);
 
@@ -1051,8 +1059,8 @@ class OutlinePanel implements PluginValue {
       const heading =
         activeFrom === null ? undefined : this.headings.find((h) => h.from === activeFrom);
       const label =
-        heading === undefined ? null : heading.text.length > 0 ? heading.text : "(untitled)";
-      this.announcerEl.textContent = label === null ? "" : `${label} — current section`;
+        heading === undefined ? null : heading.text.length > 0 ? heading.text : t("(untitled)");
+      this.announcerEl.textContent = label === null ? "" : t("{0} — current section", label);
     }, ANNOUNCE_DEBOUNCE_MS);
   }
 

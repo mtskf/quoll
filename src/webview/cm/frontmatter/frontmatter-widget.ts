@@ -23,6 +23,7 @@
 
 import type { EditorView } from "@codemirror/view";
 
+import { t } from "../../l10n.js";
 import { QuollWidget } from "../widget-base.js";
 import { revealFrontmatterAt } from "./reveal-state.js";
 
@@ -112,7 +113,7 @@ export class FrontmatterBlockWidget extends QuollWidget {
     const root = document.createElement("div");
     root.className = "quoll-block quoll-frontmatter-block";
     root.setAttribute("role", "region");
-    root.setAttribute("aria-label", "Document metadata");
+    root.setAttribute("aria-label", t("Document metadata"));
     // Discoverability hint (a11y M3): the reveal-to-edit action has a pointer
     // affordance (mousedown below) but no on-element keyboard control — by design,
     // the caret model is the canonical keyboard route (arrow into the atomic block
@@ -130,7 +131,7 @@ export class FrontmatterBlockWidget extends QuollWidget {
     if (this.canWrite) {
       root.setAttribute(
         "aria-description",
-        "Move the caret into this block to reveal and edit the source."
+        t("Move the caret into this block to reveal and edit the source.")
       );
     }
 

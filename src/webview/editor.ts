@@ -83,6 +83,7 @@ import {
   updateConfigSinkFor,
 } from "./cm/outline/update-config-sink.js";
 import { createClipboardPaste } from "./cm/paste/index.js";
+import { quollPhrases } from "./cm/phrases.js";
 import { quollSecondarySelections } from "./cm/secondary-selections.js";
 import {
   computeReseedChange,
@@ -110,6 +111,7 @@ import {
 import { createViewStatePersistence } from "./cm/view-state/persist.js";
 import { quollVisibleEdgeRecovery } from "./cm/visible-edge-recovery.js";
 import { getHost } from "./host.js";
+import { documentTextAttrs } from "./l10n.js";
 import { safePostMessage } from "./safe-post-message.js";
 import { type Action, canPostEdit, type WebviewState } from "./state.js";
 
@@ -722,6 +724,8 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       doc: "",
       extensions: [
         EditorView.cspNonce.of(opts.nonce),
+        quollPhrases,
+        EditorView.contentAttributes.of(documentTextAttrs),
         // Multi-cursor reveal contract (Claude reviewer H1): CodeMirror
         // collapses multi-range selections to the main range unless this
         // facet is on, so every per-caret reveal in the decoration

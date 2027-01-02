@@ -21,6 +21,7 @@
 
 import type { EditorView } from "@codemirror/view";
 import type { AllowlistedUrl } from "../../../markdown/url-allowlist.js";
+import { t } from "../../l10n.js";
 import { QuollWidget } from "../widget-base.js";
 import { imageDimensionCache } from "./image-dimension-cache.js";
 
@@ -122,8 +123,11 @@ export class ImageBlockWidget extends QuollWidget {
       const ph = document.createElement("span");
       ph.className = "quoll-image-blocked";
       ph.setAttribute("role", "img");
-      ph.setAttribute("aria-label", this.alt ? `Blocked image: ${this.alt}` : "Blocked image");
-      ph.textContent = this.alt ? `\u{1F6AB} ${this.alt}` : "\u{1F6AB} Blocked image";
+      ph.setAttribute(
+        "aria-label",
+        this.alt ? t("Blocked image: {0}", this.alt) : t("Blocked image")
+      );
+      ph.textContent = this.alt ? `\u{1F6AB} ${this.alt}` : `\u{1F6AB} ${t("Blocked image")}`;
       root.appendChild(ph);
     }
 
