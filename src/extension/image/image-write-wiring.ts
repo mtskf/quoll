@@ -10,7 +10,7 @@
 // ORTHOGONAL to the document-text write lock: it writes a SEPARATE binary file,
 // not the TextDocument, so it never enters the host-session core and holds no
 // shared mutable state. canWrite() is the read-only guard (defense in depth: the
-// webview also drops paste on !canWrite). The vscode-free logic stays pinned by
+// webview also drops paste on !canWrite). The deps-injected logic stays pinned by
 // the image-write-service + image-ingest unit suites + the image-write-readonly
 // e2e, which this only re-wires.
 

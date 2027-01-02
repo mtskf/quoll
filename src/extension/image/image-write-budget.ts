@@ -17,6 +17,8 @@
 // be a notification-flood vector). Real paste flows — even bulk multi-image
 // paste — never approach it.
 
+import { l10n } from "vscode";
+
 /** Cumulative image bytes a single editor session may write to ./assets/.
  *  512 MiB ≈ 50 full-size (10 MB) images — orders of magnitude beyond any real
  *  paste session, yet a hard stop against an unbounded write loop. A session is
@@ -24,8 +26,9 @@
 export const SESSION_IMAGE_WRITE_BUDGET_BYTES = 512 * 1024 * 1024;
 
 /** User-facing warning shown ONCE when the session budget is first exceeded. */
-export const SESSION_IMAGE_WRITE_BUDGET_TOAST =
-  "Quoll: image paste limit reached for this document — reopen it to insert more images.";
+export const SESSION_IMAGE_WRITE_BUDGET_TOAST = l10n.t(
+  "Quoll: image paste limit reached for this document — reopen it to insert more images."
+);
 
 export interface SessionVolumeBudget {
   /** Charge `byteLength` against the session budget. Returns true (and records

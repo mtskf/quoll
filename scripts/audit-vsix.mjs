@@ -33,6 +33,7 @@ const ALLOWED_ROOT = new Set(["extension.vsixmanifest", "[Content_Types].xml"]);
 const ALLOWED_PAYLOAD = [
   /^package\.json$/i,
   /^package\.nls(\.ja)?\.json$/,
+  /^l10n\/bundle\.l10n\.ja\.json$/,
   /^icon\.png$/i,
   /^readme\.md$/i,
   /^license(\.txt)?$/i,
@@ -59,6 +60,7 @@ const REQUIRED_PAYLOAD = [
   "dist/package.json",
   "package.nls.json",
   "package.nls.ja.json",
+  "l10n/bundle.l10n.ja.json",
   "walkthroughs/getting-started/open-in-quoll.nls.ja.md",
   "walkthroughs/getting-started/caret-reveal.nls.ja.md",
   "walkthroughs/getting-started/toggle-editor.nls.ja.md",

@@ -5,14 +5,13 @@ import {
   createStatusBarController,
   type EndOfLineValue,
   estimateReadingMinutes,
-  formatCaretPosition,
-  formatDocumentStats,
   formatEol,
   formatLanguageLabel,
   resolveSeedCaret,
   type StatusBarSlot,
   type StatusBarSlots,
 } from "../../src/extension/status-bar.js";
+import { formatCaretPosition, formatDocumentStats } from "../../src/extension/status-bar-text.js";
 
 describe("formatCaretPosition", () => {
   it("renders a 0-based caret as VS Code's 1-based Ln/Col label", () => {
@@ -274,11 +273,15 @@ describe("createStatusBarController", () => {
   it("seeds all four slots at construction (no blank item before first update)", () => {
     const { slots, caret, eol, language, count } = makeSlots();
     const crlf: EndOfLineValue = 2;
-    createStatusBarController(slots, {
-      view: { caret: { line: 2, character: 3 }, eol: crlf, selectedChars: 0 },
-      languageLabel: "Markdown",
-      documentText: "one two three",
-    });
+    createStatusBarController(
+      slots,
+      { formatCaretPosition, formatDocumentStats },
+      {
+        view: { caret: { line: 2, character: 3 }, eol: crlf, selectedChars: 0 },
+        languageLabel: "Markdown",
+        documentText: "one two three",
+      }
+    );
     expect(caret.slot.text).toBe("Ln 3, Col 4");
     expect(eol.slot.text).toBe("CRLF");
     expect(language.slot.text).toBe("Markdown");
@@ -287,11 +290,15 @@ describe("createStatusBarController", () => {
 
   it("update() refreshes caret + EOL but leaves the static language label", () => {
     const { slots, caret, eol, language } = makeSlots();
-    const c = createStatusBarController(slots, {
-      view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
-      languageLabel: "Markdown",
-      documentText: "",
-    });
+    const c = createStatusBarController(
+      slots,
+      { formatCaretPosition, formatDocumentStats },
+      {
+        view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
+        languageLabel: "Markdown",
+        documentText: "",
+      }
+    );
     c.update({ caret: { line: 9, character: 0 }, eol: 1, selectedChars: 0 });
     expect(caret.slot.text).toBe("Ln 10, Col 1");
     expect(eol.slot.text).toBe("LF");
@@ -300,11 +307,15 @@ describe("createStatusBarController", () => {
 
   it("update() leaves the count slot untouched (only updateCount re-scans)", () => {
     const { slots, count } = makeSlots();
-    const c = createStatusBarController(slots, {
-      view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
-      languageLabel: "Markdown",
-      documentText: "one two three",
-    });
+    const c = createStatusBarController(
+      slots,
+      { formatCaretPosition, formatDocumentStats },
+      {
+        view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
+        languageLabel: "Markdown",
+        documentText: "one two three",
+      }
+    );
     expect(count.slot.text).toBe("3 words · 13 chars · 1 min read");
     c.update({ caret: { line: 9, character: 0 }, eol: 1, selectedChars: 0 });
     // A selection/caret refresh must NOT re-scan the document.
@@ -313,11 +324,15 @@ describe("createStatusBarController", () => {
 
   it("updateCount() re-renders the count slot from fresh text", () => {
     const { slots, count } = makeSlots();
-    const c = createStatusBarController(slots, {
-      view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
-      languageLabel: "Markdown",
-      documentText: "",
-    });
+    const c = createStatusBarController(
+      slots,
+      { formatCaretPosition, formatDocumentStats },
+      {
+        view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
+        languageLabel: "Markdown",
+        documentText: "",
+      }
+    );
     expect(count.slot.text).toBe("0 words · 0 chars · 0 min read");
     c.updateCount("hello world");
     expect(count.slot.text).toBe("2 words · 11 chars · 1 min read");
@@ -325,11 +340,15 @@ describe("createStatusBarController", () => {
 
   it("update() wires a non-empty selectedChars into the caret slot text", () => {
     const { slots, caret } = makeSlots();
-    const c = createStatusBarController(slots, {
-      view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
-      languageLabel: "Markdown",
-      documentText: "",
-    });
+    const c = createStatusBarController(
+      slots,
+      { formatCaretPosition, formatDocumentStats },
+      {
+        view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
+        languageLabel: "Markdown",
+        documentText: "",
+      }
+    );
     c.update({ caret: { line: 9, character: 0 }, eol: 1, selectedChars: 5 });
     expect(caret.slot.text).toBe("Ln 10, Col 1 (5 selected)");
     // Collapsing back to 0 drops the suffix.
@@ -339,11 +358,15 @@ describe("createStatusBarController", () => {
 
   it("show / hide / dispose fan out to every slot", () => {
     const { slots, caret, eol, language, count } = makeSlots();
-    const c = createStatusBarController(slots, {
-      view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
-      languageLabel: "Markdown",
-      documentText: "",
-    });
+    const c = createStatusBarController(
+      slots,
+      { formatCaretPosition, formatDocumentStats },
+      {
+        view: { caret: { line: 0, character: 0 }, eol: 1, selectedChars: 0 },
+        languageLabel: "Markdown",
+        documentText: "",
+      }
+    );
     c.show();
     c.hide();
     c.dispose();

@@ -10,12 +10,15 @@
 //     (that write would not change the effective value → the UI would snap back
 //     silently); an info toast explains why.
 
+import { l10n } from "vscode";
 import { EDITOR_PREF_DEFAULTS, type EditorPrefKey, isPrefValue } from "../../shared/protocol.js";
 
-const OVERRIDE_MESSAGE =
-  "Quoll: this setting is overridden by your workspace settings, so the global change was not applied.";
-const FAILURE_MESSAGE =
-  "Quoll: couldn't save that setting. See the extension host log for details.";
+const OVERRIDE_MESSAGE = l10n.t(
+  "Quoll: this setting is overridden by your workspace settings, so the global change was not applied."
+);
+const FAILURE_MESSAGE = l10n.t(
+  "Quoll: couldn't save that setting. See the extension host log for details."
+);
 
 export type HandleUpdateConfigDeps = {
   /** workspace.getConfiguration().update(key, value, Global) binding. `value`

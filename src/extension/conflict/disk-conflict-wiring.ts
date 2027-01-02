@@ -10,19 +10,14 @@
 // gate; the divergence/prompt/reload flow stays pinned by dirty-doc-conflict-
 // watcher's unit suite + the dirty-doc-disk-conflict e2e, which this only re-wires.
 
-import { commands, RelativePattern, Uri, workspace } from "vscode";
+import { commands, l10n, RelativePattern, Uri, workspace } from "vscode";
 
 import { notify } from "../surface/notify.js";
 import {
   createDirtyDocConflictWatcher,
   type DirtyDocConflictWatcher,
 } from "./dirty-doc-conflict-watcher.js";
-import {
-  DISK_CONFLICT_KEEP,
-  DISK_CONFLICT_MESSAGE,
-  DISK_CONFLICT_RELOAD,
-  decodeComparableUtf8,
-} from "./disk-conflict.js";
+import { decodeComparableUtf8 } from "./disk-conflict.js";
 
 /** Disk-conflict watching applies ONLY to file-scheme documents: a non-file doc
  *  (untitled / virtual / git: / vscode-userdata:) has no backing disk to diverge
@@ -126,6 +121,20 @@ export function buildActiveGatedRevert(deps: ActiveGatedRevertDeps): () => Promi
     }
   };
 }
+
+const DISK_CONFLICT_MESSAGE = l10n.t(
+  "This file changed on disk while you have unsaved changes in Quoll."
+);
+// Also what the pressed button is compared with (`reloadChoice`).
+const DISK_CONFLICT_RELOAD = l10n.t("Reload from disk");
+const DISK_CONFLICT_KEEP = l10n.t("Keep my edits");
+
+const reloadFailureText = (detail: string | null): string =>
+  detail === null
+    ? l10n.t(
+        "Quoll: could not reload the file from disk — use File: Revert File to reload it manually."
+      )
+    : l10n.t("Quoll: could not reload the file from disk: {0}", detail);
 
 export interface DiskConflictWiringDeps {
   /** The watched document's URI. Its `.scheme` gates the watcher; its parent
@@ -233,7 +242,7 @@ export function createDiskConflictWiring(deps: DiskConflictWiringDeps): DiskConf
       subscribeViewStateChange: deps.subscribePanelViewStateChange,
       revert: () => commands.executeCommand("workbench.action.files.revert") as Promise<void>,
     }),
-    showError: deps.showError,
+    reportReloadFailure: (detail) => deps.showError(reloadFailureText(detail)),
   });
 
   return {

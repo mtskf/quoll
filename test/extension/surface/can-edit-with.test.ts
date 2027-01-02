@@ -40,10 +40,7 @@ describe("canEditWith", () => {
       { uri: { scheme: "untitled", path: "Untitled-1" }, languageId: "markdown" },
       writable
     );
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toMatch(/untitled/);
-    }
+    expect(result).toEqual({ ok: false, reason: "notOnDisk" });
   });
 
   it.each(["git", "vscode-vfs", "output", "https", "vscode-userdata"])(
@@ -53,10 +50,7 @@ describe("canEditWith", () => {
         { uri: { scheme, path: "/foo.md" }, languageId: "markdown" },
         writable
       );
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.reason).toContain(scheme);
-      }
+      expect(result).toEqual({ ok: false, reason: "notOnDisk" });
     }
   );
 
@@ -65,10 +59,7 @@ describe("canEditWith", () => {
       { uri: { scheme: "file", path: "/Users/m/notes/foo.txt" }, languageId: "plaintext" },
       writable
     );
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toMatch(/Markdown/);
-    }
+    expect(result).toEqual({ ok: false, reason: "notMarkdown" });
   });
 
   it("rejects .mdx files even when languageId is markdown", () => {
@@ -76,18 +67,12 @@ describe("canEditWith", () => {
       { uri: { scheme: "file", path: "/Users/m/notes/foo.mdx" }, languageId: "markdown" },
       writable
     );
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toMatch(/MDX/);
-    }
+    expect(result).toEqual({ ok: false, reason: "mdx" });
   });
 
   it("rejects readonly file:// documents", () => {
     const result = canEditWith(mdFile, readonly);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toMatch(/read-only/);
-    }
+    expect(result).toEqual({ ok: false, reason: "readOnly" });
   });
 
   it("does not consult the writable check until scheme/extension pass", () => {

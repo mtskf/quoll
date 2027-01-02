@@ -38,6 +38,7 @@ import {
   resolveSeedCaret,
   type StatusBarSlots,
 } from "../status-bar.js";
+import { formatCaretPosition, formatDocumentStats } from "../status-bar-text.js";
 import { isRequestedSelection } from "../surface/quoll-return.js";
 import { type Caret, clampCaret } from "./caret-handoff.js";
 import {
@@ -150,17 +151,21 @@ export function createCaretHandoffWiring(deps: CaretHandoffWiringDeps): CaretHan
   // channel: no core event/state, no write-lock, no reducer touch; it reuses
   // lastKnownCaret / document.eol. selectedChars: 0 — the seed predates any
   // caret-report, so no selection.
-  const statusBar = createStatusBarController(statusBarSlots, {
-    view: {
-      caret: resolveSeedCaret({ switchCaret, lastKnownCaret }),
-      eol: document.eol,
-      selectedChars: 0,
-    },
-    languageLabel: formatLanguageLabel(document.languageId),
-    // Seed the word / character count from the current buffer so the slot is
-    // populated before the first edit-driven refreshCount().
-    documentText: document.getText(),
-  });
+  const statusBar = createStatusBarController(
+    statusBarSlots,
+    { formatCaretPosition, formatDocumentStats },
+    {
+      view: {
+        caret: resolveSeedCaret({ switchCaret, lastKnownCaret }),
+        eol: document.eol,
+        selectedChars: 0,
+      },
+      languageLabel: formatLanguageLabel(document.languageId),
+      // Seed the word / character count from the current buffer so the slot is
+      // populated before the first edit-driven refreshCount().
+      documentText: document.getText(),
+    }
+  );
   // onDidChangeViewState does not fire for the panel's INITIAL active state,
   // so show once here if it opens active; the edge handler owns it thereafter.
   if (webviewPanel.active) {

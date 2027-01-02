@@ -262,6 +262,26 @@ export type HostSessionInputEvent = Exclude<
   { readonly type: "settlementTransitionFailed" }
 >;
 
+/** What a session tells the user. This module and the executor only say which
+ *  notice; session-notice.ts holds the sentences. `detail` is an error text. */
+export type SessionNotice =
+  | { readonly kind: "saveRefused"; readonly fsPath: string }
+  | { readonly kind: "saveFailed"; readonly detail: string }
+  // `editsAtRisk`: recent edits may not have been saved, so the user should copy
+  // what is still on screen.
+  | { readonly kind: "saveInterrupted"; readonly fsPath: string; readonly editsAtRisk: boolean }
+  | { readonly kind: "resyncFailed" };
+
+/** Why an edit could not be saved and is opened as a draft instead. */
+export type DraftReason =
+  | { readonly kind: "saveRefused" }
+  | { readonly kind: "saveFailed"; readonly detail: string }
+  | { readonly kind: "textNotAsIntended" }
+  | { readonly kind: "textUnverified" }
+  | { readonly kind: "documentChanged" }
+  | { readonly kind: "notConfirmedWritable" }
+  | { readonly kind: "saveInterrupted" };
+
 export type HostSessionEffect =
   | {
       readonly type: "postDocument";
@@ -275,7 +295,7 @@ export type HostSessionEffect =
     }
   | { readonly type: "postTheme"; readonly themeKind: ThemeKind }
   | { readonly type: "applyEdit"; readonly content: string; readonly baseDocVersion: number }
-  | { readonly type: "showError"; readonly message: string }
+  | { readonly type: "showError"; readonly notice: SessionNotice }
   // Post-dispose rescue of a stash or of the final in-flight target after an
   // undrainable settlement, drain refusal, or transition failure. Delivery is
   // owned by surface/unsaved-draft-rescue.ts.
@@ -283,7 +303,7 @@ export type HostSessionEffect =
   | {
       readonly type: "rescueUnsavedDraft";
       readonly content: string;
-      readonly reason: string;
+      readonly reason: DraftReason;
     }
   | { readonly type: "logWarn"; readonly message: string; readonly detail: Record<string, unknown> }
   | { readonly type: "openExternal"; readonly href: string }
@@ -339,7 +359,7 @@ function contentMatches(a: string, b: string | null): boolean {
 const rescueStash = (
   stash: Pick<PendingEdit, "content"> | null,
   observed: string | null,
-  reason: string
+  reason: DraftReason
 ): HostSessionEffect[] =>
   stash !== null && (observed === null || !contentMatches(observed, stash.content))
     ? [{ type: "rescueUnsavedDraft", content: stash.content, reason }]
@@ -349,22 +369,22 @@ const undrainableReason = (
   event: Extract<HostSessionEvent, { readonly type: "applyEditSettled" }>,
   observed: string | null,
   inFlight: string | null
-): string => {
+): DraftReason => {
   switch (event.outcome.kind) {
     case "refused":
-      return "the preceding save was refused";
+      return { kind: "saveRefused" };
     case "constructThrew":
     case "applyThrew":
     case "rejected":
-      return `the preceding save failed (${event.outcome.message})`;
+      return { kind: "saveFailed", detail: event.outcome.message };
     case "ok":
       if (event.divergedAfterApply) {
-        return "the preceding write did not leave the intended text in the document";
+        return { kind: "textNotAsIntended" };
       }
       if (observed === null || inFlight === null) {
-        return "the preceding save completed but Quoll could not verify the document";
+        return { kind: "textUnverified" };
       }
-      return "the document changed before this later edit could be saved";
+      return { kind: "documentChanged" };
     default: {
       const _exhaustive: never = event.outcome;
       throw new Error(`Unhandled outcome: ${JSON.stringify(_exhaustive)}`);
@@ -372,12 +392,12 @@ const undrainableReason = (
   }
 };
 
-const drainRefusalReason = (verdict: ReturnType<typeof decideEdit>): string | null => {
+const drainRefusalReason = (verdict: ReturnType<typeof decideEdit>): DraftReason | null => {
   switch (verdict.kind) {
     case "readonly":
-      return "the file could not be confirmed writable";
+      return { kind: "notConfirmedWritable" };
     case "stale":
-      return "the document changed before this later edit could be saved";
+      return { kind: "documentChanged" };
     case "no-op":
     case "accept":
       return null;
@@ -445,7 +465,7 @@ const postDoc = (s: HostSessionState, docVersion: number): HostSessionEffect => 
 // withheld-ack condition, precisely because "could not resync" does not say
 // that. On the path that reaches HERE — alive, ack withheld — that clause is the
 // HEDGED one ("may not have been saved"), which deliberately reuses this pair's
-// own `RESYNC_FAILURE_MESSAGE` phrasing so the two toasts cannot disagree about
+// own `resyncFailed` phrasing so the two toasts cannot disagree about
 // certainty when both appear. Post-dispose this pair is never built: there is
 // no webview to resync. ARCHITECTURE.md's surface/unsaved-draft-rescue.ts
 // entry owns notification and stash disposition there.
@@ -498,7 +518,7 @@ function ackEffects(
     : withholdAckEffects(settled, heldBase, context);
 }
 
-// A settlement's user-visible FAILURE toasts, and the ONE owner of their text.
+// A settlement's user-visible FAILURE toasts, and the ONE owner of which one is due.
 // Split out because the disposed-no-stash arm wants exactly these (when it
 // rescues nothing) and nothing else. Asking `settlementEffects` for the full
 // set and filtering it down to `showError` made that arm depend on the filter
@@ -513,16 +533,11 @@ function failureToasts(
     case "ok":
       return [];
     case "refused":
-      return [
-        {
-          type: "showError",
-          message: `Quoll could not save ${context.fsPath}. Reload the file or try again.`,
-        },
-      ];
+      return [{ type: "showError", notice: { kind: "saveRefused", fsPath: context.fsPath } }];
     case "constructThrew":
     case "applyThrew":
     case "rejected":
-      return [{ type: "showError", message: `Failed to save: ${outcome.message}` }];
+      return [{ type: "showError", notice: { kind: "saveFailed", detail: outcome.message } }];
     default: {
       const _exhaustive: never = outcome;
       throw new Error(
@@ -1213,30 +1228,19 @@ export function createHostSessionCore(context: HostSessionContext, deps: HostSes
           ? rescueStash(
               stash ?? (state.inFlightContent === null ? null : { content: state.inFlightContent }),
               event.currentContent,
-              "an internal error interrupted the preceding save"
+              { kind: "saveInterrupted" }
             )
           : [];
-        let lossClause: string;
-        if (state.disposed || ackLabelObserved) {
-          lossClause = " Reopen the file to check its contents.";
-        } else {
-          // Without an ack Document, the webview's replay buffer can be dropped
-          // on the next version advance. If the version stays put, it can still
-          // replay. The outcome is unknown, so "may not have been saved" matches
-          // the phrase in `RESYNC_FAILURE_MESSAGE` (pinned in
-          // `host-session-core.test.ts`), so if both toasts appear they cannot
-          // contradict each other on certainty. The remedy is SELF-SUFFICIENT
-          // rather than sequenced: presentation order in the notification stack
-          // is not ours to choose, so this toast names both steps (copy, then
-          // reload) on its own. It has to stand alone anyway —
-          // `showResyncFailure` is latched per panel, so that toast is NOT
-          // guaranteed to appear beside this one.
-          lossClause =
-            " Recent edits may not have been saved — copy any text you can still see in the editor before reloading the window.";
-        }
+        // Without an ack Document, the webview's replay buffer can be dropped
+        // on the next version advance. If the version stays put, it can still
+        // replay. The outcome is unknown, so the edits are only AT RISK.
         const toast: HostSessionEffect = {
           type: "showError",
-          message: `Quoll hit an internal error while completing a save of ${state.context.fsPath}.${lossClause}`,
+          notice: {
+            kind: "saveInterrupted",
+            fsPath: state.context.fsPath,
+            editsAtRisk: !state.disposed && !ackLabelObserved,
+          },
         };
         // Triage LAST, keeping the user-visible signal and the un-park Document
         // out from behind the log — the same DEFENCE-IN-DEPTH ordering rule as

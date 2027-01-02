@@ -3,13 +3,16 @@
 // are reset, their defaults and the scope written are decided here. Same
 // override rules as handle-update-config.ts, applied to each preset in turn.
 
+import { l10n } from "vscode";
 import { EDITOR_PREF_DEFAULTS, type EditorPrefKey } from "../../shared/protocol.js";
 import type { HandleUpdateConfigDeps } from "./handle-update-config.js";
 
-const OVERRIDE_MESSAGE =
-  "Quoll: some settings are overridden by your workspace settings, so they were not reset.";
-const FAILURE_MESSAGE =
-  "Quoll: couldn't reset some settings. See the extension host log for details.";
+const OVERRIDE_MESSAGE = l10n.t(
+  "Quoll: some settings are overridden by your workspace settings, so they were not reset."
+);
+const FAILURE_MESSAGE = l10n.t(
+  "Quoll: couldn't reset some settings. See the extension host log for details."
+);
 
 const PREF_KEYS = Object.keys(EDITOR_PREF_DEFAULTS) as EditorPrefKey[];
 

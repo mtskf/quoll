@@ -22,10 +22,10 @@
 // markdown text tab is shown (the reverse context): in the text itself, or, via
 // the context key from markdown-text-tab.ts, with focus outside it.
 
-import { commands, TabInputCustom, type TextEditor, window, workspace } from "vscode";
+import { commands, l10n, TabInputCustom, type TextEditor, window, workspace } from "vscode";
 import { stashSwitchCaret, takeSwitchCaret } from "../handoff/editor-switch-caret.js";
 import { QuollEditorPanel } from "../session/quoll-editor-panel.js";
-import { canEditWith } from "./can-edit-with.js";
+import { canEditWith, type EditWithRefusal } from "./can-edit-with.js";
 import { isMarkdownTextInput } from "./markdown-text-tab.js";
 import { notify } from "./notify.js";
 import { openWith } from "./open-with.js";
@@ -52,9 +52,17 @@ export function decideSwitchTarget(ctx: {
   return "none";
 }
 
-function surfaceError(prefix: string, err: unknown): void {
-  console.error(`[quoll] ${prefix}`, err);
-  notify("error", `Quoll: ${prefix}: ${err instanceof Error ? err.message : String(err)}`);
+function refusalText(reason: EditWithRefusal, scheme: string): string {
+  switch (reason) {
+    case "notOnDisk":
+      return l10n.t('Quoll can only open files on disk (scheme "{0}" is not supported).', scheme);
+    case "mdx":
+      return l10n.t("Quoll does not support MDX (.mdx) files.");
+    case "notMarkdown":
+      return l10n.t("Quoll only opens Markdown files (.md / markdown language).");
+    case "readOnly":
+      return l10n.t("Quoll cannot open a read-only document.");
+  }
 }
 
 /** Ask the active Quoll panel to switch through its edit-sync and caret gate.
@@ -88,7 +96,7 @@ export async function reopenTextEditorAsQuoll(editor: TextEditor): Promise<void>
     workspace.fs.isWritableFileSystem(scheme)
   );
   if (!decision.ok) {
-    notify("warning", decision.reason);
+    notify("warning", refusalText(decision.reason, editor.document.uri.scheme));
     return;
   }
   const key = editor.document.uri.toString();
@@ -106,7 +114,14 @@ export async function reopenTextEditorAsQuoll(editor: TextEditor): Promise<void>
     noteSurface(key, "quoll");
     await finalizeSurfaceSwap(editor.document.uri, sourceTab);
   } catch (err) {
-    surfaceError("could not open the rich editor", err);
+    console.error("[quoll] could not open the rich editor", err);
+    notify(
+      "error",
+      l10n.t(
+        "Quoll: could not open the rich editor: {0}",
+        err instanceof Error ? err.message : String(err)
+      )
+    );
   } finally {
     // Clear on EVERY path. A fresh panel already took the stash inside
     // resolveCustomTextEditor (which openWith awaits); an existing Quoll tab is
@@ -156,7 +171,10 @@ export function registerToggleEditor(): { dispose(): void } {
         return;
       }
       case "none":
-        notify("info", "Quoll: open a Markdown file to toggle between the rich and text editors.");
+        notify(
+          "info",
+          l10n.t("Quoll: open a Markdown file to toggle between the rich and text editors.")
+        );
         return;
       default: {
         // Exhaustiveness guard — a new SwitchTarget without a case reds tsc,

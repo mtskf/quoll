@@ -53,8 +53,9 @@ export interface DirtyDocConflictWatcherDeps {
   readonly reloadChoice: string;
   /** Perform the user-confirmed true revert from disk. */
   readonly reloadFromDisk: () => Promise<void>;
-  /** Surface an error toast. */
-  readonly showError: (message: string) => void;
+  /** The reload the user asked for did not happen. `detail` is the error text, or
+   *  null when nothing failed but the document still holds its unsaved edits. */
+  readonly reportReloadFailure: (detail: string | null) => void;
   /** Debounce window in ms. Defaults to CONFLICT_DEBOUNCE_MS; the unit suite
    *  overrides it to keep fake-timer advances small. */
   readonly debounceMs?: number;
@@ -166,17 +167,11 @@ export function createDirtyDocConflictWatcher(
       // dirty. Surface it rather than leaving stale content with no feedback
       // for an explicit user action (Codex C90 / error-handler B).
       if (!deps.isDisposed() && deps.isDirty()) {
-        deps.showError(
-          "Quoll: could not reload the file from disk — use File: Revert File to reload it manually."
-        );
+        deps.reportReloadFailure(null);
       }
     } catch (err) {
       console.error("[quoll] dirty-doc conflict: reload failed", err);
-      deps.showError(
-        `Quoll: could not reload the file from disk: ${
-          err instanceof Error ? err.message : String(err)
-        }`
-      );
+      deps.reportReloadFailure(err instanceof Error ? err.message : String(err));
     } finally {
       conflictActionInFlight = false;
       // A pending debounce timer will run the check itself once the burst settles.

@@ -25,12 +25,9 @@ import {
   writeUntilObserved,
 } from "./harness";
 
-// Kept in sync with src/extension/conflict/disk-conflict.ts (the e2e cannot import src/
-// under its rootDir). The overrides ignore the offered labels and return these
-// constants, so the offered labels are never asserted: drift in RELOAD surfaces as
-// a timed-out reseed wait, and drift in KEEP is not caught at all.
-const RELOAD = "Reload from disk";
-const KEEP = "Keep my edits";
+// The overrides press a button by its place in the offer (reload, then keep), so this
+// file holds in any display language. The labels, and which of them reloads, are
+// pinned by test/extension/conflict/disk-conflict-wiring.test.ts.
 
 describe("dirty-doc-disk-conflict", function () {
   this.timeout(20000);
@@ -92,9 +89,9 @@ describe("dirty-doc-disk-conflict", function () {
     const prompted = new Promise<void>((resolve) => {
       promptFired = resolve;
     });
-    harness.diskConflictPromptOverride = (_msg, ..._actions) => {
+    harness.diskConflictPromptOverride = (_msg, reload) => {
       promptFired();
-      return Promise.resolve(RELOAD);
+      return Promise.resolve(reload);
     };
 
     const anchor = Date.now();
@@ -142,9 +139,9 @@ describe("dirty-doc-disk-conflict", function () {
     const prompted = new Promise<void>((resolve) => {
       promptFired = resolve;
     });
-    harness.diskConflictPromptOverride = (_msg, ..._actions) => {
+    harness.diskConflictPromptOverride = (_msg, _reload, keep) => {
       promptFired();
-      return Promise.resolve(KEEP);
+      return Promise.resolve(keep);
     };
 
     await writeUntilObserved(tempFile as string, "## Other\n\nbody\n", prompted);
@@ -183,10 +180,10 @@ describe("dirty-doc-disk-conflict", function () {
     const prompted = new Promise<void>((resolve) => {
       promptFired = resolve;
     });
-    harness.diskConflictPromptOverride = (_msg, ..._actions) => {
+    harness.diskConflictPromptOverride = (_msg, _reload, keep) => {
       prompts += 1;
       promptFired();
-      return Promise.resolve(KEEP);
+      return Promise.resolve(keep);
     };
 
     assert.ok(await doc.save(), "the save must succeed");

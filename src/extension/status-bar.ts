@@ -11,8 +11,8 @@
 // appended to the caret slot (`Ln X, Col Y (N selected)`, VS Code's native
 // format) from the `selectedChars` count on the `caret-report` wire.
 //
-// Pure of VS Code: the formatters take primitives and the controller drives an
-// injected `StatusBarSlot` interface, so the whole module unit-tests without a
+// Pure of VS Code: the controller drives an injected `StatusBarSlot`
+// interface with injected text, so the whole module unit-tests without a
 // live host (the real `vscode.StatusBarItem` satisfies `StatusBarSlot`
 // structurally). The panel is the single place that calls
 // `window.createStatusBarItem` and feeds the live document in.
@@ -26,16 +26,6 @@ import type { Caret } from "./handoff/caret-handoff.js";
 export type EndOfLineValue = 1 | 2;
 
 const EOL_CRLF: EndOfLineValue = 2;
-
-/** `Ln X, Col Y` — VS Code's built-in label. The caret is 0-based (VS Code
- *  `Position` convention); the status bar shows it 1-based. A non-empty
- *  primary selection appends ` (N selected)`, matching VS Code's native
- *  format; `selectedChars <= 0` (collapsed) renders position-only. */
-// Exported for tests.
-export function formatCaretPosition(caret: Caret, selectedChars = 0): string {
-  const position = `Ln ${caret.line + 1}, Col ${caret.character + 1}`;
-  return selectedChars > 0 ? `${position} (${selectedChars} selected)` : position;
-}
 
 /** `LF` / `CRLF` from a `vscode.EndOfLine` value (1 = LF, 2 = CRLF). The input
  *  is the `1 | 2` union only; the runtime `else` (→ LF) is defensive, not a
@@ -224,7 +214,6 @@ function stripNonProse(text: string): string {
  *  alphanumeric test keeps bare Markdown punctuation (`#`, `-`, `>`, `|`) from
  *  counting as words. Known limitation: scripts without inter-word spaces (e.g.
  *  CJK) count a run as one word — accepted for a v1 status-bar estimate. */
-// Exported for tests.
 export function countWords(text: string): number {
   let count = 0;
   for (const token of stripNonProse(text).split(/\s+/)) {
@@ -237,36 +226,14 @@ export function countWords(text: string): number {
 
 /** Raw character count — the document's total length (UTF-16 code units,
  *  matching VS Code's native readout). NOT frontmatter/code-filtered. */
-// Exported for tests.
 export function countCharacters(text: string): number {
   return text.length;
 }
 
 /** Whole-minute reading-time estimate: prose words ÷ READING_WPM, rounded up.
  *  0 words → 0 min (no special-casing); 1–200 words → 1 min. */
-// Exported for tests.
 export function estimateReadingMinutes(words: number): number {
   return Math.ceil(words / READING_WPM);
-}
-
-/** Group an integer with `,` thousands separators (locale-independent so the
- *  formatter stays test-stable — `toLocaleString` varies by host locale). */
-function groupThousands(n: number): string {
-  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-/** The count slot's label: `<words> words · <chars> chars · <min> min read`,
- *  numbers grouped with thousands separators, singular nouns for a count of 1
- *  (`min read` stays fixed). Pure function of the document text — the single
- *  place the counting rule is rendered. */
-// Exported for tests.
-export function formatDocumentStats(text: string): string {
-  const words = countWords(text);
-  const chars = countCharacters(text);
-  const minutes = estimateReadingMinutes(words);
-  const wordLabel = words === 1 ? "word" : "words";
-  const charLabel = chars === 1 ? "char" : "chars";
-  return `${groupThousands(words)} ${wordLabel} · ${groupThousands(chars)} ${charLabel} · ${minutes} min read`;
 }
 
 /** Minimal surface of a `vscode.StatusBarItem` the controller drives. Injected
@@ -300,6 +267,12 @@ export interface StatusBarView {
   selectedChars: number;
 }
 
+/** The sentences of the caret and count slots: status-bar-text.ts. */
+export interface StatusBarText {
+  formatCaretPosition(caret: Caret, selectedChars: number): string;
+  formatDocumentStats(documentText: string): string;
+}
+
 export interface StatusBarController {
   /** Refresh the caret + EOL text from the live document. */
   update(view: StatusBarView): void;
@@ -320,6 +293,7 @@ export interface StatusBarController {
  *  the first `update()` / `updateCount()` never reveals a blank item. */
 export function createStatusBarController(
   slots: StatusBarSlots,
+  text: StatusBarText,
   init: { view: StatusBarView; languageLabel: string; documentText: string }
 ): StatusBarController {
   slots.language.text = init.languageLabel;
@@ -327,11 +301,11 @@ export function createStatusBarController(
 
   const controller: StatusBarController = {
     update({ caret, eol, selectedChars }) {
-      slots.caret.text = formatCaretPosition(caret, selectedChars);
+      slots.caret.text = text.formatCaretPosition(caret, selectedChars);
       slots.eol.text = formatEol(eol);
     },
-    updateCount(text) {
-      slots.count.text = formatDocumentStats(text);
+    updateCount(documentText) {
+      slots.count.text = text.formatDocumentStats(documentText);
     },
     show() {
       for (const slot of all) {

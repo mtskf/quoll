@@ -8,6 +8,7 @@
 // we DO NOT close (both-open, never data loss).
 
 import {
+  l10n,
   type Tab,
   TabInputCustom,
   TabInputText,
@@ -195,7 +196,9 @@ export async function finalizeSurfaceSwap(
         );
         notify(
           "warning",
-          "Quoll: couldn't save the document, so both editors stay open. Save manually, then try again."
+          l10n.t(
+            "Quoll: couldn't save the document, so both editors stay open. Save manually, then try again."
+          )
         );
       }
       return false;

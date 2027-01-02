@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { RESYNC_FAILURE_MESSAGE } from "../../../src/extension/session/effect-executor.js";
 import {
   createDrainingDispatcher,
   createHostSessionCore,
@@ -12,6 +11,7 @@ import {
   type HostSessionState,
   isWriteLockHeld,
 } from "../../../src/extension/session/host-session-core.js";
+import { sessionNoticeText } from "../../../src/extension/session/session-notice.js";
 import { sameTextIgnoringEol } from "../../../src/shared/text-equality.js";
 import { EOL_PAIRS } from "../../shared/eol-pair-table.js";
 
@@ -249,7 +249,7 @@ describe("host-session-core: applyEditSettled drain", () => {
       {
         type: "rescueUnsavedDraft",
         content: "edit1plus",
-        reason: "the file could not be confirmed writable",
+        reason: { kind: "notConfirmedWritable" },
       },
     ]);
   });
@@ -271,10 +271,19 @@ describe("host-session-core: applyEditSettled drain", () => {
   );
 
   it.each([
-    [{ kind: "refused" }, "the preceding save was refused"],
-    [{ kind: "constructThrew", message: "construct!" }, "the preceding save failed (construct!)"],
-    [{ kind: "applyThrew", message: "apply!" }, "the preceding save failed (apply!)"],
-    [{ kind: "rejected", message: "reject!" }, "the preceding save failed (reject!)"],
+    [{ kind: "refused" }, { kind: "saveRefused" }],
+    [
+      { kind: "constructThrew", message: "construct!" },
+      { kind: "saveFailed", detail: "construct!" },
+    ],
+    [
+      { kind: "applyThrew", message: "apply!" },
+      { kind: "saveFailed", detail: "apply!" },
+    ],
+    [
+      { kind: "rejected", message: "reject!" },
+      { kind: "saveFailed", detail: "reject!" },
+    ],
   ] as const)(
     "post-dispose failed settlement rescues distinct stash once for every failure outcome %#",
     (outcome, reason) => {
@@ -304,7 +313,7 @@ describe("host-session-core: applyEditSettled drain", () => {
     expect(r.effects.find((e) => e.type === "rescueUnsavedDraft")).toEqual({
       type: "rescueUnsavedDraft",
       content: "later",
-      reason: "the preceding save failed (boom)",
+      reason: { kind: "saveFailed", detail: "boom" },
     });
   });
 
@@ -319,7 +328,7 @@ describe("host-session-core: applyEditSettled drain", () => {
       {
         type: "rescueUnsavedDraft",
         content: "later",
-        reason: "the preceding write did not leave the intended text in the document",
+        reason: { kind: "textNotAsIntended" },
       },
     ]);
     expect(r.effects.some((e) => e.type === "applyEdit")).toBe(false);
@@ -343,19 +352,10 @@ describe("host-session-core: applyEditSettled drain", () => {
   });
 
   it.each([
-    [
-      { currentContent: null },
-      "the preceding save completed but Quoll could not verify the document",
-    ],
-    [{ currentContent: "external" }, "the document changed before this later edit could be saved"],
-    [
-      { currentContent: "external", divergedAfterApply: true },
-      "the preceding write did not leave the intended text in the document",
-    ],
-    [
-      { currentContent: null, divergedAfterApply: true },
-      "the preceding write did not leave the intended text in the document",
-    ],
+    [{ currentContent: null }, { kind: "textUnverified" }],
+    [{ currentContent: "external" }, { kind: "documentChanged" }],
+    [{ currentContent: "external", divergedAfterApply: true }, { kind: "textNotAsIntended" }],
+    [{ currentContent: null, divergedAfterApply: true }, { kind: "textNotAsIntended" }],
   ] as const)(
     "post-dispose undrainable successful settlement rescues once without changing external winner %#",
     (over, reason) => {
@@ -382,7 +382,7 @@ describe("host-session-core: applyEditSettled drain", () => {
     expect(r.effects.find((e) => e.type === "rescueUnsavedDraft")).toEqual({
       type: "rescueUnsavedDraft",
       content: "later",
-      reason: "the preceding save completed but Quoll could not verify the document",
+      reason: { kind: "textUnverified" },
     });
   });
 
@@ -413,10 +413,19 @@ describe("host-session-core: applyEditSettled drain", () => {
   };
 
   const failures = [
-    [{ kind: "refused" }, "the preceding save was refused"],
-    [{ kind: "constructThrew", message: "construct!" }, "the preceding save failed (construct!)"],
-    [{ kind: "applyThrew", message: "apply!" }, "the preceding save failed (apply!)"],
-    [{ kind: "rejected", message: "reject!" }, "the preceding save failed (reject!)"],
+    [{ kind: "refused" }, { kind: "saveRefused" }],
+    [
+      { kind: "constructThrew", message: "construct!" },
+      { kind: "saveFailed", detail: "construct!" },
+    ],
+    [
+      { kind: "applyThrew", message: "apply!" },
+      { kind: "saveFailed", detail: "apply!" },
+    ],
+    [
+      { kind: "rejected", message: "reject!" },
+      { kind: "saveFailed", detail: "reject!" },
+    ],
   ] as const;
   it.each(["plain", "drain"] as const)(
     "post-dispose %s final write follows one rescue rule",
@@ -448,8 +457,8 @@ describe("host-session-core: applyEditSettled drain", () => {
       expect(core.transition(state, settled({ currentContent: "later" })).effects).toEqual([]);
       expect(core.transition(state, settled({ currentContent: "other" })).effects).toEqual([]);
       for (const [currentContent, divergedAfterApply, reason] of [
-        [null, false, "the preceding save completed but Quoll could not verify the document"],
-        ["other", true, "the preceding write did not leave the intended text in the document"],
+        [null, false, { kind: "textUnverified" }],
+        ["other", true, { kind: "textNotAsIntended" }],
       ] as const) {
         const result = core.transition(state, settled({ currentContent, divergedAfterApply }));
         expect(result.effects.filter((e) => e.type === "rescueUnsavedDraft")).toEqual([
@@ -473,7 +482,7 @@ describe("host-session-core: applyEditSettled drain", () => {
                 {
                   type: "rescueUnsavedDraft",
                   content: "later",
-                  reason: "an internal error interrupted the preceding save",
+                  reason: { kind: "saveInterrupted" },
                 },
               ]
             : []
@@ -501,7 +510,9 @@ describe("host-session-core: applyEditSettled drain", () => {
       disposed,
       settled({ outcome: { kind: "rejected", message: "boom" }, settledVersion: 1 })
     );
-    expect(r.effects).toEqual([{ type: "showError", message: "Failed to save: boom" }]);
+    expect(r.effects).toEqual([
+      { type: "showError", notice: { kind: "saveFailed", detail: "boom" } },
+    ]);
     expect(r.state).toEqual(disposed);
   });
 
@@ -623,7 +634,7 @@ describe("host-session-core: traces", () => {
     expect(batches[0]).toEqual([{ type: "applyEdit", content: "good", baseDocVersion: 1 }]);
     expectToastBeforeReseed(batches[1]);
     expect(batches[1]).toEqual([
-      { type: "showError", message: "Failed to save: lineAt blew up" },
+      { type: "showError", notice: { kind: "saveFailed", detail: "lineAt blew up" } },
       pDoc(1, 0, 1),
     ]);
     expect(state.pendingApplyBaseVersion).toBeNull();
@@ -1475,7 +1486,9 @@ describe("host-session-core: settlementTransitionFailed (write-lock recovery)", 
   // here instead of reading as an empty string — which is what keeps the
   // `not.toContain` assertions below from passing vacuously on an absent one.
   const messageOf = (effect: HostSessionEffect | undefined): string =>
-    (effect as { message: string }).message;
+    effect?.type === "showError"
+      ? sessionNoticeText(effect.notice)
+      : (effect as { message: string }).message;
 
   // The NO-LOSS verdict, asserted as ONE thing everywhere it is claimed, so the
   // rule cannot be half-applied at a new site: NEITHER loss clause may appear —
@@ -1562,7 +1575,7 @@ describe("host-session-core: settlementTransitionFailed (write-lock recovery)", 
   // The wording is pinned POSITIVELY (not merely as the absence of "dropped")
   // because a silent regression to the definite claim is the failure mode here,
   // and an absence-only assertion cannot see it. "may not have been saved" is
-  // also the exact phrase `RESYNC_FAILURE_MESSAGE` uses, so the two toasts agree
+  // also the exact phrase the `resyncFailed` notice uses, so the two toasts agree
   // on certainty when both appear.
   it("HEDGES the loss on the ALIVE path when the ack is WITHHELD (outcome-blind, so it must not claim the edit was dropped)", () => {
     const r = core.transition(locked({ pendingEdit: STASH }), recovery(null));
@@ -1613,17 +1626,11 @@ describe("host-session-core: settlementTransitionFailed (write-lock recovery)", 
     expect(r.effects.some((e) => e.type === "showResyncFailure")).toBe(true);
   });
 
-  // The hedge's justification is a CROSS-MODULE claim, stated in three comments
-  // (`host-session-core.ts`'s withhold pair and this arm, plus the test above):
-  // the wording reuses `RESYNC_FAILURE_MESSAGE`'s own certainty phrase so the two
-  // toasts — which this very state emits TOGETHER — cannot disagree. Until this
-  // test the phrase lived as a bare literal in two modules with nothing coupling
-  // them: rewording the executor's constant left every test green (measured), so
-  // the RATIONALE for the whole hedge branch could go stale in silence. Pinned
-  // against the real constant rather than by restating the literal a third time.
-  it("keeps the alive hedge on the SAME certainty phrase as RESYNC_FAILURE_MESSAGE (the two toasts can co-occur)", () => {
+  // The wording reuses the `resyncFailed` notice's own certainty phrase so the two
+  // toasts — which this very state emits TOGETHER — cannot disagree.
+  it("keeps the alive hedge on the SAME certainty phrase as the resyncFailed notice (the two toasts can co-occur)", () => {
     const SHARED_HEDGE = "may not have been saved";
-    expect(RESYNC_FAILURE_MESSAGE).toContain(SHARED_HEDGE);
+    expect(sessionNoticeText({ kind: "resyncFailed" })).toContain(SHARED_HEDGE);
     const r = core.transition(locked({ pendingEdit: STASH }), recovery(null));
     // The co-occurrence the claim is about: this one state builds both.
     expect(r.effects.some((e) => e.type === "showResyncFailure")).toBe(true);
@@ -1693,7 +1700,7 @@ describe("host-session-core: settlementTransitionFailed (write-lock recovery)", 
       {
         type: "rescueUnsavedDraft",
         content: STASH.content,
-        reason: "an internal error interrupted the preceding save",
+        reason: { kind: "saveInterrupted" },
       },
     ]);
     expect(r.effects.some((e) => e.type === "showError" || e.type === "postDocument")).toBe(false);
@@ -1720,7 +1727,7 @@ describe("host-session-core: settlementTransitionFailed (write-lock recovery)", 
               {
                 type: "rescueUnsavedDraft",
                 content: "edit1\nnext",
-                reason: "an internal error interrupted the preceding save",
+                reason: { kind: "saveInterrupted" },
               },
             ]
           : []

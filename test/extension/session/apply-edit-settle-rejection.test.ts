@@ -66,6 +66,7 @@ import {
   type HostSessionState,
   isWriteLockHeld,
 } from "../../../src/extension/session/host-session-core.js";
+import { sessionNoticeText } from "../../../src/extension/session/session-notice.js";
 import { type HostToWebview, PROTOCOL_VERSION } from "../../../src/shared/protocol.js";
 import { createEditSync } from "../../../src/webview/cm/edit-sync.js";
 
@@ -153,9 +154,9 @@ function harness(options: HarnessOptions = {}) {
     dispatch: dispatchEvent,
     send: async () => true,
     recordEvent: () => {},
-    showError: (message) => {
+    showError: (notice) => {
       errorAttempts += 1;
-      errors.push(message);
+      errors.push(sessionNoticeText(notice));
       if (options.showErrorThrows) {
         throw new Error("toast failed");
       }

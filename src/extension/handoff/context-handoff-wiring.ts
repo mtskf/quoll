@@ -12,7 +12,7 @@
 // write lock, and neither mutates the document. The factory only READS the
 // barrier's published lock state (via the injected editSettledBarrier) to defer
 // a handoff behind an in-flight applyEdit so it reads the APPLIED document. The
-// vscode-free logic stays pinned by the handle-context-handoff /
+// deps-injected logic stays pinned by the handle-context-handoff /
 // handle-codex-context-handoff / reveal-for-mention-cleanup unit suites + the
 // context-handoff-reveal-cleanup / handoff-edit-applied-barrier /
 // reveal-for-mention-platform e2e, which this only re-wires.

@@ -47,7 +47,7 @@
 // stats first because VS Code's text editor would offer "Create File" for a
 // missing target and custom editors fail in their own ways.
 
-import type { Uri } from "vscode";
+import { l10n, type Uri } from "vscode";
 import { isAllowedUrl } from "../../markdown/url-allowlist.js";
 import type { RealContainment } from "./real-containment.js";
 import { sanitizeForLog } from "./sanitize-for-log.js";
@@ -55,8 +55,9 @@ import { isWithinDir } from "./within-dir.js";
 
 /** User-facing toast when a resolved, in-scope target still fails to open
  *  (either editor command rejects/throws). Mirrors OPEN_EXTERNAL_FAILURE_MESSAGE. */
-const OPEN_LINK_FAILURE_MESSAGE =
-  "Quoll: couldn't open the linked file. See the extension host log for details.";
+const OPEN_LINK_FAILURE_MESSAGE = l10n.t(
+  "Quoll: couldn't open the linked file. See the extension host log for details."
+);
 
 /** User-facing toast when a well-formed relative link resolves OUTSIDE
  *  both the workspace and the document's own directory subtree.
@@ -69,11 +70,14 @@ const OPEN_LINK_FAILURE_MESSAGE =
  *  webview-supplied text; echoing it back into a toast would render attacker-
  *  chosen content in host chrome — the log line carries the sanitised preview
  *  instead). */
-const OPEN_LINK_OUT_OF_SCOPE_MESSAGE =
-  "Quoll: that link points outside this workspace and the document's folder — it wasn't opened.";
+const OPEN_LINK_OUT_OF_SCOPE_MESSAGE = l10n.t(
+  "Quoll: that link points outside this workspace and the document's folder — it wasn't opened."
+);
 
 /** Path-free toast shared by missing, inaccessible, and non-regular targets. */
-const OPEN_LINK_UNAVAILABLE_MESSAGE = "Quoll couldn't find an accessible file for this link.";
+const OPEN_LINK_UNAVAILABLE_MESSAGE = l10n.t(
+  "Quoll couldn't find an accessible file for this link."
+);
 
 export type HandleOpenLinkDeps = {
   /** THIS document's Uri — the host owns it; the webview never sends a path. */

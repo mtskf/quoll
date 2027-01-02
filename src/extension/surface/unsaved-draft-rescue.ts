@@ -1,6 +1,10 @@
 // Best-effort delivery after close. Recovery ownership and limits:
 // ARCHITECTURE.md's surface/unsaved-draft-rescue.ts entry.
 
+import { l10n } from "vscode";
+import type { DraftReason } from "../session/host-session-core.js";
+import { draftReasonText } from "../session/session-notice.js";
+
 export interface UnsavedDraftRescueDeps {
   readonly openUntitled: (content: string) => PromiseLike<unknown>;
   // biome-ignore lint/suspicious/noConfusingVoidType: VS Code notifier may return void or a Thenable.
@@ -11,12 +15,12 @@ export interface UnsavedDraftRescueDeps {
 
 export interface UnsavedDraft {
   readonly content: string;
-  readonly reason: string;
+  readonly reason: DraftReason;
 }
 
 /** Also said when text that a page kept got no tab (`openKeptText`). */
 export const draftNotOpenedMessage = (name: string): string =>
-  `Quoll could not reopen the unsaved draft for ${name}.`;
+  l10n.t("Quoll could not reopen the unsaved draft for {0}.", name);
 
 const report = (...args: unknown[]): void => {
   try {
@@ -46,7 +50,11 @@ export function rescueUnsavedDraft(
   };
   notify(
     deps.showWarning,
-    `Quoll could not save an edit to ${fsPath}. Opening the unsaved draft in an untitled document. Reason: ${draft.reason}`
+    l10n.t(
+      "Quoll could not save an edit to {0}. Opening the unsaved draft in an untitled document. Reason: {1}",
+      fsPath,
+      draftReasonText(draft.reason)
+    )
   );
   const failed = (cause: unknown): void => {
     // Metadata only: the draft is the user's document and the forwarded console

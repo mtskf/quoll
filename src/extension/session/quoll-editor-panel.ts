@@ -41,6 +41,7 @@ import type {
 import {
   ConfigurationTarget,
   Disposable,
+  l10n,
   languages,
   StatusBarAlignment,
   TabInputText,
@@ -136,6 +137,7 @@ import {
 } from "./host-session-core.js";
 import { createHostSessionStep } from "./host-session-step.js";
 import { createSaveFlush } from "./save-flush.js";
+import { sessionNoticeText } from "./session-notice.js";
 import { themeKindFromColorTheme } from "./theme-kind.js";
 import { createViewStateStore, type ViewStateStore } from "./view-state-store.js";
 
@@ -302,7 +304,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       openedPage?.failed();
       webviewPanel.onDidDispose(() => openedPage?.closed());
       console.error("[quoll] failed to build webview HTML", err);
-      showError("Quoll: failed to initialise the editor. See the extension host log for details.");
+      showError(
+        l10n.t("Quoll: failed to initialise the editor. See the extension host log for details.")
+      );
       return;
     }
 
@@ -506,7 +510,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // every panel, so an e2e that opens two panels can otherwise only count
       // posts, not tell which webview a command reached.
       recordEvent: (m) => this.harness?.recordEvent(m, document.uri.toString()),
-      showError,
+      showError: (notice) => showError(sessionNoticeText(notice)),
       rescueUnsavedDraft: rescueDraft,
       canWrite: canWriteNow,
       buildSeedDocument: (docVersion, externalEpoch, epochGeneration, settledEditId) => {
@@ -562,7 +566,9 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
             startupNoticeShown = true;
             notify(
               "warning",
-              "Quoll: the editor has not finished starting, so the switch to text is waiting. If this persists, reload the window."
+              l10n.t(
+                "Quoll: the editor has not finished starting, so the switch to text is waiting. If this persists, reload the window."
+              )
             );
           }, 5000);
         }
@@ -1089,15 +1095,18 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
             postAborted: () =>
               post(buildSwitchAbortedMessage(), () =>
                 showError(
-                  "Quoll: could not unlock the editor after switching. Please reload the window."
+                  l10n.t(
+                    "Quoll: could not unlock the editor after switching. Please reload the window."
+                  )
                 )
               ),
             onError: (err) => {
               notify(
                 "error",
-                `Quoll: could not open the text editor: ${
+                l10n.t(
+                  "Quoll: could not open the text editor: {0}",
                   err instanceof Error ? err.message : String(err)
-                }`
+                )
               );
             },
           });

@@ -35,6 +35,7 @@
 // shared module is rejected as scope creep (10 LOC ×2 is cheaper than
 // a third file in the C9b deletion footprint).
 
+import { l10n } from "vscode";
 import { isAllowedUrl } from "../../markdown/url-allowlist.js";
 import { openExternalUrl } from "./open-external-url.js";
 import { sanitizeForLog } from "./sanitize-for-log.js";
@@ -45,8 +46,9 @@ const OPENABLE_SCHEMES = new Set(["http", "https", "mailto"]);
  *  Covers a fulfilled `false`, an async rejection, or a synchronous throw.
  *  On the verbatim path, `vscode.open` resolves void, so only a rejection signals
  *  failure. Details go to the host log. */
-const OPEN_EXTERNAL_FAILURE_MESSAGE =
-  "Quoll: couldn't open the link. See the extension host log for details.";
+const OPEN_EXTERNAL_FAILURE_MESSAGE = l10n.t(
+  "Quoll: couldn't open the link. See the extension host log for details."
+);
 
 /** Returns the lowercase scheme of `url`, or null if `url` has no scheme. */
 function schemeOf(url: string): string | null {

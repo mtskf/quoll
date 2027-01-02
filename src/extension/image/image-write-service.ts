@@ -1,8 +1,10 @@
 // Thin host-side adapter for the image WRITE path. Keeps QuollEditorPanel a pure
 // router: it injects `vscode` capabilities (FS write, write-capability, toast,
-// result post) as `deps`, so this service unit-tests without the runtime AND a
-// future VS Code FS API change is swapped here, not in the Panel.
+// result post) as `deps`, so this service unit-tests without a live host AND a
+// future VS Code FS API change is swapped here, not in the Panel. `l10n` is the
+// only thing it takes from vscode itself.
 
+import { l10n } from "vscode";
 import { MAX_IMAGE_DATA_LENGTH } from "../../shared/protocol.js";
 import { decideImageWrite, type ImageRejectReason } from "./image-ingest.js";
 import type { SessionVolumeBudget } from "./image-write-budget.js";
@@ -10,13 +12,13 @@ import type { SessionVolumeBudget } from "./image-write-budget.js";
 function imageRejectToast(reason: ImageRejectReason): string {
   switch (reason) {
     case "readonly":
-      return "Quoll: cannot insert an image into a read-only document.";
+      return l10n.t("Quoll: cannot insert an image into a read-only document.");
     case "empty":
-      return "Quoll: the pasted image was empty.";
+      return l10n.t("Quoll: the pasted image was empty.");
     case "too-large":
-      return "Quoll: image exceeds the 10 MB limit and was not inserted.";
+      return l10n.t("Quoll: image exceeds the 10 MB limit and was not inserted.");
     case "unsupported-type":
-      return "Quoll: unsupported image type — only PNG, JPEG, GIF, and WebP can be pasted.";
+      return l10n.t("Quoll: unsupported image type — only PNG, JPEG, GIF, and WebP can be pasted.");
   }
 }
 
@@ -106,7 +108,7 @@ export async function handleImageWrite(
   } catch (err) {
     console.error("[quoll] image write failed", err);
     deps.showError(
-      "Quoll: failed to write the image file. See the extension host log for details."
+      l10n.t("Quoll: failed to write the image file. See the extension host log for details.")
     );
     deps.postResult(requestId, null);
     return;

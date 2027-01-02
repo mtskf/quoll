@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { rescueUnsavedDraft } from "../../../src/extension/surface/unsaved-draft-rescue.js";
 
-const draft = { content: "original\r\nbytes", reason: "bad link!" };
+const draft = {
+  content: "original\r\nbytes",
+  reason: { kind: "saveFailed", detail: "bad link!" },
+} as const;
 const path = "/ws/notes.md";
 const flush = async () => {
   await Promise.resolve();
@@ -41,7 +44,7 @@ describe("rescueUnsavedDraft", () => {
     expect(s.order).toEqual(["warning", "open"]);
     expect(s.open).toHaveBeenCalledWith(draft.content);
     expect(s.warning).toHaveBeenCalledWith(
-      `Quoll could not save an edit to ${path}. Opening the unsaved draft in an untitled document. Reason: bad link!`
+      `Quoll could not save an edit to ${path}. Opening the unsaved draft in an untitled document. Reason: the preceding save failed (bad link!)`
     );
     await flush();
     expect(s.error).not.toHaveBeenCalled();

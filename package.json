@@ -42,6 +42,7 @@
     "url": "https://github.com/mtskf/quoll"
   },
   "main": "./dist/extension.cjs",
+  "l10n": "./l10n",
   "packageManager": "pnpm@11.10.0",
   "activationEvents": [
     "onLanguage",

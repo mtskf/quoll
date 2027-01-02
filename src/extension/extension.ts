@@ -1,4 +1,4 @@
-import { commands, type ExtensionContext, ExtensionMode, env, window } from "vscode";
+import { commands, type ExtensionContext, ExtensionMode, env, l10n, window } from "vscode";
 import { registerFormatCommands } from "./commands/format-commands.js";
 import { registerPastePlainCommand } from "./commands/paste-plain-command.js";
 import { QuollEditorPanel } from "./session/quoll-editor-panel.js";
@@ -61,7 +61,7 @@ export async function activate(context: ExtensionContext) {
       if (!editor) {
         // Silent no-op left users wondering whether the keybinding /
         // palette invocation registered at all. Tell them what to do.
-        notify("info", "Open a Markdown file in the editor first to use Quoll.");
+        notify("info", l10n.t("Open a Markdown file in the editor first to use Quoll."));
         return;
       }
       // Drive the shared in-place swap (validate → open Quoll → close the source

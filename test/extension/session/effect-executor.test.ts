@@ -7,6 +7,8 @@ import {
 } from "../../../src/extension/session/effect-executor.js";
 import { type HostToWebview, PROTOCOL_VERSION } from "../../../src/shared/protocol.js";
 
+const NOTICE = { kind: "saveFailed", detail: "nope" } as const;
+
 const themeMsg: HostToWebview = { protocol: PROTOCOL_VERSION, type: "theme", themeKind: "dark" };
 
 // The seam's edit type. The executor never inspects an edit — it only
@@ -828,14 +830,14 @@ describe("effect-executor runEffects other cases", () => {
   it("showError: forwards to deps.showError", () => {
     const showError = vi.fn();
     const { runEffects } = createEffectExecutor(makeDeps({ showError }));
-    runEffects([{ type: "showError", message: "nope" }]);
-    expect(showError).toHaveBeenCalledWith("nope");
+    runEffects([{ type: "showError", notice: NOTICE }]);
+    expect(showError).toHaveBeenCalledWith(NOTICE);
   });
 
   // `rescueUnsavedDraft` is deliberately UNGUARDED by `isDisposed`: it exists for
   // post-dispose unsaved drafts after a refused or failed write, where the
   // webview is gone but the draft is not.
-  const rescueReason = "bad link";
+  const rescueReason = { kind: "saveFailed", detail: "bad link" } as const;
 
   it("rescueUnsavedDraft: runs the dep with { content, reason } even when disposed", () => {
     const rescue = vi.fn();
@@ -860,11 +862,11 @@ describe("effect-executor runEffects other cases", () => {
       expect(() =>
         runEffects([
           { type: "rescueUnsavedDraft", content: "draft", reason: rescueReason },
-          { type: "showError", message: "after" },
+          { type: "showError", notice: NOTICE },
         ])
       ).not.toThrow();
       expect(rescue).toHaveBeenCalledOnce();
-      expect(showError).toHaveBeenCalledWith("after");
+      expect(showError).toHaveBeenCalledWith(NOTICE);
       expect(errorSpy).toHaveBeenCalledWith(
         "[quoll] rescueUnsavedDraft threw while running settlement effects",
         expect.any(Error),
@@ -890,10 +892,10 @@ describe("effect-executor runEffects other cases", () => {
       expect(() =>
         runEffects([
           { type: "rescueUnsavedDraft", content: "draft", reason: rescueReason },
-          { type: "showError", message: "after" },
+          { type: "showError", notice: NOTICE },
         ])
       ).not.toThrow();
-      expect(showError).toHaveBeenCalledWith("after");
+      expect(showError).toHaveBeenCalledWith(NOTICE);
     } finally {
       errorSpy.mockRestore();
     }
@@ -924,7 +926,7 @@ describe("effect-executor runEffects other cases", () => {
       // The exact shape `settlementEffects` emits for a non-ok settlement.
       expect(() =>
         runEffects([
-          { type: "showError", message: "Failed to save: boom" },
+          { type: "showError", notice: { kind: "saveFailed", detail: "boom" } },
           {
             type: "postDocument",
             docVersion: 3,
@@ -944,7 +946,7 @@ describe("effect-executor runEffects other cases", () => {
       // leaving triage with "a toast threw" and no way to tell WHICH.
       expect(errorSpy).toHaveBeenCalledWith(
         expect.stringContaining("showError threw"),
-        "Failed to save: boom",
+        { kind: "saveFailed", detail: "boom" },
         expect.anything()
       );
       await Promise.resolve();
@@ -977,7 +979,7 @@ describe("effect-executor runEffects other cases", () => {
       // The exact shape `settlementEffects` emits for a non-ok settlement.
       expect(() =>
         runEffects([
-          { type: "showError", message: "Failed to save: boom" },
+          { type: "showError", notice: { kind: "saveFailed", detail: "boom" } },
           {
             type: "postDocument",
             docVersion: 3,

@@ -1,7 +1,7 @@
 // Text that a Quoll page kept because no host confirmed it: where it may be
 // handed over, and how the host takes it. Page side: src/webview/kept-text.ts.
 
-import type { Memento } from "vscode";
+import { l10n, type Memento } from "vscode";
 import type { KeptText } from "../../shared/protocol.js";
 import { getNonce } from "../get-nonce.js";
 import { draftNotOpenedMessage } from "./unsaved-draft-rescue.js";
@@ -46,7 +46,7 @@ export interface OpenKeptTextDeps {
 export async function openKeptText(kept: KeptText, deps: OpenKeptTextDeps): Promise<boolean> {
   const { name } = kept;
   if (kept.texts.length === 0) {
-    deps.showWarning(`Text typed in ${name} could not be kept.`);
+    deps.showWarning(l10n.t("Text typed in {0} could not be kept.", name));
     return true;
   }
   // All at once: VS Code may never answer for one text, and the others must not wait.
@@ -66,13 +66,30 @@ export async function openKeptText(kept: KeptText, deps: OpenKeptTextDeps): Prom
     deps.showError(draftNotOpenedMessage(name));
     return false;
   }
-  const where =
-    kept.texts.length === 1
-      ? "It is in an untitled tab, named after its first line."
-      : "They are in untitled tabs, named after their first lines.";
-  const missing = kept.complete ? "" : ` The last typing in ${name} may be missing.`;
-  deps.showWarning(
-    `Quoll could not confirm that text typed in ${name} reached the file, so it kept a copy. ${where}${missing}`
-  );
+  deps.showWarning(keptCopyText(name, kept.texts.length === 1, kept.complete));
   return true;
+}
+
+/** Whole sentences per case, because a translation cannot join parts. */
+function keptCopyText(name: string, single: boolean, complete: boolean): string {
+  if (single) {
+    return complete
+      ? l10n.t(
+          "Quoll could not confirm that text typed in {0} reached the file, so it kept a copy. It is in an untitled tab, named after its first line.",
+          name
+        )
+      : l10n.t(
+          "Quoll could not confirm that text typed in {0} reached the file, so it kept a copy. It is in an untitled tab, named after its first line. The last typing in {0} may be missing.",
+          name
+        );
+  }
+  return complete
+    ? l10n.t(
+        "Quoll could not confirm that text typed in {0} reached the file, so it kept a copy. They are in untitled tabs, named after their first lines.",
+        name
+      )
+    : l10n.t(
+        "Quoll could not confirm that text typed in {0} reached the file, so it kept a copy. They are in untitled tabs, named after their first lines. The last typing in {0} may be missing.",
+        name
+      );
 }

@@ -1,6 +1,6 @@
 // Host-side handler for a webview "context-handoff" request. Pure-function
 // design (deps injected) so it unit-tests without a live VS Code host —
-// mirrors handle-open-external.ts.
+// mirrors handle-open-external.ts. `l10n` is the only thing it takes from vscode.
 //
 // The host is the canonical document owner: it builds the reference from its
 // OWN document.uri (via workspace.asRelativePath, supplied as deps.relativePath)
@@ -75,6 +75,7 @@
 //   command (or an `extension.exports` API — activate() still returns undefined)
 //   is the trigger to revisit the raw-text-flash follow-up; neither exists yet.
 
+import { l10n } from "vscode";
 import { clampInt } from "../../shared/clamping.js";
 import { makeHandoffGuards } from "./handoff-guards.js";
 
@@ -155,7 +156,7 @@ export type HandleContextHandoffDeps = {
    *  sees the right document + range. Resolves to a cleanup that closes only
    *  the tab(s) the reveal opened (a no-op when an existing tab was reused);
    *  may reject (→ fallback tier). Implemented by QuollEditorPanel, which
-   *  owns `document` and `window` — this module stays vscode-import-free. */
+   *  owns `document` and `window` — this module touches neither. */
   revealForMention: (selection: HandoffRevealSelection) => Thenable<() => Thenable<void>>;
   /** Pre-command guard: true when window.activeTextEditor currently shows
    *  THIS document. Claude Code's insert command silently no-ops when
@@ -311,7 +312,7 @@ export async function handleContextHandoff(
     if (!saved) {
       await tryShow(
         deps.showWarn,
-        "Quoll: save this file to hand off accurate line references to Claude Code."
+        l10n.t("Quoll: save this file to hand off accurate line references to Claude Code.")
       );
       return;
     }
@@ -369,7 +370,7 @@ export async function handleContextHandoff(
     console.error("[quoll] context-handoff: clipboard write failed", err);
     await tryShow(
       deps.showError,
-      "Quoll: couldn't copy the Claude Code reference to the clipboard."
+      l10n.t("Quoll: couldn't copy the Claude Code reference to the clipboard.")
     );
     return;
   }
@@ -387,5 +388,5 @@ export async function handleContextHandoff(
 
   // Neutral wording — the chord is Cmd+Option+K (mac) / Ctrl+Alt+K (win+linux),
   // so the paste hint must not hard-code ⌘V.
-  await tryShow(deps.showInfo, `Copied ${reference} — paste it into Claude Code.`);
+  await tryShow(deps.showInfo, l10n.t("Copied {0} — paste it into Claude Code.", reference));
 }

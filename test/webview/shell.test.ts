@@ -8,6 +8,7 @@ import {
   type HostSessionEvent,
   type HostSessionState,
 } from "../../src/extension/session/host-session-core.js";
+import { sessionNoticeText } from "../../src/extension/session/session-notice.js";
 import * as fmtIndex from "../../src/markdown/format/index.js";
 import {
   buildAliveMessage,
@@ -1226,7 +1227,7 @@ describe("shell — own-lineage Documents never rewind un-acked bytes", () => {
         } else if (e.type === "applyEdit") {
           applying = { content: e.content, pre: doc.content };
         } else if (e.type === "showError") {
-          toasts.push(e.message);
+          toasts.push(sessionNoticeText(e.notice));
         }
       }
     };
