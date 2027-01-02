@@ -211,10 +211,12 @@ function stripNonProse(text: string): string {
 
 /** A run of text in a script written without spaces between words. The captured
  *  run is kept by `split`. Korean is absent because it puts spaces between words.
- *  `scx` (not `sc`) for kana, so the long vowel mark `ー`, which both kana share,
- *  does not cut a word such as `サーバー`. */
+ *  The listed marks belong to kana words (`サーバー`) but Unicode gives them no
+ *  single script: the long vowel mark and the combining voiced sound marks, and
+ *  the halfwidth forms of both. `scx` would cover them, but it also matches
+ *  punctuation such as `・`, which must not cut a URL or Korean text. */
 const SPACELESS_RUN =
-  /([\p{scx=Hiragana}\p{scx=Katakana}\p{sc=Han}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]+)/u;
+  /([\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\u30fc\uff70\u3099\u309a\uff9e\uff9f]+)/u;
 
 /** The locale is fixed so the count does not follow VS Code's display language.
  *  It does not limit which scripts are segmented: ICU picks its dictionary by

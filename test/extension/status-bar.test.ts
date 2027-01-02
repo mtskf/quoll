@@ -245,6 +245,9 @@ describe("countWords", () => {
     ["a katakana word with a long vowel mark", "サーバー", 1],
     ["Chinese", "我们今天去公园", 4],
     ["Thai", "ภาษาไทยไม่มีช่องว่าง", 5],
+    ["Lao", "ພາສາລາວ", 2],
+    ["Khmer", "ខ្ញុំស្រឡាញ់អ្នក", 3],
+    ["Burmese", "မြန်မာစာ", 2],
   ])("counts the words of a script without spaces: %s", (_name, text, words) => {
     expect(countWords(text)).toBe(words);
   });
@@ -259,6 +262,8 @@ describe("countWords", () => {
   it("keeps one word per token in scripts that use spaces", () => {
     expect(countWords("don't foo-bar https://example.com/a-b?c=d foo·bar")).toBe(4);
     expect(countWords("한국어 문장입니다")).toBe(2);
+    // Punctuation shared with Japanese does not cut them.
+    expect(countWords("https://example.com/a・b 한국어・한국어 Word、Excel")).toBe(3);
   });
 });
 
