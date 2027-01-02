@@ -86,6 +86,7 @@ Unsaved edits are saved first, so the agent reads what you see; if that save can
 - **Markdown lint & spellcheck** — lint findings show as inline underlines and in the **Problems** panel, and native spellcheck is on. A gutter dot and prose-style hints are opt-in. `Ctrl/Cmd+.` applies the suggested fix at the caret.
 - **Tune the reading surface** — font family, size, line height, and column width, from the outline panel's Settings popover or `settings.json`.
 - **Theme-aware** — follows your light/dark/high-contrast theme.
+- **English and Japanese** — Quoll's own text appears in Japanese when that is VS Code's display language, and in English otherwise.
 
 ## Keyboard shortcuts
 
