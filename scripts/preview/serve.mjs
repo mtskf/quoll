@@ -45,7 +45,8 @@ const PORT_RETRIES = 10;
 // visual-smoke / a11y-probe importers, and the printed URL names it verbatim.
 export const PREVIEW_HOST = "127.0.0.1";
 
-function parseArgs(argv) {
+// Exported for tests.
+export function parseArgs(argv) {
   const opts = {
     port: DEFAULT_PORT,
     config: resolve(__dirname, "preview.config.mjs"),

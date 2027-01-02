@@ -36,7 +36,7 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 
-import { t } from "../l10n.js";
+import { t, translated } from "../l10n.js";
 import { MatchCounter, type MatchResult } from "./find-match-counter.js";
 
 const WIDGET_CLASS = "quoll-find-widget";
@@ -103,16 +103,19 @@ function createButton(
   return button;
 }
 
-/** Why the regexp does not compile, or null. Same flags as @codemirror/search,
- *  whose `SearchQuery.valid` only says whether it does. */
+/** Why the regexp does not compile, or null. Same flags as @codemirror/search, whose
+ *  `SearchQuery.valid` only says whether it does. The browser gives its reason in
+ *  English only, so a translated page says just that the regexp is invalid. */
 function regexpError(query: SearchQuery): string | null {
   if (!query.regexp || !query.search || query.valid) {
     return null;
   }
-  try {
-    new RegExp(query.search, "gmu");
-  } catch (err) {
-    return err instanceof Error ? err.message : String(err);
+  if (!translated) {
+    try {
+      new RegExp(query.search, "gmu");
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
   }
   return t("Invalid regular expression");
 }

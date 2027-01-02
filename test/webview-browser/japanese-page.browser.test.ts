@@ -99,6 +99,11 @@ it.each([800, 400, 300])("shows the whole match count in a %ipx window", async (
   await search("no such text");
   await expect.poll(() => count.textContent).toBe("結果なし");
   expect(overflowing(widget, [count])).toEqual([]);
+  // The browser has its reason in English only.
+  f.get('[aria-label="正規表現を使用する"]').click();
+  await search("(");
+  expect(f.get(".quoll-find-error").textContent).toBe("正規表現が無効です");
+  expect(input.title).toBe("正規表現が無効です");
   // The longest counts that English has room for.
   for (const key of ["{0} of {1}", "{0} of {1}+"] as const) {
     count.textContent = ja[key].replace("{0}", "?").replace("{1}", "19999");

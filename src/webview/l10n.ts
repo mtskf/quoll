@@ -22,14 +22,17 @@ function parseTable(json: string | undefined): ReadonlyMap<string, string> | nul
 }
 
 // Exported for tests.
-export function createTranslate(json: string | undefined): Translate {
+export function createL10n(json: string | undefined): { t: Translate; translated: boolean } {
   const table = parseTable(json);
-  return (message, ...args) =>
-    // One pass with a function: an argument can be document text, and neither a `{0}`
-    // nor a `$&` in it may act as a pattern.
-    (table?.get(message) ?? message).replace(/\{(\d+)\}/g, (match, n) =>
-      String(args[Number(n)] ?? match)
-    );
+  return {
+    t: (message, ...args) =>
+      // One pass with a function: an argument can be document text, and neither a `{0}`
+      // nor a `$&` in it may act as a pattern.
+      (table?.get(message) ?? message).replace(/\{(\d+)\}/g, (match, n) =>
+        String(args[Number(n)] ?? match)
+      ),
+    translated: table !== null,
+  };
 }
 
 // Read at load, so that module constants can use `t` too: the script stands after
@@ -37,9 +40,10 @@ export function createTranslate(json: string | undefined): Translate {
 const json =
   typeof document === "undefined" ? undefined : document.getElementById("root")?.dataset.l10n;
 
-/** The text in VS Code's display language. The first argument must be a literal
- *  (test/build/l10n.test.ts reads it). */
-export const t = createTranslate(json);
+/** `t`: the text in VS Code's display language. The first argument must be a literal
+ *  (test/build/l10n.test.ts reads it).
+ *  `translated`: whether there is a table, for a text that the browser makes in English. */
+export const { t, translated } = createL10n(json);
 
 /** Attributes for an element that shows the document's own text. A translated page is
  *  marked with the language of the controls, and nobody knows that of the document. */
