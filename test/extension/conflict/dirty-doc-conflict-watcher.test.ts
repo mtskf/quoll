@@ -23,7 +23,7 @@ function makeWatcher(overrides: Partial<DirtyDocConflictWatcherDeps> = {}) {
     readBufferText: vi.fn(() => "buffer-content"),
     promptReload: vi.fn(async (): Promise<string | undefined> => RELOAD),
     reloadFromDisk: vi.fn(async () => undefined),
-    showError: vi.fn(),
+    reportReloadFailure: vi.fn(),
   };
   let dirty = true;
   let disposed = false;
@@ -48,7 +48,7 @@ function makeWatcher(overrides: Partial<DirtyDocConflictWatcherDeps> = {}) {
     promptReload: spies.promptReload,
     reloadChoice: RELOAD,
     reloadFromDisk: spies.reloadFromDisk,
-    showError: spies.showError,
+    reportReloadFailure: spies.reportReloadFailure,
     debounceMs: DEBOUNCE,
     ...overrides,
   };
@@ -131,7 +131,7 @@ describe("createDirtyDocConflictWatcher", () => {
     await fireDebounce();
     expect(w.spies.promptReload).not.toHaveBeenCalled();
     expect(w.spies.reloadFromDisk).not.toHaveBeenCalled();
-    expect(w.spies.showError).not.toHaveBeenCalled();
+    expect(w.spies.reportReloadFailure).not.toHaveBeenCalled();
   });
 
   it("does not prompt when disk and buffer do not diverge", async () => {
@@ -294,7 +294,7 @@ describe("createDirtyDocConflictWatcher", () => {
     w.emit();
     await fireDebounce();
     expect(w.spies.reloadFromDisk).toHaveBeenCalledTimes(1);
-    expect(w.spies.showError).not.toHaveBeenCalled();
+    expect(w.spies.reportReloadFailure).not.toHaveBeenCalled();
   });
 
   it("surfaces an error when the revert silently no-ops (still dirty afterwards)", async () => {
@@ -302,8 +302,8 @@ describe("createDirtyDocConflictWatcher", () => {
     w.emit();
     await fireDebounce();
     expect(w.spies.reloadFromDisk).toHaveBeenCalledTimes(1);
-    expect(w.spies.showError).toHaveBeenCalledTimes(1);
-    expect(w.spies.showError.mock.calls[0]?.[0]).toContain("Revert File");
+    expect(w.spies.reportReloadFailure).toHaveBeenCalledTimes(1);
+    expect(w.spies.reportReloadFailure.mock.calls[0]?.[0]).toBeNull();
   });
 
   it("does not reload when disposed while the prompt is open (pins the mid-prompt dispose guard)", async () => {
@@ -330,7 +330,7 @@ describe("createDirtyDocConflictWatcher", () => {
     w.emit();
     await fireDebounce();
     expect(w.spies.reloadFromDisk).toHaveBeenCalledTimes(1);
-    expect(w.spies.showError).not.toHaveBeenCalled();
+    expect(w.spies.reportReloadFailure).not.toHaveBeenCalled();
   });
 
   it("keeps edits (no reload, no error) when the user dismisses the prompt", async () => {
@@ -338,7 +338,7 @@ describe("createDirtyDocConflictWatcher", () => {
     w.emit();
     await fireDebounce();
     expect(w.spies.reloadFromDisk).not.toHaveBeenCalled();
-    expect(w.spies.showError).not.toHaveBeenCalled();
+    expect(w.spies.reportReloadFailure).not.toHaveBeenCalled();
   });
 
   it("warns and returns (no prompt, no toast) when the disk read fails; flag releases", async () => {
@@ -351,7 +351,7 @@ describe("createDirtyDocConflictWatcher", () => {
     await fireDebounce();
     expect(console.warn).toHaveBeenCalledTimes(1);
     expect(w.spies.promptReload).not.toHaveBeenCalled();
-    expect(w.spies.showError).not.toHaveBeenCalled();
+    expect(w.spies.reportReloadFailure).not.toHaveBeenCalled();
 
     // Flag released → a later signal runs a fresh action.
     w.emit();
@@ -369,8 +369,8 @@ describe("createDirtyDocConflictWatcher", () => {
     w.emit();
     await fireDebounce();
     expect(console.error).toHaveBeenCalledTimes(1);
-    expect(w.spies.showError).toHaveBeenCalledTimes(1);
-    expect(w.spies.showError.mock.calls[0]?.[0]).toContain("revert boom");
+    expect(w.spies.reportReloadFailure).toHaveBeenCalledTimes(1);
+    expect(w.spies.reportReloadFailure.mock.calls[0]?.[0]).toContain("revert boom");
   });
 
   it("does not prompt when disposed after the disk read", async () => {

@@ -1,17 +1,11 @@
-// Pure decision + shared copy for the dirty-doc on-disk-divergence conflict
-// prompt. Host-independent (no `vscode` import) so it is unit-testable and the
-// e2e / panel share ONE definition of the button labels.
+// Pure decision for the dirty-doc on-disk-divergence conflict prompt.
+// Host-independent (no `vscode` import) so it is unit-testable.
 //
 // Why a dedicated module: VS Code auto-reverts a CLEAN externally-changed
 // TextDocument but SKIPS reverting a DIRTY model to protect unsaved edits (see
 // LEARNING.md "2026-07-04: 外部ディスク編集…dirty ドキュメント"). The dirty
 // case therefore needs an explicit divergence check + user-confirmed reload;
 // this module owns the "should we even prompt" predicate.
-
-export const DISK_CONFLICT_MESSAGE =
-  "This file changed on disk while you have unsaved changes in Quoll.";
-export const DISK_CONFLICT_RELOAD = "Reload from disk";
-export const DISK_CONFLICT_KEEP = "Keep my edits";
 
 // Normalize away the two differences VS Code silently erases when it loads a
 // file, so neither raises a spurious content conflict:

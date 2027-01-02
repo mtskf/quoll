@@ -42,28 +42,8 @@ import type {
   ApplyEditOutcome,
   HostSessionEffect,
   HostSessionInputEvent,
+  SessionNotice,
 } from "./host-session-core.js";
-
-// One user-facing message for BOTH "the webview could not be resynced" families
-// (reseed build failure / withheld settlement ack) — same incident semantics,
-// same latch, so the wording must stay true for both: the view could not be
-// updated, and unsaved changes MAY not have been saved. It must also stay true
-// on both paths the RESEED trigger serves: the reducer emits `postDocument` for
-// the FIRST SEED too (host-session-core's `ready` arm), not only for settlement
-// acks, and the executor cannot tell them apart — so an unconditional "Recent
-// edits may not be saved" would tell a user their edits might be lost at first
-// load, before they had typed anything.
-//
-// EXPORTED for one reason: the reducer's recovery arm hedges its own loss clause
-// with this message's "may not have been saved" phrase ON PURPOSE, so the two
-// toasts cannot disagree about certainty when both appear. That is a CROSS-MODULE
-// wording contract, justified in three comments and — until it was exported —
-// pinned by nothing: rewording this literal left the whole suite green (measured).
-// `host-session-core.test.ts` now asserts the shared phrase against this constant
-// instead of restating it.
-// Exported for tests.
-export const RESYNC_FAILURE_MESSAGE =
-  "Quoll could not update the editor view. If you have unsaved changes they may not have been saved — reload the window (Developer: Reload Window).";
 
 /** The VS Code build+apply+verify seam for the write executor (Plan S6). The
  *  pipeline itself lives in `document-write/execute-write.ts`; this alias keeps
@@ -85,7 +65,7 @@ export interface EffectExecutorDeps<TEdit> {
   send: (message: HostToWebview) => Thenable<boolean>;
   /** harness?.recordEvent ?? noop — called only on an accepted (ok=true) send. */
   recordEvent: (message: HostToWebview) => void;
-  showError: (message: string) => void;
+  showError: (notice: SessionNotice) => void;
   /** Reopen an unsaved post-dispose draft the reducer could not write
    *  as an untitled document.
    *  Required: an absent dep would silently lose that draft. */
@@ -233,7 +213,7 @@ export function createEffectExecutor<TEdit>(deps: EffectExecutorDeps<TEdit>): Ef
     }
     resyncFailureReported = true;
     try {
-      deps.showError(RESYNC_FAILURE_MESSAGE);
+      deps.showError({ kind: "resyncFailed" });
     } catch (err) {
       // CONTAINED, for the same correlated-console reason as `case "showError"`'s
       // fallback and with the sharper claim that this function's own header makes:
@@ -438,8 +418,8 @@ export function createEffectExecutor<TEdit>(deps: EffectExecutorDeps<TEdit>): Ef
       // `String(...)` wraps the WHOLE expression, not just the non-Error arm: an
       // `Error` whose `message` getter returns an object with a throwing
       // `toString` would otherwise escape UNCONVERTED and blow up later in
-      // `settlementEffects`' `Failed to save: ${outcome.message}` template — from
-      // inside the rejection arm whose entire job is to release the lock.
+      // the save-failure sentence — inside the rejection arm whose entire job
+      // is to release the lock.
       return String(err instanceof Error ? err.message : err);
     } catch {
       return "unknown error";
@@ -798,18 +778,18 @@ export function createEffectExecutor<TEdit>(deps: EffectExecutorDeps<TEdit>): Ef
           // about the effect list, not the barrier. No latch: this is
           // per-effect containment, not notification suppression.
           try {
-            deps.showError(effect.message);
+            deps.showError(effect.notice);
           } catch (err) {
             // The fallback report goes through `reportContained`: a `console`
             // broken badly enough to take `window.showErrorMessage` with it is
             // the correlated case, and an escaping throw HERE would abandon the
-            // rest of the list — the ack `postDocument` included. The message
+            // rest of the list — the ack `postDocument` included. The notice
             // travels with it so triage keeps the incident's identity (which
             // toast was lost), which the bare catch used to discard.
             reportContained(() =>
               console.error(
                 "[quoll] showError threw while running settlement effects",
-                effect.message,
+                effect.notice,
                 err
               )
             );

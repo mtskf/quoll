@@ -19,8 +19,10 @@ export interface EditWithCandidate {
   readonly languageId: string;
 }
 
+export type EditWithRefusal = "notOnDisk" | "mdx" | "notMarkdown" | "readOnly";
+
 export type EditWithDecision =
-  { readonly ok: true } | { readonly ok: false; readonly reason: string };
+  { readonly ok: true } | { readonly ok: false; readonly reason: EditWithRefusal };
 
 export function canEditWith(
   document: EditWithCandidate,
@@ -28,27 +30,21 @@ export function canEditWith(
 ): EditWithDecision {
   const { uri, languageId } = document;
   if (uri.scheme !== SUPPORTED_FILE_SCHEME) {
-    return {
-      ok: false,
-      reason: `Quoll can only open files on disk (scheme "${uri.scheme}" is not supported).`,
-    };
+    return { ok: false, reason: "notOnDisk" };
   }
   const lowerPath = uri.path.toLowerCase();
   // The custom editor selector in package.json is `*.md`, so .mdx is
   // intentionally excluded — short-circuit before the markdown OR below to
   // also catch the edge case of an .mdx file whose languageId is "markdown".
   if (lowerPath.endsWith(".mdx")) {
-    return { ok: false, reason: "Quoll does not support MDX (.mdx) files." };
+    return { ok: false, reason: "mdx" };
   }
   const isMarkdown = languageId === "markdown" || lowerPath.endsWith(".md");
   if (!isMarkdown) {
-    return {
-      ok: false,
-      reason: "Quoll only opens Markdown files (.md / markdown language).",
-    };
+    return { ok: false, reason: "notMarkdown" };
   }
   if (isWritableFileSystem(uri.scheme) === false) {
-    return { ok: false, reason: "Quoll cannot open a read-only document." };
+    return { ok: false, reason: "readOnly" };
   }
   return { ok: true };
 }

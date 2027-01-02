@@ -113,11 +113,11 @@ describe("reverse swap gates", () => {
     return tab;
   }
 
-  function mdEditor(scheme = "file") {
-    const key = `${scheme}:///a.md`;
-    const uri = { toString: () => key, path: "/a.md", scheme };
+  function mdEditor(scheme = "file", path = "/a.md", languageId = "markdown") {
+    const key = `${scheme}://${path}`;
+    const uri = { toString: () => key, path, scheme };
     return {
-      document: { uri, languageId: "markdown" },
+      document: { uri, languageId },
       selection: { active: { line: 0, character: 0 } },
     } as never;
   }
@@ -202,14 +202,24 @@ describe("reverse swap gates", () => {
     });
 
     it.each([
-      ["a read-only file system", "file", false],
-      ["a non-file scheme", "untitled", true],
-    ])("warns and does not open Quoll for %s", async (_label, scheme, writable) => {
-      vi.spyOn(workspace.fs, "isWritableFileSystem").mockReturnValue(writable);
+      ["a read-only file system", mdEditor(), "Quoll cannot open a read-only document."],
+      [
+        "a non-file scheme",
+        mdEditor("untitled"),
+        'Quoll can only open files on disk (scheme "untitled" is not supported).',
+      ],
+      ["an MDX file", mdEditor("file", "/a.mdx"), "Quoll does not support MDX (.mdx) files."],
+      [
+        "another language",
+        mdEditor("file", "/a.txt", "plaintext"),
+        "Quoll only opens Markdown files (.md / markdown language).",
+      ],
+    ])("warns and does not open Quoll for %s", async (_label, editor, message) => {
+      vi.spyOn(workspace.fs, "isWritableFileSystem").mockReturnValue(false);
       const warn = vi.spyOn(window, "showWarningMessage");
       const execute = vi.spyOn(commands, "executeCommand");
-      await reopenTextEditorAsQuoll(mdEditor(scheme));
-      expect(warn).toHaveBeenCalledOnce();
+      await reopenTextEditorAsQuoll(editor);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(message);
       expect(openWithCalls(execute)).toHaveLength(0);
     });
   });

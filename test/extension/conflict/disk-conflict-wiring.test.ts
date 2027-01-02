@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { workspace } from "vscode";
+import { commands, workspace } from "vscode";
 
 import {
   buildActiveGatedRevert,
@@ -98,6 +98,57 @@ describe("createDiskConflictWiring", () => {
   it("control: a dirty save of THIS doc drops the baseline, so the same signal prompts", async () => {
     // Proves the harness can reach the prompt — the test above is not vacuous.
     expect(await promptsAfterSaveOf("file:///dir/doc.md")).toBe(true);
+  });
+});
+
+describe("a reload that the user asked for and that did not happen", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    [
+      "leaves the document dirty",
+      () => Promise.resolve(),
+      "Quoll: could not reload the file from disk — use File: Revert File to reload it manually.",
+    ],
+    [
+      "fails",
+      () => Promise.reject(new Error("revert boom")),
+      "Quoll: could not reload the file from disk: revert boom",
+    ],
+  ])("is reported when the revert %s", async (_label, revert, message) => {
+    vi.useFakeTimers();
+    let onFsChange: (uri: { toString(): string }) => void = () => undefined;
+    vi.spyOn(workspace, "createFileSystemWatcher").mockReturnValue({
+      onDidChange: (listener: typeof onFsChange) => {
+        onFsChange = listener;
+        return { dispose: () => undefined };
+      },
+      onDidCreate: () => ({ dispose: () => undefined }),
+      dispose: () => undefined,
+    } as never);
+    vi.spyOn(workspace.fs, "readFile").mockResolvedValue(new TextEncoder().encode("disk"));
+    vi.spyOn(commands, "executeCommand").mockImplementation(revert);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const showError = vi.fn();
+    const uri = { scheme: "file", path: "/dir/doc.md", toString: () => "file:///dir/doc.md" };
+    const wiring = createDiskConflictWiring({
+      documentUri: uri as never,
+      isDisposed: () => false,
+      isDirty: () => true,
+      readBufferText: () => "typed",
+      promptOverride: () => async (_message, reload) => reload,
+      isPanelActive: () => true,
+      revealPanel: () => {},
+      subscribePanelViewStateChange: () => () => {},
+      showError,
+    });
+    onFsChange(uri);
+    await vi.advanceTimersByTimeAsync(1000);
+    wiring.dispose();
+    expect(showError).toHaveBeenCalledExactlyOnceWith(message);
   });
 });
 

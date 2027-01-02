@@ -25,7 +25,7 @@
 import { commands, TabInputCustom, type TextEditor, window, workspace } from "vscode";
 import { stashSwitchCaret, takeSwitchCaret } from "../handoff/editor-switch-caret.js";
 import { QuollEditorPanel } from "../session/quoll-editor-panel.js";
-import { canEditWith } from "./can-edit-with.js";
+import { canEditWith, type EditWithRefusal } from "./can-edit-with.js";
 import { isMarkdownTextInput } from "./markdown-text-tab.js";
 import { notify } from "./notify.js";
 import { openWith } from "./open-with.js";
@@ -52,9 +52,17 @@ export function decideSwitchTarget(ctx: {
   return "none";
 }
 
-function surfaceError(prefix: string, err: unknown): void {
-  console.error(`[quoll] ${prefix}`, err);
-  notify("error", `Quoll: ${prefix}: ${err instanceof Error ? err.message : String(err)}`);
+function refusalText(reason: EditWithRefusal, scheme: string): string {
+  switch (reason) {
+    case "notOnDisk":
+      return `Quoll can only open files on disk (scheme "${scheme}" is not supported).`;
+    case "mdx":
+      return "Quoll does not support MDX (.mdx) files.";
+    case "notMarkdown":
+      return "Quoll only opens Markdown files (.md / markdown language).";
+    case "readOnly":
+      return "Quoll cannot open a read-only document.";
+  }
 }
 
 /** Ask the active Quoll panel to switch through its edit-sync and caret gate.
@@ -88,7 +96,7 @@ export async function reopenTextEditorAsQuoll(editor: TextEditor): Promise<void>
     workspace.fs.isWritableFileSystem(scheme)
   );
   if (!decision.ok) {
-    notify("warning", decision.reason);
+    notify("warning", refusalText(decision.reason, editor.document.uri.scheme));
     return;
   }
   const key = editor.document.uri.toString();
@@ -106,7 +114,11 @@ export async function reopenTextEditorAsQuoll(editor: TextEditor): Promise<void>
     noteSurface(key, "quoll");
     await finalizeSurfaceSwap(editor.document.uri, sourceTab);
   } catch (err) {
-    surfaceError("could not open the rich editor", err);
+    console.error("[quoll] could not open the rich editor", err);
+    notify(
+      "error",
+      `Quoll: could not open the rich editor: ${err instanceof Error ? err.message : String(err)}`
+    );
   } finally {
     // Clear on EVERY path. A fresh panel already took the stash inside
     // resolveCustomTextEditor (which openWith awaits); an existing Quoll tab is

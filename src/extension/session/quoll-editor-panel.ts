@@ -136,6 +136,7 @@ import {
 } from "./host-session-core.js";
 import { createHostSessionStep } from "./host-session-step.js";
 import { createSaveFlush } from "./save-flush.js";
+import { sessionNoticeText } from "./session-notice.js";
 import { themeKindFromColorTheme } from "./theme-kind.js";
 import { createViewStateStore, type ViewStateStore } from "./view-state-store.js";
 
@@ -506,7 +507,7 @@ export class QuollEditorPanel implements CustomTextEditorProvider {
       // every panel, so an e2e that opens two panels can otherwise only count
       // posts, not tell which webview a command reached.
       recordEvent: (m) => this.harness?.recordEvent(m, document.uri.toString()),
-      showError,
+      showError: (notice) => showError(sessionNoticeText(notice)),
       rescueUnsavedDraft: rescueDraft,
       canWrite: canWriteNow,
       buildSeedDocument: (docVersion, externalEpoch, epochGeneration, settledEditId) => {

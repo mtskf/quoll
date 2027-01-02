@@ -916,8 +916,7 @@ describe("createHostSessionStep", () => {
     //    label so that buffer can re-post those bytes
     expect(state.pendingEdit).toBeNull();
     const toast = effects.find((e) => e.type === "showError");
-    expect((toast as { message: string }).message).toContain("internal error");
-    expect((toast as { message: string }).message).not.toContain("dropped");
+    expect(toast).toMatchObject({ notice: { kind: "saveInterrupted", editsAtRisk: false } });
     expect(effects.some((e) => e.type === "postDocument" && e.docVersion === 6)).toBe(true);
     // 3. the deferred side channel was dropped (guard released) …
     expect(droppedGuard).toHaveBeenCalledTimes(1);
@@ -1009,7 +1008,7 @@ describe("createHostSessionStep", () => {
       {
         type: "rescueUnsavedDraft",
         content: "later",
-        reason: "an internal error interrupted the preceding save",
+        reason: { kind: "saveInterrupted" },
       },
     ]);
     expect(

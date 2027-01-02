@@ -17,12 +17,7 @@ import {
   createDirtyDocConflictWatcher,
   type DirtyDocConflictWatcher,
 } from "./dirty-doc-conflict-watcher.js";
-import {
-  DISK_CONFLICT_KEEP,
-  DISK_CONFLICT_MESSAGE,
-  DISK_CONFLICT_RELOAD,
-  decodeComparableUtf8,
-} from "./disk-conflict.js";
+import { decodeComparableUtf8 } from "./disk-conflict.js";
 
 /** Disk-conflict watching applies ONLY to file-scheme documents: a non-file doc
  *  (untitled / virtual / git: / vscode-userdata:) has no backing disk to diverge
@@ -126,6 +121,16 @@ export function buildActiveGatedRevert(deps: ActiveGatedRevertDeps): () => Promi
     }
   };
 }
+
+const DISK_CONFLICT_MESSAGE = "This file changed on disk while you have unsaved changes in Quoll.";
+// Also what the pressed button is compared with (`reloadChoice`).
+const DISK_CONFLICT_RELOAD = "Reload from disk";
+const DISK_CONFLICT_KEEP = "Keep my edits";
+
+const reloadFailureText = (detail: string | null): string =>
+  detail === null
+    ? "Quoll: could not reload the file from disk — use File: Revert File to reload it manually."
+    : `Quoll: could not reload the file from disk: ${detail}`;
 
 export interface DiskConflictWiringDeps {
   /** The watched document's URI. Its `.scheme` gates the watcher; its parent
@@ -233,7 +238,7 @@ export function createDiskConflictWiring(deps: DiskConflictWiringDeps): DiskConf
       subscribeViewStateChange: deps.subscribePanelViewStateChange,
       revert: () => commands.executeCommand("workbench.action.files.revert") as Promise<void>,
     }),
-    showError: deps.showError,
+    reportReloadFailure: (detail) => deps.showError(reloadFailureText(detail)),
   });
 
   return {
