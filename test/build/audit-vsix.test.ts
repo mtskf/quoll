@@ -2,6 +2,7 @@
 // Code shows a raw `%key%`, or falls back to the English walkthrough page. So the
 // audit has to name the missing file.
 import { readFileSync } from "node:fs";
+import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — plain .mjs with no bundled types; vitest transpiles it.
 import { checkVsixEntries } from "../../scripts/audit-vsix.mjs";
@@ -35,5 +36,12 @@ describe("audit-vsix and the translation files", () => {
   it.each(translations)("rejects an archive without %s", (file) => {
     const rest = entries.filter((entry) => entry !== `extension/${file}`);
     expect(checkVsixEntries(rest)).toEqual({ missing: [file], violations: [] });
+  });
+
+  // VS Code looks for the bundle only in the folder that package.json names. Without
+  // that property, or with another folder, the host stays English and says nothing.
+  it("requires the host bundle where package.json tells VS Code to look for it", () => {
+    const folder = pkg.l10n ?? "(package.json has no l10n)";
+    expect(checkVsixEntries([]).missing).toContain(posix.join(folder, "bundle.l10n.ja.json"));
   });
 });

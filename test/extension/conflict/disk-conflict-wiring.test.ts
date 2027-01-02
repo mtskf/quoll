@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, workspace } from "vscode";
 
@@ -101,6 +102,47 @@ describe("createDiskConflictWiring", () => {
   });
 });
 
+type Prompt = (message: string, ...actions: string[]) => Promise<string | undefined>;
+
+/** Another program changes the file of a dirty document, and the prompt is answered.
+ *  The modules are arguments because the Japanese test needs its own instances. */
+async function changeOnDisk(
+  { workspace: ws, commands: cmds }: Pick<typeof import("vscode"), "workspace" | "commands">,
+  createWiring: typeof createDiskConflictWiring,
+  { prompt, revert }: { prompt: Prompt; revert: () => Promise<unknown> }
+) {
+  vi.useFakeTimers();
+  let onFsChange: (uri: { toString(): string }) => void = () => undefined;
+  vi.spyOn(ws, "createFileSystemWatcher").mockReturnValue({
+    onDidChange: (listener: typeof onFsChange) => {
+      onFsChange = listener;
+      return { dispose: () => undefined };
+    },
+    onDidCreate: () => ({ dispose: () => undefined }),
+    dispose: () => undefined,
+  } as never);
+  vi.spyOn(ws.fs, "readFile").mockResolvedValue(new TextEncoder().encode("disk"));
+  const executeCommand = vi.spyOn(cmds, "executeCommand").mockImplementation(revert);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const showError = vi.fn();
+  const uri = { scheme: "file", path: "/dir/doc.md", toString: () => "file:///dir/doc.md" };
+  const wiring = createWiring({
+    documentUri: uri as never,
+    isDisposed: () => false,
+    isDirty: () => true,
+    readBufferText: () => "typed",
+    promptOverride: () => prompt,
+    isPanelActive: () => true,
+    revealPanel: () => {},
+    subscribePanelViewStateChange: () => () => {},
+    showError,
+  });
+  onFsChange(uri);
+  await vi.advanceTimersByTimeAsync(1000);
+  wiring.dispose();
+  return { executeCommand, showError };
+}
+
 describe("a reload that the user asked for and that did not happen", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -119,36 +161,45 @@ describe("a reload that the user asked for and that did not happen", () => {
       "Quoll: could not reload the file from disk: revert boom",
     ],
   ])("is reported when the revert %s", async (_label, revert, message) => {
-    vi.useFakeTimers();
-    let onFsChange: (uri: { toString(): string }) => void = () => undefined;
-    vi.spyOn(workspace, "createFileSystemWatcher").mockReturnValue({
-      onDidChange: (listener: typeof onFsChange) => {
-        onFsChange = listener;
-        return { dispose: () => undefined };
-      },
-      onDidCreate: () => ({ dispose: () => undefined }),
-      dispose: () => undefined,
-    } as never);
-    vi.spyOn(workspace.fs, "readFile").mockResolvedValue(new TextEncoder().encode("disk"));
-    vi.spyOn(commands, "executeCommand").mockImplementation(revert);
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const showError = vi.fn();
-    const uri = { scheme: "file", path: "/dir/doc.md", toString: () => "file:///dir/doc.md" };
-    const wiring = createDiskConflictWiring({
-      documentUri: uri as never,
-      isDisposed: () => false,
-      isDirty: () => true,
-      readBufferText: () => "typed",
-      promptOverride: () => async (_message, reload) => reload,
-      isPanelActive: () => true,
-      revealPanel: () => {},
-      subscribePanelViewStateChange: () => () => {},
-      showError,
+    const { showError } = await changeOnDisk({ workspace, commands }, createDiskConflictWiring, {
+      prompt: async (_message, reload) => reload,
+      revert,
     });
-    onFsChange(uri);
-    await vi.advanceTimersByTimeAsync(1000);
-    wiring.dispose();
     expect(showError).toHaveBeenCalledExactlyOnceWith(message);
+  });
+});
+
+// The button decides whether typed text is thrown away, so a label on the wrong
+// button is data loss. Uses the shipped bundle.
+describe("the buttons with a Japanese display language", () => {
+  const RELOAD = "ディスクから再読み込み";
+  const KEEP = "自分の編集を保持";
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  it.each([
+    [RELOAD, [["workbench.action.files.revert"]]],
+    [KEEP, []],
+  ])("%s runs %j", async (pressed, commandsRun) => {
+    // The labels are translated when the module loads, so the bundle goes in first.
+    vi.resetModules();
+    const { l10n } = await import("../vscode-stub.js");
+    l10n.bundle = JSON.parse(
+      readFileSync(new URL("../../../l10n/bundle.l10n.ja.json", import.meta.url), "utf8")
+    );
+    const wiring = await import("../../../src/extension/conflict/disk-conflict-wiring.js");
+    const prompt = vi.fn<Prompt>(async () => pressed);
+    const { executeCommand } = await changeOnDisk(
+      await import("vscode"),
+      wiring.createDiskConflictWiring,
+      { prompt, revert: () => Promise.resolve() }
+    );
+    expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.any(String), RELOAD, KEEP);
+    expect(executeCommand.mock.calls).toEqual(commandsRun);
   });
 });
 

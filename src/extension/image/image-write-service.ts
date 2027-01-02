@@ -1,7 +1,8 @@
 // Thin host-side adapter for the image WRITE path. Keeps QuollEditorPanel a pure
 // router: it injects `vscode` capabilities (FS write, write-capability, toast,
-// result post) as `deps`, so this service unit-tests without the runtime AND a
-// future VS Code FS API change is swapped here, not in the Panel.
+// result post) as `deps`, so this service unit-tests without a live host AND a
+// future VS Code FS API change is swapped here, not in the Panel. `l10n` is the
+// only thing it takes from vscode itself.
 
 import { l10n } from "vscode";
 import { MAX_IMAGE_DATA_LENGTH } from "../../shared/protocol.js";

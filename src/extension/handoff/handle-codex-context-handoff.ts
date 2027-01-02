@@ -1,6 +1,7 @@
 // Host-side handler for a webview "codex-context-handoff" request. Pure-function
 // design (deps injected) so it unit-tests without a live VS Code host — mirrors
-// handle-context-handoff.ts (the Claude path).
+// handle-context-handoff.ts (the Claude path). `l10n` is the only thing it takes
+// from vscode at runtime.
 //
 // Codex delivery differs fundamentally from Claude: it is a sidebar webview, not
 // a terminal, and its only stable public command that accepts a document argument
@@ -28,8 +29,8 @@ const { tryBool, tryShow } = makeHandoffGuards("codex-context-handoff");
 // Exported for tests.
 export const CODEX_ADD_FILE_COMMAND = "chatgpt.addFileToThread";
 
-/** U is the host's Uri type, kept generic so this module imports no vscode
- *  symbol (matches handle-context-handoff.ts's generic-Terminal posture). */
+/** U is the host's Uri type, kept generic so this module needs no vscode type
+ *  (matches handle-context-handoff.ts's generic-Terminal posture). */
 export type HandleCodexContextHandoffDeps<U> = {
   /** document.uri — the whole-file reference Codex adds. Host-owned; the webview
    *  never sends a path. */

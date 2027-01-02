@@ -1,6 +1,6 @@
 // Host-side handler for a webview "context-handoff" request. Pure-function
 // design (deps injected) so it unit-tests without a live VS Code host —
-// mirrors handle-open-external.ts.
+// mirrors handle-open-external.ts. `l10n` is the only thing it takes from vscode.
 //
 // The host is the canonical document owner: it builds the reference from its
 // OWN document.uri (via workspace.asRelativePath, supplied as deps.relativePath)
@@ -156,7 +156,7 @@ export type HandleContextHandoffDeps = {
    *  sees the right document + range. Resolves to a cleanup that closes only
    *  the tab(s) the reveal opened (a no-op when an existing tab was reused);
    *  may reject (→ fallback tier). Implemented by QuollEditorPanel, which
-   *  owns `document` and `window` — this module stays vscode-import-free. */
+   *  owns `document` and `window` — this module touches neither. */
   revealForMention: (selection: HandoffRevealSelection) => Thenable<() => Thenable<void>>;
   /** Pre-command guard: true when window.activeTextEditor currently shows
    *  THIS document. Claude Code's insert command silently no-ops when
