@@ -5,6 +5,7 @@
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import ja from "../../l10n/bundle.l10n.ja.json";
 import {
   bodyThemeAttrs,
   THEME_KINDS,
@@ -43,9 +44,11 @@ async function openPage({
   place = "local",
   theme = "light" as ThemeKind,
   manualClock = false,
+  japanese = false,
+  size = "width:600px;height:300px",
 } = {}) {
   const frame = document.createElement("iframe");
-  frame.style.cssText = "width:600px;height:300px;border:0";
+  frame.style.cssText = `${size};border:0`;
   const { className } = bodyThemeAttrs(theme);
   frame.srcdoc = `<!doctype html><html><head>
     <link rel="stylesheet" href="/__quoll-production/index.css">
@@ -58,6 +61,9 @@ async function openPage({
   document.body.append(frame);
   await loaded;
   const win = frame.contentWindow as Window & typeof globalThis;
+  if (japanese) {
+    (win.document.getElementById("root") as HTMLElement).dataset.l10n = JSON.stringify(ja);
+  }
   const messages: WebviewToHost[] = [];
   const send = (message: HostToWebview) => win.postMessage(message, "*");
   Object.defineProperty(win, "acquireVsCodeApi", {
@@ -267,6 +273,43 @@ describe("the banners", () => {
       expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(right);
     }
   );
+
+  it("fit a narrow window in Japanese, with the button through a copy", async () => {
+    const { win, tick } = await openPage({
+      place: "",
+      manualClock: true,
+      japanese: true,
+      size: "width:300px;height:600px",
+    });
+    tick(15);
+    const [pause, storage] = win.document.querySelectorAll<HTMLElement>(".quoll-banner");
+    expect(pause?.textContent).toContain("編集を一時停止しています");
+    expect(storage?.textContent).toContain("復旧用のコピーを残せません");
+    const button = pause?.querySelector("button") as HTMLButtonElement;
+    /** At least so many characters in a line, and nothing cut off or overlapping. */
+    const fits = (characters: number) => {
+      const range = win.document.createRange();
+      range.selectNode(pause?.firstChild as Text);
+      const text = range.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      const fontSize = Number.parseFloat(win.getComputedStyle(pause as Element).fontSize);
+      expect(text.width).toBeGreaterThanOrEqual(characters * fontSize);
+      expect(text.left).toBeGreaterThanOrEqual(0);
+      expect(text.right).toBeLessThanOrEqual(box.left);
+      expect(box.right).toBeLessThanOrEqual(300);
+      expect(text.bottom).toBeLessThanOrEqual(600);
+      expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+    };
+    expect(button.textContent).toBe("下書きをコピー");
+    fits(10);
+    // The longest label.
+    Object.defineProperty(win.navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("no")) },
+    });
+    button.click();
+    await expect.poll(() => button.textContent).toBe("コピーできませんでした");
+    fits(8);
+  });
 });
 
 describe("a page whose host is lost", () => {

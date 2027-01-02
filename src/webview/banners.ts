@@ -1,6 +1,7 @@
 // Render the banners from reducer state: lost host, no recovery copy, send failure.
 
 import { createCopyDraftButton } from "./copy-draft-button.js";
+import { t } from "./l10n.js";
 import type { WebviewState } from "./state.js";
 
 /** `currentText`: what Copy draft copies. */
@@ -49,7 +50,9 @@ function alertBanner(text: string): HTMLElement {
 
 function pauseBanner(currentText: (() => string) | null): HTMLElement {
   const div = alertBanner(
-    "Quoll lost its connection to VS Code, so editing is paused. Text you just typed may not be in the file, so copy your draft first. If extensions restarted, saving the file can then bring this editor back. If it stays paused, close and reopen the file."
+    t(
+      "Quoll lost its connection to VS Code, so editing is paused. Text you just typed may not be in the file, so copy your draft first. If extensions restarted, saving the file can then bring this editor back. If it stays paused, close and reopen the file."
+    )
   );
   if (currentText !== null) {
     // Else "Copied" would make a screen reader read the whole alert again.
@@ -61,12 +64,14 @@ function pauseBanner(currentText: (() => string) | null): HTMLElement {
 
 function storageBanner(): HTMLElement {
   return alertBanner(
-    "Quoll cannot keep a recovery copy here. If extensions restart, recent typing may be lost. Copy unsaved text before closing this window."
+    t(
+      "Quoll cannot keep a recovery copy here. If extensions restart, recent typing may be lost. Copy unsaved text before closing this window."
+    )
   );
 }
 
 function sendFailureBanner(message: string): HTMLElement {
-  const div = alertBanner(`Cannot send edit: ${message}`);
+  const div = alertBanner(t("Cannot send edit: {0}", message));
   div.classList.add("error");
   return div;
 }

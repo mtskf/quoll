@@ -1,5 +1,7 @@
 // The "Copy draft" button of the discard notice and of the pause banner.
 
+import { t } from "./l10n.js";
+
 export type CopyDraftButton = {
   element: HTMLButtonElement;
   /** The draft is another one now: the label no longer tells of the last copy. */
@@ -14,7 +16,7 @@ export function createCopyDraftButton(getDraft: () => string | null): CopyDraftB
   let attempt = 0;
   const reset = (): void => {
     attempt++;
-    element.textContent = "Copy draft";
+    element.textContent = t("Copy draft");
   };
   reset();
   element.addEventListener("click", () => {
@@ -28,12 +30,12 @@ export function createCopyDraftButton(getDraft: () => string | null): CopyDraftB
         return;
       }
       console.warn("[quoll] copy draft failed", err);
-      element.textContent = "Copy failed";
+      element.textContent = t("Copy failed");
     };
     try {
       navigator.clipboard.writeText(draft).then(() => {
         if (own === attempt) {
-          element.textContent = "Copied";
+          element.textContent = t("Copied");
         }
       }, failed);
     } catch (err) {

@@ -1,3 +1,4 @@
+import { t } from "../../../l10n.js";
 import { type Steps, UNITS_PER_STEP } from "../steps.js";
 import type { FrontmatterLintContext, FrontmatterLintRule, LintDiagnostic } from "../types.js";
 
@@ -70,7 +71,7 @@ export const frontmatterStructure: FrontmatterLintRule = function* (
           to: from + content.length,
           severity: "warning",
           code: "frontmatter-duplicate-key",
-          message: `Duplicate frontmatter key "${key}"; duplicates an earlier key.`,
+          message: t('Duplicate frontmatter key "{0}"; duplicates an earlier key.', key),
         });
       } else {
         seenKeys.add(key);
@@ -82,8 +83,9 @@ export const frontmatterStructure: FrontmatterLintRule = function* (
       to: from + content.length,
       severity: "warning",
       code: "frontmatter-malformed-line",
-      message:
-        "Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item.",
+      message: t(
+        "Malformed frontmatter line; expected `key: value`, a nested/indented value, or a `- ` list item."
+      ),
     });
   }
   return diagnostics;

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ja from "../../l10n/bundle.l10n.ja.json";
 
 // Synthesize an init failure: getHost throws synchronously. This is the
 // vanilla ErrorBoundary replacement contract — index.ts must catch and
@@ -46,5 +47,18 @@ describe("index — init-error surface (vanilla ErrorBoundary replacement)", () 
     );
     expect(quollLogs.length).toBe(1);
     consoleSpy.mockRestore();
+  });
+
+  it.each([
+    ["in Japanese", JSON.stringify(ja), "Quoll の Webview を起動できませんでした: "],
+    ["in English when the translations are broken", "{", "Quoll webview failed to start: "],
+  ])("shows it %s, with the error as it is", async (_name, table, start) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    (root as HTMLElement).dataset.l10n = table;
+    await import("../../src/webview/index.js");
+    expect(root?.querySelector(".quoll-banner.error")?.textContent).toBe(
+      `${start}synthetic getHost failure`
+    );
   });
 });

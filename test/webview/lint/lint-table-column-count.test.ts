@@ -28,6 +28,12 @@ describe("lint rule: table-column-count", () => {
     expect(d.message).toContain("2 columns");
   });
 
+  it("keeps one column singular", () => {
+    expect(tableDiags("| a |\n| - |\n| 1 | 2 |\n").map((d) => d.message)).toEqual([
+      "Table row has 2 cells but the table defines 1 column (per the delimiter row).",
+    ]);
+  });
+
   it("does not flag a well-formed table", () => {
     expect(tableDiags("| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n")).toHaveLength(0);
   });

@@ -1,3 +1,4 @@
+import { t } from "../../../l10n.js";
 import { iterateLines } from "../line-scan.js";
 import { type Steps, UNITS_PER_STEP, walkTree } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
@@ -84,7 +85,7 @@ export const noMultipleBlanks: LintRule = function* (ctx: LintContext): Steps<Li
           to: contentEnd,
           severity: "info",
           code: "no-multiple-blanks",
-          message: "Multiple consecutive blank lines; collapse to a single blank line.",
+          message: t("Multiple consecutive blank lines; collapse to a single blank line."),
           wholeLine: true,
           // Opt-in autofix: delete this excess blank line (content + terminator).
           // Applied ONLY by the explicit applyLintFixAtSelection command (Mod-.),

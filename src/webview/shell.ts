@@ -15,6 +15,7 @@ import { noteFocusAtEnd, takeFocusNote } from "./focus-note.js";
 import { getHost, subscribeToHost } from "./host.js";
 import { createHostPulse, type HostPulse } from "./host-pulse.js";
 import { createTextKeeper, type TextKeeper } from "./kept-text.js";
+import { t } from "./l10n.js";
 import { safePostMessage } from "./safe-post-message.js";
 import { type Action, initialState, reducer, type WebviewState } from "./state.js";
 
@@ -200,31 +201,40 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
   // no signal at all.
   //
   const NOTICE_TEXT = {
-    discard:
-      "Quoll discarded pending edits while syncing this document. Review your recent changes and reapply anything missing; Undo cannot restore discarded edits.",
-    hold: "This document became read-only before Quoll could save your latest edits. Quoll will retry if the document becomes writable again. Review your recent changes.",
-    unsaved:
-      "Quoll could not save an edit. Your text is still in this editor; Quoll will try again when you keep typing or leave the editor.",
-    storm:
-      "Quoll has repeatedly re-synced this document. Review your recent changes; some may not have been saved.",
+    discard: t(
+      "Quoll discarded pending edits while syncing this document. Review your recent changes and reapply anything missing; Undo cannot restore discarded edits."
+    ),
+    hold: t(
+      "This document became read-only before Quoll could save your latest edits. Quoll will retry if the document becomes writable again. Review your recent changes."
+    ),
+    unsaved: t(
+      "Quoll could not save an edit. Your text is still in this editor; Quoll will try again when you keep typing or leave the editor."
+    ),
+    storm: t(
+      "Quoll has repeatedly re-synced this document. Review your recent changes; some may not have been saved."
+    ),
     // Kebab-case: the kind becomes a CSS class (quoll-notice-<kind>).
-    "format-unchanged": "Format Document: no changes were needed.",
-    "format-readonly": "Format Document: this document is read-only, so nothing was changed.",
-    "format-too-large":
-      "Format Document: the formatted result would exceed Quoll's size limit, so nothing was changed.",
+    "format-unchanged": t("Format Document: no changes were needed."),
+    "format-readonly": t("Format Document: this document is read-only, so nothing was changed."),
+    "format-too-large": t(
+      "Format Document: the formatted result would exceed Quoll's size limit, so nothing was changed."
+    ),
     // Deliberately NOT "nothing was changed": this also covers a dispatch that
     // threw, which CodeMirror does not promise to roll back. The two refusals
     // above are decided before any mutation, so their claim is proven.
-    "format-failed": "Format Document failed. Review the document before continuing.",
-    "paste-failed":
-      "Paste could not be completed in full. Review the document before trying again.",
-    "switch-unsynced": "Quoll could not confirm your latest edits; stayed in Quoll. Try again.",
-    "handoff-unsynced":
-      "Quoll could not confirm that your latest edits were saved, so nothing was sent to the assistant. Try again — after your next edit if this repeats.",
+    "format-failed": t("Format Document failed. Review the document before continuing."),
+    "paste-failed": t(
+      "Paste could not be completed in full. Review the document before trying again."
+    ),
+    "switch-unsynced": t("Quoll could not confirm your latest edits; stayed in Quoll. Try again."),
+    "handoff-unsynced": t(
+      "Quoll could not confirm that your latest edits were saved, so nothing was sent to the assistant. Try again — after your next edit if this repeats."
+    ),
   } as const;
   // The discard notice once another draft took the place of the one it held.
-  const DRAFT_REPLACED_TEXT =
-    "Quoll discarded pending edits more than once while syncing this document. Copy draft copies only the latest draft; earlier drafts are no longer available. Review your recent changes and reapply anything missing; Undo cannot restore discarded edits.";
+  const DRAFT_REPLACED_TEXT = t(
+    "Quoll discarded pending edits more than once while syncing this document. Copy draft copies only the latest draft; earlier drafts are no longer available. Review your recent changes and reapply anything missing; Undo cannot restore discarded edits."
+  );
   type NoticeKind = keyof typeof NOTICE_TEXT;
   // Which claim wins the shared slot: higher is stronger. `Record<NoticeKind, …>`
   // is TOTAL, so adding a kind to NOTICE_TEXT without ranking it is a compile
@@ -287,7 +297,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): ShellHandle {
     const dismiss = document.createElement("button");
     dismiss.type = "button";
     dismiss.className = "quoll-resync-notice-dismiss";
-    dismiss.setAttribute("aria-label", "Dismiss");
+    dismiss.setAttribute("aria-label", t("Dismiss"));
     dismiss.textContent = "×";
     dismiss.addEventListener("click", () => {
       noticeHost.replaceChildren();

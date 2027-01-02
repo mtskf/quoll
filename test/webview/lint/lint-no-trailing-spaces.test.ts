@@ -20,6 +20,13 @@ describe("lint rule: no-trailing-spaces", () => {
     expect(trailingDiags("foo   \n")).toHaveLength(1);
   });
 
+  it("counts the spaces, one in the singular", () => {
+    expect(trailingDiags("foo \nbar   \n").map((d) => d.message)).toEqual([
+      "Trailing whitespace (1 space); remove it.",
+      "Trailing whitespace (3 spaces); remove it.",
+    ]);
+  });
+
   it("does NOT flag exactly two trailing spaces on a terminated line (hard break)", () => {
     expect(trailingDiags("foo  \nbar\n")).toHaveLength(0);
   });

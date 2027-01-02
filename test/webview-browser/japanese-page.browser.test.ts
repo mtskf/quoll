@@ -3,6 +3,7 @@
 // and the sidebar are at their narrowest.
 import { afterEach, expect, it } from "vitest";
 import ja from "../../l10n/bundle.l10n.ja.json";
+import { PROTOCOL_VERSION } from "../../src/shared/protocol.js";
 import { settled } from "./helpers/frames.js";
 import { productionPasteFixture } from "./helpers/production-paste-fixture.js";
 
@@ -13,8 +14,7 @@ afterEach(() => {
   fixture = null;
 });
 
-async function mount(width: number) {
-  const doc = `# 見出し\n\n${"fox ".repeat(1200)}\n`;
+async function mount(width: number, doc = `# 見出し\n\n${"fox ".repeat(1200)}\n`) {
   fixture = await productionPasteFixture(doc, "\n", true, "MacIntel", ja);
   fixture.frame.style.cssText += `;width:${width}px;height:600px`;
   const { win } = fixture;
@@ -134,4 +134,35 @@ it("has CodeMirror's go-to-line dialog in Japanese", async () => {
   f.view.contentDOM.dispatchEvent(event);
   expect(f.get(".cm-goto-line").textContent).toBe("移動先の行:  移動×");
   expect(english(f.get(".cm-goto-line"))).toEqual([]);
+});
+
+it("shows a notice in Japanese", async () => {
+  const f = await mount(600, "# one\n");
+  f.send({ protocol: PROTOCOL_VERSION, type: "format-document" });
+  const notice = f.get(".quoll-notice-host");
+  await expect
+    .poll(() => notice.textContent)
+    .toBe("ドキュメントのフォーマット: 変更は必要ありませんでした。×");
+  expect(english(notice)).toEqual([]);
+});
+
+it("shows a lint message in Japanese, in the tooltip and to the host", async () => {
+  const f = await mount(600, "# one\n\n### three\n");
+  const message =
+    "見出しのレベルは 1 つずつ増やしてください。h1 の次に h3 があります (h2 までを想定)。";
+  await expect
+    .poll(() => f.messages.flatMap((m) => (m.type === "lint-diagnostics" ? m.diagnostics : [])))
+    .toContainEqual(expect.objectContaining({ code: "heading-increment", message }));
+  const mark = f.get(".quoll-lint-mark-warning");
+  const box = mark.getBoundingClientRect();
+  mark.dispatchEvent(
+    new f.win.MouseEvent("mousemove", {
+      bubbles: true,
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+    })
+  );
+  await expect
+    .poll(() => f.win.document.querySelector(".quoll-lint-tooltip")?.textContent)
+    .toBe(`${message} (heading-increment)`);
 });

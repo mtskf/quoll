@@ -1,3 +1,4 @@
+import { t } from "../../../l10n.js";
 import { collectProseParagraphs } from "../prose-scan.js";
 import type { Steps } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
@@ -51,7 +52,7 @@ export const fillerWords: LintRule = function* (ctx: LintContext): Steps<LintDia
         to: para.from + m.index + m[0].length,
         severity: "info",
         code: "filler-words",
-        message: `Filler word "${m[0]}"; consider removing it.`,
+        message: t('Filler word "{0}"; consider removing it.', m[0]),
       });
       m = re.exec(para.text);
     }

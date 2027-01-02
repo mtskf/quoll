@@ -4,6 +4,7 @@ import {
   type Range,
   type UntouchedRanges,
 } from "../../../../markdown/format/segment.js";
+import { t } from "../../../l10n.js";
 import { iterateLines } from "../line-scan.js";
 import { type Steps, UNITS_PER_STEP, walkTree } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
@@ -90,8 +91,10 @@ export const noTrailingSpaces: LintRule = function* (ctx: LintContext): Steps<Li
       severity: "warning",
       code: "no-trailing-spaces",
       message: ws.includes("\t")
-        ? "Trailing whitespace includes a tab; remove it."
-        : `Trailing whitespace (${ws.length} space${ws.length === 1 ? "" : "s"}); remove it.`,
+        ? t("Trailing whitespace includes a tab; remove it.")
+        : ws.length === 1
+          ? t("Trailing whitespace ({0} space); remove it.", 1)
+          : t("Trailing whitespace ({0} spaces); remove it.", ws.length),
       // Opt-in autofix: deleting the trailing-whitespace run trims the line.
       // Applied ONLY by the explicit applyLintFixAtSelection command (Mod-.),
       // which re-lints fresh before applying — never automatically. Same range
