@@ -2,6 +2,17 @@
 
 All notable changes to Quoll are documented here.
 
+## 0.2.3 — 2027-01-05
+
+### Added
+
+- Quoll is now in Japanese when VS Code's display language is Japanese. This covers the commands, the setting descriptions, the Getting Started walkthrough, notifications, the status bar, the controls and messages inside the editor, and the lint findings. Lint rule names and error details that come from VS Code or the system stay in English.
+
+### Fixed
+
+- The word count and reading time in the status bar are no longer far too low for text written without spaces between words, such as Japanese, Chinese or Thai. Before, a whole run of such text counted as one word.
+- The first step of the Getting Started walkthrough now calls the editor **Markdown (Quoll)**, the name you see under **Open With**.
+
 ## 0.2.2 — 2027-01-02
 
 ### Fixed
