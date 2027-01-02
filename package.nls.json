@@ -31,7 +31,7 @@
   "walkthrough.gettingStarted.title": "Get Started with Quoll",
   "walkthrough.gettingStarted.description": "A Notion- and Obsidian-style Markdown editor, right inside VS Code.",
   "walkthrough.gettingStarted.openInQuoll.title": "Open a Markdown file in Quoll",
-  "walkthrough.gettingStarted.openInQuoll.description": "Quoll turns any `.md` file into a rich, Notion- and Obsidian-style editor — while keeping raw Markdown as the single source of truth underneath.",
+  "walkthrough.gettingStarted.openInQuoll.description": "Quoll turns any .md file into a rich, Notion- and Obsidian-style editor — while keeping raw Markdown as the single source of truth underneath.",
   "walkthrough.gettingStarted.caretReveal.title": "Watch your caret reveal the Markdown",
   "walkthrough.gettingStarted.caretReveal.description": "Move your caret over bold text, a heading, or a link, and its raw Markdown syntax reveals for editing. Move away, and it conceals back into clean, rendered text.",
   "walkthrough.gettingStarted.toggleEditor.title": "Toggle between rich and text editing",

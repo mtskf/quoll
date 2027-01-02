@@ -31,7 +31,7 @@
   "walkthrough.gettingStarted.title": "Quoll を使い始める",
   "walkthrough.gettingStarted.description": "Notion や Obsidian のような Markdown エディターを、VS Code の中で使えます。",
   "walkthrough.gettingStarted.openInQuoll.title": "Markdown ファイルを Quoll で開く",
-  "walkthrough.gettingStarted.openInQuoll.description": "どの `.md` ファイルも、Notion や Obsidian のようなリッチ エディターで編集できます。その裏では、常に生の Markdown だけを唯一の原本として扱います。",
+  "walkthrough.gettingStarted.openInQuoll.description": "どの .md ファイルも、Notion や Obsidian のようなリッチ エディターで編集できます。その裏では、常に生の Markdown だけを唯一の原本として扱います。",
   "walkthrough.gettingStarted.caretReveal.title": "カーソルを合わせて Markdown の記法を表示する",
   "walkthrough.gettingStarted.caretReveal.description": "太字、見出し、リンクにカーソルを移動すると、生の Markdown の記法が現れて編集できます。カーソルが離れると記法は隠れ、整形されたすっきりした表示に戻ります。",
   "walkthrough.gettingStarted.toggleEditor.title": "リッチ編集とテキスト編集を切り替える",
