@@ -40,14 +40,6 @@ const HOST_ALLOWED: Allowed = [
 ];
 
 const WEBVIEW_ALLOWED: Allowed = [
-  // Shown to the user and still English. Translating a file removes its line.
-  ["shell.ts", /./, "to translate: notices"],
-  ["banners.ts", /./, "to translate: banners"],
-  ["copy-draft-button.ts", /./, "to translate: the button of the notices and banners"],
-  ["editor.ts", /./, "to translate: send failures"],
-  ["index.ts", /./, "to translate: start-up failure"],
-  ["cm/lint/rules/", /./, "to translate: lint messages"],
-  // Stays English.
   ["cm/fenced-code/fenced-code-languages.ts", /^(?!Plain text)/, "names of languages"],
   ["cm/outline/settings-popover.ts", /^Aa$/, "a sample of the typeface"],
   ["cm/decorations/blockquote-collapse-widget.ts", /^quoll-[a-z-]+$/, "a CSS class"],
@@ -195,6 +187,16 @@ describe("build: the translations", () => {
       ([english, japanese]) => placeholders(english).join() !== placeholders(japanese).join()
     );
     expect(different).toEqual([]);
+  });
+
+  // The page knows a standing banner by its text (banners.ts).
+  it("keeps the notices and banners of the webview apart in Japanese", () => {
+    const keys = sides[1].files
+      .filter(({ file }) => /^(shell|banners|editor|index)\.ts$/.test(file))
+      .flatMap((f) => f.keys);
+    expect(keys.length).toBeGreaterThan(0);
+    const shared = keys.filter((key) => keys.some((k) => k !== key && ja[k] === ja[key]));
+    expect(shared).toEqual([]);
   });
 });
 

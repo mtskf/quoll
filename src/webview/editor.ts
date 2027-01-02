@@ -111,7 +111,7 @@ import {
 import { createViewStatePersistence } from "./cm/view-state/persist.js";
 import { quollVisibleEdgeRecovery } from "./cm/visible-edge-recovery.js";
 import { getHost } from "./host.js";
-import { documentTextAttrs } from "./l10n.js";
+import { documentTextAttrs, t } from "./l10n.js";
 import { safePostMessage } from "./safe-post-message.js";
 import { type Action, canPostEdit, type WebviewState } from "./state.js";
 
@@ -336,7 +336,10 @@ function postEditMessage(
     // over-limit, so no oversized edit ever reaches the host.
     dispatch({
       type: "send-failure",
-      message: `document is too large to send (over ${MAX_CONTENT_LENGTH.toLocaleString()} characters)`,
+      message: t(
+        "document is too large to send (over {0} characters)",
+        MAX_CONTENT_LENGTH.toLocaleString()
+      ),
     });
     return false;
   }
@@ -353,7 +356,7 @@ function postEditMessage(
     try {
       dispatch({
         type: "send-failure",
-        message: `Could not send edit to host: ${detail}`,
+        message: t("Could not send edit to host: {0}", detail),
       });
     } catch (dispatchErr) {
       // Not a reducer throw (state.ts's send-failure case is a pure spread
@@ -678,7 +681,7 @@ export function mountEditor(opts: EditorOptions): EditorHandle {
       try {
         opts.dispatch({
           type: "send-failure",
-          message: `an edit could not be scheduled for sending: ${detail}`,
+          message: t("an edit could not be scheduled for sending: {0}", detail),
         });
       } catch (dispatchErr) {
         console.error("[quoll] send-failure dispatch itself failed", dispatchErr);

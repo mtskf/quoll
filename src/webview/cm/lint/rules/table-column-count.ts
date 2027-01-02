@@ -1,6 +1,30 @@
 import { parseTable } from "../../../../markdown/table/index.js";
+import { t } from "../../../l10n.js";
 import { type Steps, walkTree } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
+
+// The two numbers always differ, so "1 cell" never meets "1 column".
+function mismatchMessage(cells: number, columns: number): string {
+  if (cells === 1) {
+    return t(
+      "Table row has {0} cell but the table defines {1} columns (per the delimiter row).",
+      cells,
+      columns
+    );
+  }
+  if (columns === 1) {
+    return t(
+      "Table row has {0} cells but the table defines {1} column (per the delimiter row).",
+      cells,
+      columns
+    );
+  }
+  return t(
+    "Table row has {0} cells but the table defines {1} columns (per the delimiter row).",
+    cells,
+    columns
+  );
+}
 
 // Flag a GFM table BODY row whose cell count differs from the delimiter row's.
 // The table block widget renders each row's cells as-is: a short row leaves its
@@ -49,7 +73,7 @@ export const tableColumnCount: LintRule = function* (ctx: LintContext): Steps<Li
           to: row.to,
           severity: "warning",
           code: "table-column-count",
-          message: `Table row has ${actual} cell${actual === 1 ? "" : "s"} but the table defines ${expected} column${expected === 1 ? "" : "s"} (per the delimiter row).`,
+          message: mismatchMessage(actual, expected),
         });
       }
     }

@@ -1,3 +1,4 @@
+import { t } from "../../../l10n.js";
 import { collectProseParagraphs, countWords } from "../prose-scan.js";
 import type { Steps } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
@@ -21,41 +22,41 @@ export const longSentence: LintRule = function* (ctx: LintContext): Steps<LintDi
   const diagnostics: LintDiagnostic[] = [];
   for (const para of yield* collectProseParagraphs(ctx.tree, ctx.text)) {
     yield;
-    const t = para.text;
+    const text = para.text;
 
     // Emit a diagnostic for the sentence spanning [start, end) if it is too long,
     // trimming leading whitespace so the underline starts at the first word.
     const consider = (start: number, end: number): void => {
       let a = start;
-      while (a < end && /\s/.test(t.charAt(a))) {
+      while (a < end && /\s/.test(text.charAt(a))) {
         a += 1;
       }
       if (a >= end) {
         return; // whitespace-only tail
       }
-      const count = countWords(t.slice(a, end));
+      const count = countWords(text.slice(a, end));
       if (count > MAX_WORDS) {
         diagnostics.push({
           from: para.from + a,
           to: para.from + end,
           severity: "info",
           code: "long-sentence",
-          message: `Long sentence (${count} words); consider splitting it.`,
+          message: t("Long sentence ({0} words); consider splitting it.", count),
         });
       }
     };
 
     const re = terminatorRegex();
     let start = 0;
-    let m: RegExpExecArray | null = re.exec(t);
+    let m: RegExpExecArray | null = re.exec(text);
     while (m !== null) {
       const end = m.index + m[0].length;
       consider(start, end);
       start = end;
-      m = re.exec(t);
+      m = re.exec(text);
     }
-    if (start < t.length) {
-      consider(start, t.length); // trailing sentence with no terminator
+    if (start < text.length) {
+      consider(start, text.length); // trailing sentence with no terminator
     }
   }
   return diagnostics;

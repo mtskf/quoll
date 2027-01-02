@@ -3,6 +3,7 @@
 // paints the init-error banner instead of leaving an unexplained blank
 // webview.
 
+import { t } from "./l10n.js";
 import { mountShell } from "./shell.js";
 
 import "./styles.css";
@@ -13,7 +14,7 @@ function renderInitErrorBanner(root: HTMLElement, err: unknown): void {
   const banner = document.createElement("div");
   banner.className = "quoll-banner error";
   banner.setAttribute("role", "alert");
-  banner.textContent = `Quoll webview failed to start: ${message}`;
+  banner.textContent = t("Quoll webview failed to start: {0}", message);
   main.appendChild(banner);
   root.replaceChildren(main);
 }

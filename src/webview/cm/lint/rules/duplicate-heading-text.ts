@@ -1,3 +1,4 @@
+import { t } from "../../../l10n.js";
 import { atxHeadingText } from "../../headings.js";
 import { collectAtxHeadingSteps } from "../heading-scan.js";
 import type { Steps } from "../steps.js";
@@ -35,7 +36,10 @@ export const duplicateHeadingText: LintRule = function* (
         to: h.to,
         severity: "warning",
         code: "duplicate-heading-text",
-        message: `Duplicate heading text "${text}"; repeated headings can collide as link anchors.`,
+        message: t(
+          'Duplicate heading text "{0}"; repeated headings can collide as link anchors.',
+          text
+        ),
       });
     } else {
       seen.add(text);

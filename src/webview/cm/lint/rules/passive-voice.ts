@@ -1,3 +1,4 @@
+import { t } from "../../../l10n.js";
 import { collectProseParagraphs } from "../prose-scan.js";
 import type { Steps } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
@@ -93,7 +94,7 @@ export const passiveVoice: LintRule = function* (ctx: LintContext): Steps<LintDi
         to: para.from + m.index + m[0].length,
         severity: "info",
         code: "passive-voice",
-        message: "Passive voice; consider an active construction.",
+        message: t("Passive voice; consider an active construction."),
       });
       m = re.exec(para.text);
     }

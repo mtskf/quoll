@@ -1,3 +1,4 @@
+import { t } from "../../../l10n.js";
 import { collectAtxHeadingSteps } from "../heading-scan.js";
 import type { Steps } from "../steps.js";
 import type { LintContext, LintDiagnostic, LintRule } from "../types.js";
@@ -18,7 +19,12 @@ export const headingIncrement: LintRule = function* (ctx: LintContext): Steps<Li
         to: h.to,
         severity: "warning",
         code: "heading-increment",
-        message: `Heading levels should increment by one: an h${prevLevel} is followed by an h${h.level} (expected h${prevLevel + 1} or lower).`,
+        message: t(
+          "Heading levels should increment by one: an h{0} is followed by an h{1} (expected h{2} or lower).",
+          prevLevel,
+          h.level,
+          prevLevel + 1
+        ),
       });
     }
     prevLevel = h.level;
