@@ -68,3 +68,28 @@ describe("package.json localisation", () => {
     }
   );
 });
+
+describe("getting-started walkthrough wording", () => {
+  it.each(["package.nls.json", "package.nls.ja.json"])(
+    "has no backtick in a walkthrough description in %s",
+    (file) => {
+      // VS Code does not render code spans there, so the backticks show as typed.
+      const withBacktick = Object.entries(readJson(file) as Record<string, string>).filter(
+        ([key, value]) =>
+          key.startsWith("walkthrough.") && key.endsWith(".description") && value.includes("`")
+      );
+      expect(withBacktick).toEqual([]);
+    }
+  );
+
+  it.each([
+    ["open-in-quoll.md", "package.nls.json"],
+    ["open-in-quoll.nls.ja.md", "package.nls.ja.json"],
+  ])("names the editor in %s as the Open With list does", (page, nls) => {
+    const text = readFileSync(
+      new URL(`../../walkthroughs/getting-started/${page}`, import.meta.url),
+      "utf8"
+    );
+    expect(text).toContain(`→ ${readJson(nls)["customEditor.editMarkdown.displayName"]}**`);
+  });
+});
