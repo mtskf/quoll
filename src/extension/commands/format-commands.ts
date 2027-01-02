@@ -27,7 +27,7 @@
 // The active poster is set/cleared by the panel on its active edge (a custom
 // editor provider hands out no registry, so the active panel registers itself).
 
-import { commands } from "vscode";
+import { commands, l10n } from "vscode";
 import {
   buildFormatCommandMessage,
   buildFormatDocumentMessage,
@@ -65,16 +65,21 @@ export function runFormatCommand(arg: unknown): void {
     // those with String() would only ever print "[object Object]".
     // (The Command Palette can reach neither — package.json hides this command
     // there, since a palette invocation can never supply an argument.)
-    const detail =
+    const actions = FORMAT_ACTIONS.join(", ");
+    notify(
+      "info",
       typeof arg === "string"
-        ? `"${arg}" is not a recognized action`
-        : "this command needs a string action argument";
-    notify("info", `Quoll: ${detail} — one of ${FORMAT_ACTIONS.join(", ")}.`);
+        ? l10n.t('Quoll: "{0}" is not a recognized action — one of {1}.', arg, actions)
+        : l10n.t("Quoll: this command needs a string action argument — one of {0}.", actions)
+    );
     return;
   }
   const post = getActivePanelPost();
   if (post === null) {
-    notify("info", "Quoll: open a Markdown file in the Quoll editor to format a selection.");
+    notify(
+      "info",
+      l10n.t("Quoll: open a Markdown file in the Quoll editor to format a selection.")
+    );
     return;
   }
   post(buildFormatCommandMessage(action));
@@ -87,7 +92,10 @@ export function runFormatCommand(arg: unknown): void {
 export function runFormatDocumentCommand(): void {
   const post = getActivePanelPost();
   if (post === null) {
-    notify("info", "Quoll: open a Markdown file in the Quoll editor to format the document.");
+    notify(
+      "info",
+      l10n.t("Quoll: open a Markdown file in the Quoll editor to format the document.")
+    );
     return;
   }
   post(buildFormatDocumentMessage());

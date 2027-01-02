@@ -10,7 +10,7 @@
 // gate; the divergence/prompt/reload flow stays pinned by dirty-doc-conflict-
 // watcher's unit suite + the dirty-doc-disk-conflict e2e, which this only re-wires.
 
-import { commands, RelativePattern, Uri, workspace } from "vscode";
+import { commands, l10n, RelativePattern, Uri, workspace } from "vscode";
 
 import { notify } from "../surface/notify.js";
 import {
@@ -122,15 +122,19 @@ export function buildActiveGatedRevert(deps: ActiveGatedRevertDeps): () => Promi
   };
 }
 
-const DISK_CONFLICT_MESSAGE = "This file changed on disk while you have unsaved changes in Quoll.";
+const DISK_CONFLICT_MESSAGE = l10n.t(
+  "This file changed on disk while you have unsaved changes in Quoll."
+);
 // Also what the pressed button is compared with (`reloadChoice`).
-const DISK_CONFLICT_RELOAD = "Reload from disk";
-const DISK_CONFLICT_KEEP = "Keep my edits";
+const DISK_CONFLICT_RELOAD = l10n.t("Reload from disk");
+const DISK_CONFLICT_KEEP = l10n.t("Keep my edits");
 
 const reloadFailureText = (detail: string | null): string =>
   detail === null
-    ? "Quoll: could not reload the file from disk — use File: Revert File to reload it manually."
-    : `Quoll: could not reload the file from disk: ${detail}`;
+    ? l10n.t(
+        "Quoll: could not reload the file from disk — use File: Revert File to reload it manually."
+      )
+    : l10n.t("Quoll: could not reload the file from disk: {0}", detail);
 
 export interface DiskConflictWiringDeps {
   /** The watched document's URI. Its `.scheme` gates the watcher; its parent

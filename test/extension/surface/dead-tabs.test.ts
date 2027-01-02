@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import type { Tab, Uri } from "vscode";
 import { TabInputCustom, TabInputText } from "vscode";
@@ -13,6 +14,7 @@ import {
   fireRename,
   fireTabChange,
   fireTextDocumentChange,
+  l10n,
   resetStubTabListeners,
   window,
   workspace,
@@ -811,6 +813,22 @@ describe("dead tabs", () => {
       expect(warnings).toEqual([
         MESSAGE.replace("a.md", "a.md, notes/b.md and c.md").replace("the file.", "the files."),
       ]);
+    });
+
+    it("lists the files the way the translated sentence needs", async () => {
+      l10n.bundle = JSON.parse(
+        readFileSync(new URL("../../../l10n/bundle.l10n.ja.json", import.meta.url), "utf8")
+      );
+      env.language = "ja";
+      try {
+        put(1, text("z.txt"));
+        startHost(recordOf(["a.md", "c.md"]));
+        await settle();
+        expect(warnings).toEqual([expect.stringContaining("に a.md、c.md に入力された")]);
+      } finally {
+        l10n.bundle = undefined;
+        env.language = "en";
+      }
     });
 
     it("comes when the new page ends before it has started", async () => {

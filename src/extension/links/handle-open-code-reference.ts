@@ -6,20 +6,22 @@
 // be a dead click, and distinct wording would let the toast tell "exists but
 // out of scope" from "absent". A reveal failure raises the error toast.
 
-import type { Uri } from "vscode";
+import { l10n, type Uri } from "vscode";
 import {
   type ResolveCodeReferenceDeps,
   resolveCodeReferenceCandidates,
 } from "./resolve-code-reference.js";
 import { sanitizeForLog } from "./sanitize-for-log.js";
 
-const OPEN_CODE_REF_FAILURE_MESSAGE =
-  "Quoll: couldn't open the referenced file. See the extension host log for details.";
+const OPEN_CODE_REF_FAILURE_MESSAGE = l10n.t(
+  "Quoll: couldn't open the referenced file. See the extension host log for details."
+);
 
 /** One message for every failed lookup. Names no path: the path is untrusted
  *  webview-supplied text (same posture as open-link's out-of-scope toast). */
-const OPEN_CODE_REF_UNAVAILABLE_MESSAGE =
-  "Quoll couldn't find an accessible file for this reference.";
+const OPEN_CODE_REF_UNAVAILABLE_MESSAGE = l10n.t(
+  "Quoll couldn't find an accessible file for this reference."
+);
 
 export type HandleOpenCodeReferenceDeps = ResolveCodeReferenceDeps & {
   /** True only when `target` exists, is a regular file, AND canonicalises

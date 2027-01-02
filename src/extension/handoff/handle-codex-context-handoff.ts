@@ -18,6 +18,7 @@
 // openai.chatgpt v26.623.70822 out/extension.js), NOT a published contract — treat
 // the manual smoke + this comment as the canary.
 
+import { l10n } from "vscode";
 import { makeHandoffGuards } from "./handoff-guards.js";
 
 const { tryBool, tryShow } = makeHandoffGuards("codex-context-handoff");
@@ -61,7 +62,10 @@ export async function handleCodexContextHandoff<U>(
   if (deps.isDirty) {
     const saved = await tryBool(deps.save, "document.save()");
     if (!saved) {
-      await tryShow(deps.showWarn, "Quoll: couldn't save this file, so it wasn't added to Codex.");
+      await tryShow(
+        deps.showWarn,
+        l10n.t("Quoll: couldn't save this file, so it wasn't added to Codex.")
+      );
       return;
     }
   }
@@ -77,7 +81,7 @@ export async function handleCodexContextHandoff<U>(
     console.error("[quoll] codex-context-handoff: addFileToThread failed", err);
     await tryShow(
       deps.showWarn,
-      "Quoll: couldn't add this file to Codex — is the Codex extension installed?"
+      l10n.t("Quoll: couldn't add this file to Codex — is the Codex extension installed?")
     );
     return;
   }
@@ -86,6 +90,6 @@ export async function handleCodexContextHandoff<U>(
   // selection) and Codex received the WHOLE file, so state that plainly.
   await tryShow(
     deps.showInfo,
-    "Added this file to Codex (whole file — Codex doesn't support line-range handoff)."
+    l10n.t("Added this file to Codex (whole file — Codex doesn't support line-range handoff).")
   );
 }

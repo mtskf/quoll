@@ -25,7 +25,7 @@
 // propagates / external-fs-write-propagates / pending-edit-dispose-drain e2e,
 // which this only re-wires.
 
-import type { TextDocument } from "vscode";
+import { l10n, type TextDocument } from "vscode";
 import { executeDocumentWrite } from "../document-write/execute-write.js";
 import { createDocumentWriteAdapter } from "../document-write/vscode-write-adapter.js";
 import { createTrailingDebounce } from "../session/document-change-debounce.js";
@@ -168,10 +168,14 @@ export function createRevertRescueWiring(deps: RevertRescueWiringDeps): RevertRe
   // guarantee that must survive), then let the ALIVE path reseed via `onFailure`
   // (the dispose path passes none — the panel is gone, nothing to reseed).
   const reportRestoreFailure = (detail: string | undefined, onFailure?: () => void): void => {
-    const suffix = detail ? `: ${detail}` : "";
     runGuarded("showError", () =>
       deps.showError(
-        `Quoll could not restore your unsaved changes after closing the editor${suffix}`
+        detail
+          ? l10n.t(
+              "Quoll could not restore your unsaved changes after closing the editor: {0}",
+              detail
+            )
+          : l10n.t("Quoll could not restore your unsaved changes after closing the editor")
       )
     );
     if (onFailure) {

@@ -13,6 +13,7 @@
 import {
   type Disposable,
   env,
+  l10n,
   type Memento,
   type Tab,
   type TabGroup,
@@ -93,12 +94,18 @@ function deadPagesIn(record: unknown): PageRecord[] {
 /** For files whose dead pages ended without being replaced. */
 function endedMessage(uris: readonly string[]): string {
   const names = uris.map((uri) => workspace.asRelativePath(Uri.parse(uri)));
-  const list = new Intl.ListFormat("en-GB").format(names);
-  const files = uris.length === 1 ? "the file" : "the files";
-  return (
-    `Text typed in ${list} after Quoll restarted may not be in ${files}. If Quoll kept a copy, ` +
-    "it tries to open it in an untitled tab. If none appears, open a Markdown file in Quoll in this workspace."
-  );
+  // The list goes into a translated sentence when there is a translation, and into
+  // the English one otherwise, whatever the display language.
+  const list = new Intl.ListFormat(l10n.bundle ? env.language : "en-GB").format(names);
+  return uris.length === 1
+    ? l10n.t(
+        "Text typed in {0} after Quoll restarted may not be in the file. If Quoll kept a copy, it tries to open it in an untitled tab. If none appears, open a Markdown file in Quoll in this workspace.",
+        list
+      )
+    : l10n.t(
+        "Text typed in {0} after Quoll restarted may not be in the files. If Quoll kept a copy, it tries to open it in an untitled tab. If none appears, open a Markdown file in Quoll in this workspace.",
+        list
+      );
 }
 
 const textFile = ({ input }: Tab): string | undefined =>

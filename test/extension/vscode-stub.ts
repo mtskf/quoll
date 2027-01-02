@@ -194,6 +194,16 @@ export function resetStubTabListeners(): void {
   stubTabGroupChangeListeners.length = 0;
 }
 
+// VS Code's own lookup: the English text is the key, and it is also what shows
+// without a translation. A test sets `bundle` to see a translation.
+export const l10n = {
+  bundle: undefined as Record<string, string> | undefined,
+  t: (message: string, ...args: (string | number | boolean)[]): string =>
+    (l10n.bundle?.[message] ?? message).replace(/\{(\d+)\}/g, (match, n) =>
+      String(args[Number(n)] ?? match)
+    ),
+};
+
 // quoll-return.ts reads the host version.
 export const version = "1.151.1";
 
@@ -362,6 +372,7 @@ export const workspace = {
 // Defaults to a local window and a successful env.openExternal call.
 export const env = {
   sessionId: "session",
+  language: "en",
   remoteName: undefined as string | undefined,
   openExternal: (_url: { toString(): string }): Thenable<boolean> => Promise.resolve(true),
 };

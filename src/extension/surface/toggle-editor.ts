@@ -22,7 +22,7 @@
 // markdown text tab is shown (the reverse context): in the text itself, or, via
 // the context key from markdown-text-tab.ts, with focus outside it.
 
-import { commands, TabInputCustom, type TextEditor, window, workspace } from "vscode";
+import { commands, l10n, TabInputCustom, type TextEditor, window, workspace } from "vscode";
 import { stashSwitchCaret, takeSwitchCaret } from "../handoff/editor-switch-caret.js";
 import { QuollEditorPanel } from "../session/quoll-editor-panel.js";
 import { canEditWith, type EditWithRefusal } from "./can-edit-with.js";
@@ -55,13 +55,13 @@ export function decideSwitchTarget(ctx: {
 function refusalText(reason: EditWithRefusal, scheme: string): string {
   switch (reason) {
     case "notOnDisk":
-      return `Quoll can only open files on disk (scheme "${scheme}" is not supported).`;
+      return l10n.t('Quoll can only open files on disk (scheme "{0}" is not supported).', scheme);
     case "mdx":
-      return "Quoll does not support MDX (.mdx) files.";
+      return l10n.t("Quoll does not support MDX (.mdx) files.");
     case "notMarkdown":
-      return "Quoll only opens Markdown files (.md / markdown language).";
+      return l10n.t("Quoll only opens Markdown files (.md / markdown language).");
     case "readOnly":
-      return "Quoll cannot open a read-only document.";
+      return l10n.t("Quoll cannot open a read-only document.");
   }
 }
 
@@ -117,7 +117,10 @@ export async function reopenTextEditorAsQuoll(editor: TextEditor): Promise<void>
     console.error("[quoll] could not open the rich editor", err);
     notify(
       "error",
-      `Quoll: could not open the rich editor: ${err instanceof Error ? err.message : String(err)}`
+      l10n.t(
+        "Quoll: could not open the rich editor: {0}",
+        err instanceof Error ? err.message : String(err)
+      )
     );
   } finally {
     // Clear on EVERY path. A fresh panel already took the stash inside
@@ -168,7 +171,10 @@ export function registerToggleEditor(): { dispose(): void } {
         return;
       }
       case "none":
-        notify("info", "Quoll: open a Markdown file to toggle between the rich and text editors.");
+        notify(
+          "info",
+          l10n.t("Quoll: open a Markdown file to toggle between the rich and text editors.")
+        );
         return;
       default: {
         // Exhaustiveness guard — a new SwitchTarget without a case reds tsc,

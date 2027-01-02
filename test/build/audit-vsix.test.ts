@@ -14,6 +14,7 @@ const pages: string[] = pkg.contributes.walkthroughs.flatMap(
 const translations = [
   "package.nls.json",
   "package.nls.ja.json",
+  "l10n/bundle.l10n.ja.json",
   ...pages.map((page) => page.replace(/\.md$/, ".nls.ja.md")),
 ];
 const entries = [

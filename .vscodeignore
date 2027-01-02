@@ -45,5 +45,9 @@
 !package.nls.json
 !package.nls.ja.json
 
+# Notification and status bar translations — `l10n` in package.json.
+!l10n/
+!l10n/**
+
 # Versioning — root CHANGELOG feeds the Marketplace "Changelog" tab.
 !CHANGELOG.md
